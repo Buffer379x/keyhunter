@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry cargo build --release --
 
 # Distroless (SEC-05): glibc, CA certificates and the binary, no shell and no package manager. The start logic of the
 # container (user checks, Unraid data preparation, privilege drop) is part of the binary: backend/src/container.rs.
-FROM gcr.io/distroless/cc-debian13:latest@sha256:dac90a25ffe03ebaace90cda886b081e61ab6cd77ac47eda51f7bcc15c320765 AS runtime
+FROM gcr.io/distroless/cc-debian13:latest@sha256:e8343d4a7da8bb210df0c3ea29de38bbadbba6c773bed0cd8bde506fca3a5c44 AS runtime
 COPY --from=backend --chown=10001:10001 /rootfs/ /
 COPY --from=backend /build/backend/target/release/keyhunter /app/keyhunter
 COPY --from=frontend /build/frontend/dist/ /app/frontend/
