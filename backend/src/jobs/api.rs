@@ -209,6 +209,8 @@ struct Run {
     duration_ms: i64,
     outcome: String,
     detail: Option<String>,
+    /// What the fetch before found when this one found something else (1.1.7, product runs only).
+    previous: Option<String>,
 }
 
 const RUNS: &str = "FROM job_run r LEFT JOIN offer_link l ON l.id=r.link_id
@@ -217,9 +219,10 @@ const RUNS: &str = "FROM job_run r LEFT JOIN offer_link l ON l.id=r.link_id
 /// Columns of [`Run`]; the game name is [`GAME_NAME`].
 const RUN_COLUMNS: &str = "r.id,r.source,r.kind,r.wish_id,r.link_id,
     COALESCE(json_extract(c.payload,'$.name'),g.manual_title) AS game,json_extract(l.latest,'$.region') AS region,
-    r.started_at,r.duration_ms,r.outcome,r.detail";
-/// `?1` tone (ok, warn or error as in the frontend's outcomeTone), `?2` LIKE pattern; both optional.
-const RUN_FILTER: &str = r"WHERE (?1 IS NULL OR CASE WHEN r.outcome='ok' THEN 'ok'
+    r.started_at,r.duration_ms,r.outcome,r.detail,r.previous";
+/// `?1` tone (ok, warn or error as in the frontend's outcomeTone, or changed: a found value changed), `?2` LIKE
+/// pattern; both optional.
+const RUN_FILTER: &str = r"WHERE (?1 IS NULL OR ?1='changed' AND r.previous IS NOT NULL OR CASE WHEN r.outcome='ok' THEN 'ok'
     WHEN r.outcome IN ('rate_limited','not_found') THEN 'warn' ELSE 'error' END=?1)
     AND (?2 IS NULL OR COALESCE(json_extract(c.payload,'$.name'),g.manual_title) LIKE ?2 ESCAPE '\'
     OR r.detail LIKE ?2 ESCAPE '\' OR r.source LIKE ?2 ESCAPE '\' OR r.outcome LIKE ?2 ESCAPE '\'
@@ -239,7 +242,7 @@ pub(crate) async fn runs(
     query: Result<Query<RunsQuery>, QueryRejection>,
 ) -> ApiResult<Json<Value>> {
     let Query(query) = query.map_err(|_| eventlog::BAD_FILTER)?;
-    let tone = eventlog::choice(query.tone.as_deref(), &["ok", "warn", "error"])?;
+    let tone = eventlog::choice(query.tone.as_deref(), &["ok", "warn", "error", "changed"])?;
     let pattern = eventlog::pattern(query.q.as_deref())?;
     let (page, per_page) = eventlog::paging(query.page, query.per_page);
     let total: i64 = sqlx::query_scalar(AssertSqlSafe(format!(

@@ -209,6 +209,44 @@
   min-width: 180px;
   color: var(--text-2);
 }
+/* (1.1.7) A found value that changed: old (struck through) → new, green when better, red when worse. */
+.settings-page .run-change {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+.settings-page .run-change .was {
+  color: var(--faint);
+}
+.settings-page .run-change svg {
+  color: var(--faint);
+  stroke-width: 2.4;
+}
+.settings-page .run-change .now {
+  font-weight: 600;
+  color: var(--text);
+}
+.settings-page .run-change .delta {
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: var(--t-xs);
+  font-variant-numeric: tabular-nums;
+}
+.settings-page .run-change.better .now,
+.settings-page .run-change.better .delta {
+  color: var(--ok);
+}
+.settings-page .run-change.better .delta {
+  background: var(--ok-bg);
+}
+.settings-page .run-change.worse .now,
+.settings-page .run-change.worse .delta {
+  color: var(--danger);
+}
+.settings-page .run-change.worse .delta {
+  background: var(--danger-bg);
+}
 
 /* System: label and value rows */
 .settings-page .set-facts {
@@ -358,6 +396,12 @@
   font-weight: 500;
 }
 @media (max-width: 720px) {
+  /* (1.1.7) Five filters of Abrufe wrap like .seg.wrap instead of hiding the last one behind a scroll. */
+  .settings-page .paged-tools .seg {
+    flex-wrap: wrap;
+    overflow: visible;
+    border-radius: var(--r-lg);
+  }
   .settings-page .paged-q {
     flex: 1 1 160px;
     width: auto;

@@ -335,7 +335,7 @@ async fn fixture() -> (tempfile::TempDir, Api, [String; 2]) {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO job_run(source,kind,wish_id,link_id,started_at,duration_ms,outcome) VALUES('eneba','product',?,?,?,150,'ok')")
+    sqlx::query("INSERT INTO job_run(source,kind,wish_id,link_id,started_at,duration_ms,outcome,detail,previous) VALUES('eneba','product',?,?,?,150,'ok','2890 ct','3190 ct')")
         .bind(&priced)
         .bind(confirmed)
         .bind(t - 600)

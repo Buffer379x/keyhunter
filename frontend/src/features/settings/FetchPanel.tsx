@@ -8,6 +8,7 @@ import { Pager, PagedTools, usePaged } from './paged';
 import {
   DAILY_JOBS_MAX,
   budgetView,
+  changeView,
   intervalLabel,
   dateTimeText,
   foundText,
@@ -135,13 +136,28 @@ function DemandNote({ shop, interval, onShops }: { shop: FetchShopStatus; interv
   );
 }
 
-type ToneFilter = '' | 'ok' | 'warn' | 'error';
+type ToneFilter = '' | 'changed' | 'ok' | 'warn' | 'error';
 const tones: { value: ToneFilter; label: string }[] = [
   { value: '', label: 'Alle' },
+  { value: 'changed', label: 'Geändert' },
   { value: 'ok', label: 'Erfolgreich' },
   { value: 'warn', label: 'Warnung' },
   { value: 'error', label: 'Fehler' },
 ];
+
+/** "Gefunden" of a run: the value, or old → new when it changed since the fetch before (1.1.7), green when better, red when worse. */
+function Found({ detail, previous }: { detail: string | null; previous: string | null }) {
+  if (!detail || !previous) return <>{foundText(detail, money)}</>;
+  const change = changeView(previous, detail, money);
+  return (
+    <span className={`run-change ${change.tone}`} role="img" aria-label={change.text} title={change.text}>
+      <s className="was">{change.was}</s>
+      <Icon name="arrow" size={12} />
+      <b className="now">{change.now}</b>
+      {change.delta && <span className="delta">{change.delta}</span>}
+    </span>
+  );
+}
 /** Game and region of a row ("Forza Horizon 5 · Global"); discovery runs belong to no game. */
 const gameText = (game: string | null, region: string | null) =>
   game ? (
@@ -174,6 +190,10 @@ function Runs() {
           <span>
             Jede Abfrage der Shops mit Spiel, Art und Ergebnis, die neueste zuerst. „Gefunden“ ist das Ergebnis der Abfrage: der niedrigste Preis einer
             Produktseite oder ihre Verfügbarkeit, bei einer Suche die Zahl der Treffer. Die Suche findet Spiel, Shop und Ergebnis.
+          </span>
+          <span>
+            Hat ein Preisabruf etwas anderes gefunden als der Abruf davor, steht dort alt → neu: grün, wenn der Preis gesunken oder das Angebot wieder
+            erhältlich ist, rot, wenn er gestiegen oder das Angebot ausverkauft ist. „Geändert“ zeigt nur diese Abrufe.
           </span>
           <span>
             „Nicht gefunden“ und „Abruflimit erreicht“ sind Warnungen: KeyHunter versucht es später von selbst wieder. Aufgezeichnet werden die letzten 30 Tage.
@@ -221,8 +241,8 @@ function Runs() {
                     <td>{shopTitle(run.source)}</td>
                     <td>{kindText(run.kind)}</td>
                     <td className="set-run-game">{gameText(run.game, run.region)}</td>
-                    <td className="set-run-target" title={foundText(run.detail, money)}>
-                      {foundText(run.detail, money)}
+                    <td className="set-run-target" title={run.previous ? undefined : foundText(run.detail, money)}>
+                      <Found detail={run.detail} previous={run.previous} />
                     </td>
                     <td>
                       <Pill tone={result === 'ok' ? 'ok' : result === 'warn' ? 'warn' : 'danger'} icon={result === 'ok' ? 'check' : 'alert'}>

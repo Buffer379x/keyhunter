@@ -1,5 +1,18 @@
 # Änderungen
 
+## 1.1.7 – 2026-12-04
+
+Der Abrufstatus zeigt jetzt, wenn ein Preisabruf einen anderen Wert gefunden hat als der Abruf davor. Eine kleine Migration ergänzt die Abrufhistorie, sie läuft beim Start von selbst. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Neu
+- **Änderungen im Abrufstatus:** Findet ein Preisabruf einen anderen niedrigsten Preis oder eine andere Verfügbarkeit als der Abruf davor, steht unter „Abrufe“ in der Spalte „Gefunden“ alt → neu, etwa „~~ab 31,90 €~~ → ab 28,90 €  −3,00 €“. Grün heißt günstiger oder wieder mit Preis, rot heißt teurer oder ausverkauft. Der neue Filter „Geändert“ zeigt nur diese Abrufe. Das gilt für Abrufe ab dem Update, ältere Einträge zeigen wie bisher nur den gefundenen Wert.
+
+### Geprüft
+- **G2A und Kinguin als Key-Shops:** Beide Webseiten sperren KeyHunters offene Kennung (HTTP 403, bei Kinguin schon `robots.txt`). Ihre offiziellen Schnittstellen, die G2A Export API und Kinguin ESA, sind Einkaufszugänge für Händler mit eigenem Konto. Einen Reader gibt es deshalb nicht. Die Einzelheiten stehen in [docs/data-sources.md](docs/data-sources.md#g2a-und-kinguin-nicht-unterstützt).
+
+### Geändert
+- Auf schmalen Bildschirmen brechen die Filter von „Abrufe“ in eine zweite Zeile um, statt den letzten abzuschneiden.
+
 ## 1.1.6 – 2026-11-26
 
 Eneba-Keys ohne Plattformangabe lassen sich jetzt wirklich bestätigen, und DLCs lassen sich auf die Wunschliste setzen. Sie tragen ein DLC-Tag. Keine Migration und keine Änderung an der Unraid-Vorlage, beim Update ist nichts zu tun.

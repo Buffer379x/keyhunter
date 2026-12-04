@@ -25,7 +25,10 @@
               "detail": {
                 "required": true,
                 "shape": {
-                  "nullable": true
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
                 }
               },
               "duration_ms": {
@@ -74,6 +77,15 @@
                 }
               },
               "outcome": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "previous": {
                 "required": true,
                 "shape": {
                   "kind": "scalar",

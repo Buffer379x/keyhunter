@@ -52,6 +52,32 @@ export function foundText(detail: string | null, money: (cents: number) => strin
   return availabilityNames[detail] ?? detail;
 }
 
+/** Lowest price of a run's `detail` in cents, or null for an availability. */
+const centsOf = (detail: string) => {
+  const cents = /^(\d+) ct$/.exec(detail);
+  return cents ? Number(cents[1]) : null;
+};
+
+/**
+ * A run whose found value changed (1.1.7): old and new value, whether that is better or worse for the buyer (cheaper or
+ * back in stock is better) and, between two prices, the difference ("−3,00 €"). `text` says it all without colour.
+ */
+export function changeView(previous: string, detail: string, money: (cents: number) => string) {
+  const [before, after] = [centsOf(previous), centsOf(detail)];
+  const [was, now] = [foundText(previous, money), foundText(detail, money)];
+  let tone: 'better' | 'worse' | 'same' = 'same';
+  let delta = '';
+  let verdict = 'geändert';
+  if (before !== null && after !== null) {
+    tone = after < before ? 'better' : after > before ? 'worse' : 'same';
+    delta = after < before ? `−${money(before - after)}` : after > before ? `+${money(after - before)}` : '';
+    verdict = tone === 'better' ? 'günstiger' : tone === 'worse' ? 'teurer' : verdict;
+  } else if (after !== null) [tone, verdict] = ['better', 'wieder mit Preis'];
+  else if (detail === 'sold_out') [tone, verdict] = ['worse', 'ausverkauft'];
+  const text = `${verdict[0].toUpperCase()}${verdict.slice(1)}: vorher ${was}, jetzt ${now}${delta ? ` (${delta})` : ''}`;
+  return { tone, was, now, delta, text };
+}
+
 /** Short German name of an error code in `last_error` and `outcome`. */
 const outcomeNames: Record<string, string> = {
   ok: 'Erfolgreich',

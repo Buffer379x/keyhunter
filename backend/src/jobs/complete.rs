@@ -9,7 +9,7 @@ use super::{
 use crate::{
     DAY, alerts,
     eventlog::{self, Area, GAME_NAME, Level},
-    shops::{Shop, ShopError},
+    shops::{Product, Shop, ShopError},
 };
 use sqlx::{AssertSqlSafe, SqlitePool};
 
@@ -61,6 +61,14 @@ fn dead_link(result: &Result<Work, ShopError>, link: bool, previous: i64) -> (i6
 /// Factor of the interval of a product link with `dead` dead results in a row; the demand estimate uses it too.
 pub(super) fn dead_backoff(dead: i64) -> i64 {
     if dead >= DEAD_AFTER { DEAD_BACKOFF } else { 1 }
+}
+
+/// What a product fetch found for the history: the lowest price ("1299 ct") or, without one, the availability.
+fn found(product: &Product) -> String {
+    match crate::pricing::min_cents(product) {
+        Some(cents) => format!("{cents} ct"),
+        None => product.availability.as_str().to_string(),
+    }
 }
 
 /// Store a finished job: schedule, data, observation, alert events and history in one transaction.
@@ -135,9 +143,20 @@ pub(super) async fn complete(
     .execute(&mut *tx)
     .await?;
     let mut measured = None;
+    let mut previous = None;
     let detail = match &result {
         Ok(Work::Product(product)) => {
             let link = job.link_id.expect("product job");
+            // What the last fetch found, kept in the history when this one finds something else (1.1.7).
+            let before: Option<String> =
+                sqlx::query_scalar("SELECT latest FROM offer_link WHERE id=?")
+                    .bind(link)
+                    .fetch_optional(&mut *tx)
+                    .await?
+                    .flatten();
+            previous = before
+                .and_then(|json| serde_json::from_str::<Product>(&json).ok())
+                .map(|old| found(&old));
             let json = serde_json::to_string(&product)?;
             let wish: Option<String> = sqlx::query_scalar("UPDATE offer_link SET latest=?,observed_at=?,attempted_at=?,last_error=NULL
                 WHERE id=? AND review!='rejected' AND EXISTS(SELECT 1 FROM source_settings s WHERE s.id=source AND s.enabled AND s.configured)
@@ -165,10 +184,9 @@ pub(super) async fn complete(
                 measured = Some((id, link));
             }
             set_success(&mut tx, shop, t, false).await?;
-            Some(match crate::pricing::min_cents(product) {
-                Some(cents) => format!("{cents} ct"),
-                None => product.availability.as_str().to_string(),
-            })
+            let now = found(product);
+            previous = previous.filter(|old| *old != now);
+            Some(now)
         }
         Ok(Work::Search(page)) => {
             let id = job.wish_id.as_ref().expect("search job");
@@ -238,9 +256,9 @@ pub(super) async fn complete(
             .await;
         }
     }
-    sqlx::query("INSERT INTO job_run(source,kind,wish_id,link_id,started_at,duration_ms,outcome,detail) VALUES(?,?,?,?,?,?,?,?)")
+    sqlx::query("INSERT INTO job_run(source,kind,wish_id,link_id,started_at,duration_ms,outcome,detail,previous) VALUES(?,?,?,?,?,?,?,?,?)")
         .bind(shop.id()).bind(kind.id()).bind(&job.wish_id).bind(job.link_id).bind(started_at).bind(elapsed_ms)
-        .bind(result.as_ref().err().map_or("ok", ShopError::code)).bind(detail)
+        .bind(result.as_ref().err().map_or("ok", ShopError::code)).bind(detail).bind(previous)
         .execute(&mut *tx).await?;
     sqlx::query("DELETE FROM job_run WHERE started_at<?")
         .bind(t - RUN_RETENTION)
@@ -492,6 +510,50 @@ mod tests {
         // Searches and discoveries never count as dead links.
         assert_eq!(dead_link(&Err(ShopError::Parse), false, 9), (9, 1));
         assert_eq!(dead_link(&Err(ShopError::Network), true, 6), (6, 1));
+    }
+
+    /// 1.1.7: a product run keeps what the last fetch found when it finds something else: price or availability.
+    #[tokio::test]
+    async fn a_product_run_keeps_the_previous_value_when_it_changed() {
+        let pool = memory().await;
+        add_item(&pool, "w", "wished").await;
+        let link = add_link(&pool, "w", 0, 0).await;
+        let with = |cents: Option<i64>| {
+            let mut product = priced(true);
+            match cents {
+                Some(cents) => product.offers[0].cents = cents,
+                None => {
+                    product.offers.clear();
+                    product.availability = crate::shops::Availability::SoldOut;
+                }
+            }
+            Ok(Work::Product(Box::new(product)))
+        };
+        let mut t = now();
+        for cents in [Some(2000), Some(2000), Some(1899), None, Some(2150)] {
+            finish(&pool, link, with(cents), t).await;
+            t += 60;
+        }
+        finish(&pool, link, Err(ShopError::Network), t).await;
+        let runs: Vec<(Option<String>, Option<String>)> =
+            sqlx::query_as("SELECT previous,detail FROM job_run ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        let run = |previous: Option<&str>, detail: Option<&str>| {
+            (previous.map(str::to_string), detail.map(str::to_string))
+        };
+        assert_eq!(
+            runs,
+            [
+                run(None, Some("2000 ct")),
+                run(None, Some("2000 ct")),
+                run(Some("2000 ct"), Some("1899 ct")),
+                run(Some("1899 ct"), Some("sold_out")),
+                run(Some("sold_out"), Some("2150 ct")),
+                run(None, None),
+            ]
+        );
     }
 
     /// FUNC-13 follow-up: the demand behind "Abrufe heute" counts a dead link with the same stretched interval as the
