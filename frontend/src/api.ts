@@ -278,6 +278,8 @@ interface RunEntry extends FetchRun {
   id: number;
   game: string | null;
   region: string | null;
+  /** What the fetch before found when this one found something else (1.1.7, product runs; same format as `detail`). */
+  previous: string | null;
 }
 export interface RunPage extends Paged {
   runs: RunEntry[];

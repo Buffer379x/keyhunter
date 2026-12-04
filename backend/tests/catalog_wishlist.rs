@@ -3175,6 +3175,10 @@ async fn fetch_runs_carry_their_game_and_can_be_filtered_searched_and_paged() {
     )
     .await
     .unwrap();
+    sqlx::query("UPDATE job_run SET previous='3190 ct' WHERE detail='2890 ct'")
+        .execute(&pool)
+        .await
+        .unwrap();
     run("eneba", "search", Some(id), None, t - 2, "not_found", None)
         .await
         .unwrap();
@@ -3214,12 +3218,18 @@ async fn fetch_runs_carry_their_game_and_can_be_filtered_searched_and_paged() {
     assert_eq!(newest["link_id"], link);
     assert!(newest["wish_id"].is_null());
     assert_eq!(newest["detail"], "2890 ct");
+    assert_eq!(newest["previous"], "3190 ct");
+    assert!(all["runs"][1]["previous"].is_null());
     assert_eq!(newest["duration_ms"], 7);
     assert!(newest["id"].is_i64());
     let (_, errors) = runs("/api/v1/status/fetch/runs?tone=error").await;
     assert_eq!(errors["total"], 1);
     assert_eq!(errors["runs"][0]["source"], "driffle");
     assert!(errors["runs"][0]["game"].is_null());
+    // 1.1.7: only the runs whose found value changed.
+    let (_, changed) = runs("/api/v1/status/fetch/runs?tone=changed").await;
+    assert_eq!(changed["total"], 1);
+    assert_eq!(changed["runs"][0]["previous"], "3190 ct");
     let (_, warnings) = runs("/api/v1/status/fetch/runs?tone=warn").await;
     assert_eq!(warnings["total"], 1);
     assert_eq!(warnings["runs"][0]["game"], "Example");

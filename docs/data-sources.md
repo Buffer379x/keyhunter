@@ -105,4 +105,15 @@ Der Warenkorb (`cart_item`, 0.8.0) speichert nur, welche Wünsche darin liegen; 
 
 Gamivo wurde für 0.7.4 geprüft. robots.txt erlaubt Produktseiten und nennt Sitemaps, sperrt aber `/api/*` und die Suche. Alle übrigen Seiten, auch Sitemaps und Produktseiten, beantwortet Cloudflare für KeyHunters offene Kennung mit HTTP 403 („Sorry, you have been blocked“). KeyHunter umgeht keinen Bot-Schutz, etwa durch eine vorgetäuschte Browser-Kennung, und hat deshalb keinen Gamivo-Reader.
 
+## G2A und Kinguin (nicht unterstützt)
+
+Beide wurden für 1.1.7 geprüft, mit je einem Abruf von Startseite und `robots.txt` unter KeyHunters offener Kennung. Kinguin beantwortet schon `robots.txt` und die Startseite mit HTTP 403 („Access Denied“ des Akamai-Schutzes). G2A bricht den Abruf von `robots.txt` ab und beantwortet die Startseite ebenfalls mit 403. Ohne lesbare `robots.txt` ruft KeyHunter einen Shop nie ab, und eine vorgetäuschte Browser-Kennung kommt nicht in Frage.
+
+Beide bieten offizielle Schnittstellen, die ohne Zugang mit 401 antworten:
+
+- **G2A Export API** (`api.g2a.com`, OAuth2-Client-Credentials aus dem G2A-Händler-Dashboard): Produkte und Angebote mit `minPrice`, dem niedrigsten Angebotspreis. Gedacht für Händler, die Keys für den Weiterverkauf einkaufen.
+- **Kinguin ESA** (`gateway.kinguin.net/esa`, `X-Api-Key` eines Kinguin-Stores, IP-Freigabe): Katalog und Angebote, ebenfalls eine Einkaufsschnittstelle für Wiederverkäufer.
+
+Ein Reader über diese Schnittstellen bräuchte einen eigenen Händler- bzw. Store-Zugang des Eigentümers. Außerdem müsste erst belegt werden, dass deren Einkaufspreise den Preisen entsprechen, die ein Endkunde auf der Webseite zahlt (Gebühren, G2A Plus und Ähnliches). Bis dahin hat KeyHunter weder einen G2A- noch einen Kinguin-Reader.
+
 Seit 0.9.0 lässt sich ein einzelner Wunsch pausieren (`PUT /api/v1/wishlist/{id}/pause` mit `paused` und optional `until`, höchstens ein Jahr): Seine automatischen Abfragen und die seiner verfolgten Editionen warten bis zum Ende der Pause oder bis zum Fortsetzen, eine angeforderte Prüfung („Jetzt prüfen“) läuft trotzdem. Die globale Pause im Abrufstatus ist davon unabhängig; ihr Ende setzt pausierte Wünsche nicht fort. Pausierte Wünsche zählen nicht zum geschätzten Tagesbedarf und erscheinen nicht unter „Nächste Abfragen“. Die Wunschliste hat keine Obergrenze mehr.

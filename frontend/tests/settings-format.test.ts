@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   budgetShare,
   budgetView,
+  changeView,
   dateTimeText,
   foundText,
   durationText,
@@ -148,4 +149,27 @@ test('1.0.1: foundText turns the stored result of a fetch into words and leaves 
   assert.equal(foundText('Seite 1: 5 Produkte', eur), 'Seite 1: 5 Produkte');
   assert.equal(foundText('etwas Neues', eur), 'etwas Neues');
   assert.equal(foundText(null, eur), '–');
+});
+
+test('1.1.7: changeView compares the old and the new found value and says whether it got better', () => {
+  const eur = (cents: number) => `${(cents / 100).toFixed(2).replace('.', ',')} €`;
+  assert.deepEqual(changeView('3190 ct', '2890 ct', eur), {
+    tone: 'better',
+    was: 'ab 31,90 €',
+    now: 'ab 28,90 €',
+    delta: '−3,00 €',
+    text: 'Günstiger: vorher ab 31,90 €, jetzt ab 28,90 € (−3,00 €)',
+  });
+  const up = changeView('2890 ct', '2999 ct', eur);
+  assert.equal(up.tone, 'worse');
+  assert.equal(up.delta, '+1,09 €');
+  assert.equal(up.text, 'Teurer: vorher ab 28,90 €, jetzt ab 29,99 € (+1,09 €)');
+  assert.deepEqual(
+    [changeView('2890 ct', 'sold_out', eur).tone, changeView('2890 ct', 'sold_out', eur).text],
+    ['worse', 'Ausverkauft: vorher ab 28,90 €, jetzt ausverkauft'],
+  );
+  assert.equal(changeView('sold_out', '2890 ct', eur).text, 'Wieder mit Preis: vorher ausverkauft, jetzt ab 28,90 €');
+  assert.equal(changeView('sold_out', '2890 ct', eur).tone, 'better');
+  assert.equal(changeView('sold_out', 'unknown', eur).tone, 'same');
+  assert.equal(changeView('sold_out', 'unknown', eur).text, 'Geändert: vorher ausverkauft, jetzt unbekannt');
 });

@@ -598,11 +598,13 @@ mod tests {
             }
         };
         let before = reviews().await;
-        let update = migrator.iter().find(|m| m.version == 28).unwrap();
-        sqlx::raw_sql(AssertSqlSafe(update.sql.as_str().to_owned()))
-            .execute(&pool)
-            .await
-            .unwrap();
+        // The update to 0.9.3 (migration 28) and every later one, so the current code runs on its schema.
+        for update in migrator.iter().filter(|m| m.version >= 28) {
+            sqlx::raw_sql(AssertSqlSafe(update.sql.as_str().to_owned()))
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
         let t = now();
         for (link, product) in [(1, &key), (2, &key), (3, &account)] {
             finish(&pool, link, Ok(Work::Product(Box::new(product.clone()))), t).await;
