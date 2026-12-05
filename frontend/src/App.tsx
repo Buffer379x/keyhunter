@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, CART_CHANGED, HttpError, onSessionEnd, setCsrf } from './api';
 import type { Settings, SourceStatuses } from './api';
 import Wishlist from './features/Wishlist';
@@ -8,6 +8,9 @@ import CatalogSearch from './features/CatalogSearch';
 import type { WishlistItem } from './api';
 import PriceAlerts from './features/PriceAlerts';
 import SettingsPage from './features/SettingsPage';
+import { readCaptureMessage } from './features/custom-shops';
+import type { CapturePayload } from './features/custom-shops';
+import { setShopNames } from './features/shop-names';
 import AuthScreen from './features/AuthScreen';
 import { Brand, Button, Icon, IconButton, Toaster } from './components';
 import { notifyError } from './notify';
@@ -24,6 +27,8 @@ import { navigate, onRouteChange, returnToList, useRoute } from './route';
 import type { Page, TabId } from './route';
 import type { Section } from './features/settings/sections';
 
+const CapturePage = lazy(() => import('./features/CapturePage'));
+
 type Screen = 'loading' | 'setup' | 'login' | 'ready' | 'offline';
 const errorText = (error: unknown) => (error instanceof Error ? error.message : 'Ein Fehler ist aufgetreten.');
 
@@ -35,6 +40,25 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
   const [wishlistRevision, setWishlistRevision] = useState(0);
   const { page, section } = useRoute();
+  const [incoming, setIncoming] = useState<CapturePayload | null>(null);
+  const clearIncoming = useCallback(() => setIncoming(null), []);
+  useEffect(() => {
+    const opener = window.opener as Window | null;
+    if (page !== 'capture' || !opener) return;
+    let received = false;
+    function receive(event: MessageEvent) {
+      if (received || event.source !== opener) return;
+      const capture = readCaptureMessage(event.origin, event.data);
+      if (capture) {
+        received = true;
+        setIncoming(capture);
+      }
+    }
+    window.addEventListener('message', receive);
+    opener.postMessage({ type: 'keyhunter-ready' }, '*');
+    return () => window.removeEventListener('message', receive);
+  }, [page]);
+
   const [gameTitle, setGameTitle] = useState<string | null>(null);
   const [wishlistCount, setWishlistCount] = useState<number | null>(null);
   const [libraryCount, setLibraryCount] = useState<number | null>(null);
@@ -64,6 +88,7 @@ export default function App() {
 
   async function loadSettings() {
     const data = await api<Settings>('/settings');
+    setShopNames(data.sources);
     auto.reset(data);
     refreshSources();
   }
@@ -306,7 +331,7 @@ export default function App() {
         <span>KeyHunter</span>
         <Icon name="chev" size={14} />
         <span className="here" aria-current="page">
-          {overview.find(item => item.page === page)?.label}
+          {page === 'capture' ? 'Preis übernehmen' : overview.find(item => item.page === page)?.label}
         </span>
       </>
     );
@@ -443,6 +468,10 @@ export default function App() {
               onOpenWishlist={() => openPage('wishlist')}
               onCountChange={setCartCount}
             />
+          ) : page === 'capture' ? (
+            <Suspense fallback={<p>Preisübernahme wird geladen …</p>}>
+              <CapturePage incoming={incoming} onConsumed={clearIncoming} />
+            </Suspense>
           ) : page === 'alerts' ? (
             <PriceAlerts targetCountry={savedCountry} targetLabel={targetLabel ?? 'Zielland'} />
           ) : (
@@ -456,6 +485,12 @@ export default function App() {
                 countries={countries}
                 sourceStatus={sourceStatus}
                 onSourcesChanged={refreshSources}
+                onShopsChanged={async () => {
+                  const data = await api<Settings>('/settings');
+                  setShopNames(data.sources);
+                  auto.syncSources(data);
+                  refreshSources();
+                }}
                 onLogout={() => void logout()}
                 onSignedOut={signedOut}
               />

@@ -27,7 +27,7 @@ export function BasisSwitch({ basis, onChange }: { basis: Basis; onChange: (basi
     />
   );
 }
-export const shopName = (row: OfferRow) => shopNames[row.link.source] ?? row.link.source;
+export const shopName = (row: OfferRow) => row.link.name ?? shopNames[row.link.source] ?? row.link.source;
 export const regionName = (row: OfferRow) => countryData(row.link.product?.region).name;
 /** "Stand 20. Nov · 11:00" */
 const stand = (seconds: number) => {

@@ -88,7 +88,6 @@ const SORT_KEY = 'keyhunter.wishlist.sort';
 const BASIS_KEY = 'keyhunter.wishlist.basis';
 const PAUSED_KEY = 'keyhunter.wishlist.has-paused';
 /** Key-shops the list filter knows by name (IGDB is a catalog, not a shop). */
-const SHOP_NAMES = Object.fromEntries(Object.entries(shopNames).filter(([id]) => id !== 'igdb'));
 const scroller = () => document.getElementById('main-content');
 type AlertRules = Record<string, Rule>;
 const CHIPS: ChipFilter[] = ['alle', 'ziel', 'welt', 'offen', 'pause'];
@@ -365,7 +364,8 @@ export default function Wishlist({
   );
   const all: Row[] = useMemo(() => items.map(item => ({ item, facts: facts[item.id] })), [items, facts]);
   // The filter matches titles, and shop names: "Eneba" keeps the games where Eneba has the cheapest price (0.7.4).
-  const shops = filterShops(filter, SHOP_NAMES);
+  const shopLabels = Object.fromEntries(Object.entries(shopNames).filter(([id]) => id !== 'igdb'));
+  const shops = filterShops(filter, shopLabels);
   const matching = items.filter(
     item =>
       (chip === 'pause' ? !!item.paused : matchesChip(facts[item.id], chip)) &&
@@ -674,7 +674,7 @@ export default function Wishlist({
             <>
               {shops.length > 0 && (
                 <p className="wl-shop-note" role="status">
-                  {shops.map(id => SHOP_NAMES[id]).join(', ')}: Spiele, bei denen {shops.length === 1 ? 'dieser Shop' : 'einer dieser Shops'} den günstigsten
+                  {shops.map(id => shopLabels[id]).join(', ')}: Spiele, bei denen {shops.length === 1 ? 'dieser Shop' : 'einer dieser Shops'} den günstigsten
                   Preis {code || 'im Zielland'} oder INT hat.
                 </p>
               )}

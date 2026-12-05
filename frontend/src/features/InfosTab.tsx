@@ -205,7 +205,7 @@ export default function InfosTab({ item, game, state }: { item: WishlistItem; ga
                   )}
                   <div className="match-body">
                     <b>
-                      {shopNames[link.source] ?? link.source} · {link.product?.name ?? 'Produktdaten ausstehend'}
+                      {link.name ?? shopNames[link.source] ?? link.source} · {link.product?.name ?? 'Produktdaten ausstehend'}
                     </b>
                     {twice && (
                       <span className="double-note">
@@ -227,8 +227,20 @@ export default function InfosTab({ item, game, state }: { item: WishlistItem; ga
                           ? 'Titel, Edition und Plattform bitte bestätigen'
                           : link.product
                             ? 'Shop-Daten passen nicht automatisch zum Spiel'
-                            : 'Produktdaten werden abgerufen'}
+                            : link.mode === 'browser'
+                              ? 'Übernahme aus dem Browser ausstehend'
+                              : 'Produktdaten werden abgerufen'}
                     </span>
+                    {link.product?.activation_from_title && (
+                      <span className="muted" title="KeyHunter leitet die Aktivierung aus der Region im Produktnamen ab.">
+                        Aktivierung laut Titel
+                      </span>
+                    )}
+                    {link.mode === 'browser' && (
+                      <a href={link.url} target="_blank" rel="noreferrer">
+                        Im Shop öffnen und übernehmen
+                      </a>
+                    )}
                     {link.review === 'confirmed' && link.check_every ? (
                       <span className="match-pace">
                         Abfrage {everyText(link.check_every)}
@@ -306,7 +318,7 @@ export default function InfosTab({ item, game, state }: { item: WishlistItem; ga
           <form className="form-grid link-form" onSubmit={add}>
             <div className="form-row">
               <span className="with-help">
-                <label htmlFor="shop-product-url">Produktlink von Eneba oder Driffle ergänzen</label>
+                <label htmlFor="shop-product-url">Produktlink eines Key-Shops ergänzen</label>
                 <Help label="Hilfe zum Produktlink">Falls die automatische Suche diese Edition noch nicht abdeckt.</Help>
               </span>
               <span className="link-input">
@@ -315,7 +327,7 @@ export default function InfosTab({ item, game, state }: { item: WishlistItem; ga
                   type="url"
                   required
                   maxLength={300}
-                  placeholder="https://www.eneba.com/…"
+                  placeholder="https://…"
                   value={url}
                   aria-describedby={refused ? 'shop-product-double' : undefined}
                   aria-invalid={refused || undefined}

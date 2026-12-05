@@ -7,7 +7,7 @@ import type { Section } from './features/settings/sections';
  * `?item=` the open game below the wishlist with `&tab=` its tab (none: Preis), `&filter=` the wishlist's text filter.
  * Everything changes the URL through `navigate` (or browser back/forward), and every view reads it through `useRoute`.
  */
-export type Page = 'wishlist' | 'settings' | 'alerts' | 'library' | 'cart';
+export type Page = 'wishlist' | 'settings' | 'alerts' | 'library' | 'cart' | 'capture';
 const tabIds = ['preis', 'angebote', 'verlauf', 'editionen', 'alarm', 'zuordnungen'] as const;
 export type TabId = (typeof tabIds)[number];
 export interface Route {
@@ -30,7 +30,7 @@ function parse(href: string): Route {
   const view = query.get('view');
   const section = query.get('section');
   return {
-    page: view === 'settings' || view === 'alerts' || view === 'library' || view === 'cart' ? view : 'wishlist',
+    page: view === 'settings' || view === 'alerts' || view === 'library' || view === 'cart' || view === 'capture' ? view : 'wishlist',
     section: sections.some(s => s.id === section) ? (section as Section) : 'general',
     item: query.get('item'),
     // An old link to the alarm editor (`#alert-editor-title`) opens the Alarm tab.

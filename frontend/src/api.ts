@@ -1,5 +1,7 @@
 export interface SourceSettings {
   id: string;
+  name?: string;
+  mode?: 'server' | 'browser';
   kind: 'shop' | 'catalog';
   enabled: boolean;
   fee_estimation_enabled: boolean;
@@ -213,6 +215,8 @@ export interface FetchBudget {
 /** GET /status/fetch: queue, budget and pauses per shop (times in Unix seconds). */
 export interface FetchShopStatus {
   source: string;
+  name?: string;
+  mode?: 'server' | 'browser' | null;
   enabled: boolean;
   last_success_at: number | null;
   last_error: string | null;
@@ -226,6 +230,7 @@ export interface FetchShopStatus {
 /** One row of the job log: kind is 'product' | 'search' | 'discovery', outcome is 'ok' or an error code (network, not_found, rate_limited, access_denied, invalid_response). */
 interface FetchRun {
   source: string;
+  via?: 'browser';
   kind: string;
   wish_id: string | null;
   link_id: number | null;

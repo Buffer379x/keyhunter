@@ -459,3 +459,24 @@
   border-radius: var(--r-md);
   font-size: var(--t-sm);
 }
+
+.custom-shop-editor,
+.custom-shop-editor fieldset,
+.custom-shop-editor input,
+.custom-shop-editor select,
+.custom-shop-editor textarea {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.custom-shop-editor {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.custom-shop-actions {
+  flex-wrap: wrap;
+  margin-block-end: var(--s-3, 12px);
+}

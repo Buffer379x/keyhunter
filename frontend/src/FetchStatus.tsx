@@ -84,7 +84,7 @@ export default function FetchStatus({ onOpen }: { onOpen: () => void }) {
           return (
             <span key={shop.source} className="fetch-row" title={state.title}>
               <i className={`dot${state.tone === 'ok' ? '' : ` ${state.tone}`}`} aria-hidden="true" />
-              {shopNames[shop.source] ?? shop.source}
+              {shop.name ?? shopNames[shop.source] ?? shop.source}
               <span className="mono">{state.text}</span>
             </span>
           );

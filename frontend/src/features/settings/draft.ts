@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
-import type { Settings } from '../../api';
+import type { Settings, SourceSettings } from '../../api';
 import { formatFeePercent, parseFeePercent } from '../../fees';
 
 type SaveState = 'clean' | 'dirty' | 'saving' | 'error';
-const shopLabels: Record<string, string> = { eneba: 'Eneba', driffle: 'Driffle' };
-const feeError = (id: string) => `${shopLabels[id] ?? id}: Gebühren bitte als Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen eingeben.`;
+import { shopTitle } from '../shop-names';
+const feeError = (id: string) => `${shopTitle(id)}: Gebühren bitte als Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen eingeben.`;
 const feeDrafts = (data: Settings) => Object.fromEntries(data.sources.map(source => [source.id, formatFeePercent(source.fee_basis_points)]));
 
 /**
@@ -46,6 +46,43 @@ export function useSettingsDraft({ onSaved }: { onSaved: (saved: Settings) => vo
       setError('');
     },
     [adopt],
+  );
+  /** Shop management updates the source list without discarding unrelated drafts. */
+  const syncSources = useCallback(
+    (data: Settings) => {
+      if (!draft.current || version.current === savedVersion.current) {
+        reset(data);
+        return;
+      }
+      const previous = draft.current.sources;
+      const sources = data.sources.map(source => {
+        const current = previous.find(row => row.id === source.id);
+        const old = base.current?.sources.find(row => row.id === source.id);
+        if (!old || !current) return source;
+        const pick = <K extends keyof SourceSettings>(key: K) => (current[key] !== old[key] ? current[key] : source[key]);
+        return {
+          ...source,
+          enabled: pick('enabled'),
+          poll_interval_seconds: pick('poll_interval_seconds'),
+          daily_jobs: pick('daily_jobs'),
+          fee_estimation_enabled: pick('fee_estimation_enabled'),
+        };
+      });
+      const newFees = feeDrafts(data);
+      const oldFees = base.current ? feeDrafts(base.current) : {};
+      fees.current = Object.fromEntries(
+        sources.map(source => {
+          const text = fees.current[source.id];
+          return [source.id, text !== undefined && text !== oldFees[source.id] ? text : newFees[source.id]];
+        }),
+      );
+      draft.current = { ...draft.current, sources };
+      base.current = data;
+      setSettingsState(draft.current);
+      setSavedState(data);
+      setFeeDraft(fees.current);
+    },
+    [reset],
   );
   const touch = useCallback(() => {
     version.current += 1;
@@ -130,7 +167,7 @@ export function useSettingsDraft({ onSaved }: { onSaved: (saved: Settings) => vo
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  return { settings, saved, feeDraft, state, error, dirty, edit, editFee, save, discard, reset };
+  return { settings, saved, feeDraft, state, error, dirty, edit, editFee, save, discard, reset, syncSources };
 }
 
 export type SettingsDraft = ReturnType<typeof useSettingsDraft>;

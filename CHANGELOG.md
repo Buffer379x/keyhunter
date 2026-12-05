@@ -1,5 +1,15 @@
 # Änderungen
 
+## Unveröffentlicht
+
+### Neu
+
+- **Eigene Key-Shops:** Füge unter „Einstellungen → Key-Shops“ einen Shop mit einem Beispiel-Produktlink hinzu. KeyHunter zeigt vor dem Speichern, welche Daten es lesen kann. Je nach Shop werden Produktseiten automatisch abgerufen oder aus deinem Browser übernommen. Verwertbare Preise erscheinen wie gewohnt in Preisvergleich, Verlauf, Alarmen und Warenkorb.
+
+### Geändert
+
+- Im Abrufstatus sind manuell importierte Messungen als „über Browser“ gekennzeichnet.
+
 ## 1.1.7 – 2026-12-04
 
 Der Abrufstatus zeigt jetzt, wenn ein Preisabruf einen anderen Wert gefunden hat als der Abruf davor. Eine kleine Migration ergänzt die Abrufhistorie, sie läuft beim Start von selbst. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
