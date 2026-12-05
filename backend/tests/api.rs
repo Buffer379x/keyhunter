@@ -2169,3 +2169,193 @@ async fn reset_owner_allows_a_new_setup_and_keeps_the_data_sec03() {
     );
     assert_eq!(log["entries"][0]["level"], "warn");
 }
+
+#[tokio::test]
+async fn browser_shop_capture_reuses_both_price_scopes_and_deletes_only_its_data() {
+    let f = Fixture::new().await;
+    let (cookie, csrf) = setup(&f).await;
+    let request = |method, path, body| {
+        call(
+            &f.app,
+            method,
+            path,
+            body,
+            Some(&cookie),
+            Some(&csrf),
+            Some("http://localhost:3000"),
+        )
+    };
+
+    let (status, mut settings, _) = request("GET", "/api/v1/settings", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    settings["target_country"] = json!("DE");
+    for source in settings["sources"].as_array_mut().unwrap() {
+        if source["kind"] == "shop" {
+            source["enabled"] = json!(false);
+        }
+    }
+    assert_eq!(
+        request("PUT", "/api/v1/settings", settings).await.0,
+        StatusCode::OK
+    );
+
+    let url = "https://shop.example/games/sample";
+    let config = json!({
+        "name":"Test-Shop","mode":"browser","discovery":"none","example_url":url,
+        "link_pattern":"/games/*","purchase_country":"DE","rules":{}
+    });
+    let html = r#"<script type="application/ld+json">
+        {"@type":"Product","name":"Sample Xbox Series X Key Global","sku":"sample",
+         "offers":{"@type":"Offer","price":"10.00","priceCurrency":"EUR","availability":"https://schema.org/InStock"}}
+        </script>"#;
+    let (status, tested, _) = request(
+        "POST",
+        "/api/v1/shops/custom/test",
+        json!({"config":config,"url":url,"html":html}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{tested}");
+    assert_eq!(tested["product"]["price_cents"], 1000);
+
+    let mut create = config.clone();
+    create["test_token"] = tested["test_token"].clone();
+    let (status, created, _) = request("POST", "/api/v1/shops/custom", create).await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let shop = created["id"].as_str().unwrap();
+    let (status, wish, _) = request(
+        "POST",
+        "/api/v1/wishlist",
+        json!({"manual_title":"Sample","platform_id":169}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{wish}");
+    let wish = wish["item"]["id"].as_str().unwrap();
+
+    let (status, preview, _) = request(
+        "POST",
+        "/api/v1/shops/capture",
+        json!({"url":url,"html":html}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["needs_wish"], true);
+    let (status, saved, _) = request(
+        "POST",
+        "/api/v1/shops/capture",
+        json!({"url":url,"html":html,"wish_id":wish}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["stored"][0]["wish_id"], wish);
+    let offers_path = format!("/api/v1/wishlist/{wish}/offers");
+    let (_, offers, _) = request("GET", &offers_path, Value::Null).await;
+    let link = offers["links"][0]["id"].as_i64().unwrap();
+    let review_path = format!("{offers_path}/{link}");
+    assert_eq!(
+        request(
+            "PUT",
+            &review_path,
+            json!({"decision":"confirmed","manual":true})
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT,
+    );
+    let (_, offers, _) = request("GET", &offers_path, Value::Null).await;
+    assert_eq!(offers["price_badge"]["cents"], 1000, "{offers}");
+    assert_eq!(offers["price_badge"]["world"]["cents"], 1000, "{offers}");
+    assert_eq!(
+        offers["histories"]["preferred"].as_array().unwrap().len(),
+        1
+    );
+    assert_eq!(offers["histories"]["all"].as_array().unwrap().len(), 1);
+    let arg_url = "https://shop.example/games/sample-argentina";
+    let arg_html = html
+        .replace("Global", "Argentina")
+        .replace("10.00", "8.00")
+        .replace(r#""sample""#, r#""sample-argentina""#);
+    let (status, saved, _) = request(
+        "POST",
+        "/api/v1/shops/capture",
+        json!({"url":arg_url,"html":arg_html,"wish_id":wish}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (_, offers, _) = request("GET", &offers_path, Value::Null).await;
+    let arg_link = offers["links"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["url"] == arg_url)
+        .unwrap()["id"]
+        .as_i64()
+        .unwrap();
+    let review_path = format!("{offers_path}/{arg_link}");
+    assert_eq!(
+        request(
+            "PUT",
+            &review_path,
+            json!({"decision":"confirmed","manual":true})
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT,
+    );
+    let (_, offers, _) = request("GET", &offers_path, Value::Null).await;
+    assert_eq!(offers["price_badge"]["cents"], 1000, "{offers}");
+    assert_eq!(offers["price_badge"]["world"]["cents"], 800, "{offers}");
+
+    let (_, fetch, _) = request("GET", "/api/v1/status/fetch", Value::Null).await;
+    assert!(
+        fetch["recent_runs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|run| run["source"] == shop && run["via"] == "browser")
+    );
+    assert!(
+        !fetch["upcoming"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|run| run["source"] == shop)
+    );
+
+    assert_eq!(
+        request(
+            "POST",
+            "/api/v1/cart",
+            json!({"wish_id":wish,"source":shop})
+        )
+        .await
+        .0,
+        StatusCode::CREATED,
+    );
+    let shop_path = format!("/api/v1/shops/custom/{shop}");
+    assert_eq!(
+        request("DELETE", &shop_path, Value::Null).await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (status, offers, _) = request("GET", &offers_path, Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "wish must remain");
+    assert_eq!(offers["links"], json!([]));
+    let (_, cart, _) = request("GET", "/api/v1/cart", Value::Null).await;
+    assert_eq!(cart, json!([]));
+}
+
+#[tokio::test]
+async fn large_shop_uploads_are_authenticated_before_the_body_is_read() {
+    let f = Fixture::new().await;
+    let (status, body, _) = call(
+        &f.app,
+        "POST",
+        "/api/v1/shops/capture",
+        json!({"url":"https://shop.example/sample","html":"x".repeat(5 * 1024 * 1024)}),
+        Some(&format!("keyhunter_session={}", "0".repeat(64))),
+        None,
+        Some("http://localhost:3000"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["code"], "unauthenticated");
+}

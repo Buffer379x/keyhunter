@@ -451,3 +451,48 @@ async fn platform_rebuild_keeps_all_references_and_accepts_older_xbox_systems() 
         assert_eq!(count, 0, "{table}");
     }
 }
+
+#[tokio::test]
+async fn custom_shop_migration_keeps_builtin_sources() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    up_to(&pool, 31).await;
+    sqlx::raw_sql(
+        "INSERT INTO game(id,manual_title,manual_key,created_at) VALUES('sample','Sample','sample',0);
+         INSERT INTO wishlist_item(id,game_id,platform_id,created_at) VALUES('wish','sample',169,0);
+         INSERT INTO offer_link(id,wish_id,source,url) VALUES
+            (1,'wish','eneba','https://www.eneba.com/de/xbox-sample-key-global'),
+            (2,'wish','driffle','https://driffle.com/de/sample-xbox-live-digital-global-p123');
+         INSERT INTO price_observation(link_id,product_id,observed_at,market,fingerprint,offers,activation,availability) VALUES
+            (1,'sample-e',1,'DE','sample-e','[]','confirmed','in_stock'),
+            (2,'sample-d',2,'DE','sample-d','[]','confirmed','in_stock');",
+    ).execute(&pool).await.unwrap();
+    let before: Vec<(String, bool, i64)> =
+        sqlx::query_as("SELECT id,enabled,poll_interval_seconds FROM source_settings ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    up_to_only(&pool, 32).await;
+    let after: Vec<(String, bool, i64)> =
+        sqlx::query_as("SELECT id,enabled,poll_interval_seconds FROM source_settings ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(before, after);
+    let products: Vec<String> =
+        sqlx::query_scalar("SELECT product_id FROM price_observation ORDER BY observed_at")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(products, ["sample-e", "sample-d"]);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM custom_shop")
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
+        0
+    );
+}

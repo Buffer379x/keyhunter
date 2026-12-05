@@ -226,7 +226,11 @@
               "check_every": {
                 "required": true,
                 "shape": {
-                  "nullable": true
+                  "kind": "scalar",
+                  "nullable": true,
+                  "types": [
+                    "number"
+                  ]
                 }
               },
               "current": {
@@ -328,6 +332,25 @@
                   "kind": "array"
                 }
               },
+              "mode": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "nullable": true,
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "name": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
               "observed_at": {
                 "required": true,
                 "shape": {
@@ -347,6 +370,15 @@
                         "kind": "scalar",
                         "types": [
                           "string"
+                        ]
+                      }
+                    },
+                    "activation_from_title": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "boolean"
                         ]
                       }
                     },

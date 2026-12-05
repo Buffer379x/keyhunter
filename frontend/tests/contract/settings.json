@@ -138,6 +138,24 @@
                   ]
                 }
               },
+              "mode": {
+                "required": false,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "name": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
               "poll_interval_seconds": {
                 "required": true,
                 "shape": {

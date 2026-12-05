@@ -299,10 +299,17 @@ async fn check(
         if let Some(price) = price(&link, &product, rule) {
             sampled |= link_id == Some(link.id) && link.observed_at == Some(t);
             if best.as_ref().is_none_or(|old| price < old.cents) {
+                let shop = match Shop::from_id(&link.source) {
+                    Some(shop) => shop.name().to_owned(),
+                    None => sqlx::query_scalar("SELECT name FROM custom_shop WHERE id=?")
+                        .bind(&link.source)
+                        .fetch_optional(&mut *conn)
+                        .await?
+                        .unwrap_or_else(|| link.source.clone()),
+                };
                 best = Some(Best {
                     cents: price,
-                    shop: Shop::from_id(&link.source)
-                        .map_or_else(|| link.source.clone(), |shop| shop.name().into()),
+                    shop,
                     region: product.region.clone(),
                     url: link.url().to_owned(),
                     fresh_for: link.fresh_for(),
@@ -635,6 +642,7 @@ mod tests {
             region: Some("Global".into()),
             allowed: vec!["DE".into()],
             blocked: vec![],
+            activation_from_title: false,
             purchase_country: Some("DE".into()),
             offers: vec![crate::shops::Quote {
                 id: "one".into(),
@@ -865,6 +873,7 @@ mod tests {
                 region: Some("Global".into()),
                 allowed: vec!["DE".into()],
                 blocked: vec![],
+                activation_from_title: false,
                 purchase_country: Some("DE".into()),
                 offers: vec![crate::shops::Quote {
                     id: "one".into(),

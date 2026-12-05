@@ -172,6 +172,7 @@ pub(super) fn parse(url: &Url, body: &str) -> Result<Product, ShopError> {
         region,
         allowed,
         blocked,
+        activation_from_title: false,
         purchase_country: context,
         offers,
         availability,
@@ -234,7 +235,10 @@ fn strip_platforms(mut title: &str) -> &str {
     title
 }
 
-pub(super) async fn discover(shop: Shop, shard: usize) -> Result<Vec<(String, String)>, ShopError> {
+pub(super) async fn discover(
+    shop: Shop<'_>,
+    shard: usize,
+) -> Result<Vec<(String, String)>, ShopError> {
     let mut client = PublicClient::new(shop).await?;
     let index = Url::parse("https://www.eneba.com/de/sitemap.xml").unwrap();
     let body = client.get(&index, 128 * 1024, false).await?;

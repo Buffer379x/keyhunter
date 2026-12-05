@@ -26,23 +26,23 @@ struct Session {
 }
 
 type Slot = Arc<AsyncMutex<Option<Session>>>;
-static SESSIONS: LazyLock<Mutex<HashMap<&'static str, Slot>>> = LazyLock::new(Default::default);
+static SESSIONS: LazyLock<Mutex<HashMap<String, Slot>>> = LazyLock::new(Default::default);
 
 /// Exclusive use of the shared session for one host: requests to a shop are serialized,
 /// so the crawl delay also holds across jobs and manual link checks.
-pub(super) struct PublicClient {
-    shop: Shop,
+pub(super) struct PublicClient<'a> {
+    shop: Shop<'a>,
     session: OwnedMutexGuard<Option<Session>>,
 }
 
-impl PublicClient {
-    pub(super) async fn new(shop: Shop) -> Result<Self, ShopError> {
+impl<'a> PublicClient<'a> {
+    pub(super) async fn new(shop: Shop<'a>) -> Result<Self, ShopError> {
         let host = shop.host();
         let slot = Arc::clone(
             SESSIONS
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .entry(host)
+                .entry(host.into())
                 .or_default(),
         );
         let mut session = slot.lock_owned().await;
@@ -55,26 +55,40 @@ impl PublicClient {
         Ok(Self { shop, session })
     }
 
+    pub(super) fn robots_allows(&self, url: &Url) -> bool {
+        let path = &url[url::Position::BeforePath..];
+        self.session.as_ref().is_some_and(|session| {
+            if matches!(self.shop, Shop::Custom(_)) {
+                session.robots.allows_normalized(path)
+            } else {
+                session.robots.allows(path)
+            }
+        })
+    }
+
     pub(super) async fn get(
         &mut self,
         url: &Url,
         limit: usize,
         prefix: bool,
     ) -> Result<String, ShopError> {
-        let session = self.session.as_mut().ok_or(ShopError::Network)?;
         if url.scheme() != "https"
             || url.host_str() != Some(self.shop.host())
             || url.port().is_some()
             || !url.username().is_empty()
             || url.password().is_some()
             || !allowed_query(self.shop, url)
-            || !session.robots.allows(&url[url::Position::BeforePath..])
+            || !self.robots_allows(url)
         {
             return Err(ShopError::Denied);
         }
+        let session = self.session.as_mut().ok_or(ShopError::Network)?;
         sleep_until(session.next).await;
+        let delay = Duration::from_secs(session.robots.delay);
+        // A cancelled worker still sent a request, so a replacement must respect the crawl delay.
+        session.next = Instant::now() + delay;
         let result = fetch(&session.client, url, limit, prefix).await;
-        session.next = Instant::now() + Duration::from_secs(session.robots.delay);
+        session.next = Instant::now() + delay;
         if matches!(result, Err(ShopError::Network)) {
             // Resolve the host again on the next request; the address may have moved.
             *self.session = None;
@@ -84,7 +98,7 @@ impl PublicClient {
 }
 
 impl Session {
-    async fn open(host: &'static str) -> Result<Self, ShopError> {
+    async fn open(host: &str) -> Result<Self, ShopError> {
         let ips: Vec<_> = timeout(Duration::from_secs(5), tokio::net::lookup_host((host, 443)))
             .await
             .map_err(|_| ShopError::Network)?
@@ -116,7 +130,7 @@ impl Session {
 }
 
 /// Product links and every other endpoint stay query-free; only the shop's own search pages carry a query.
-fn allowed_query(shop: Shop, url: &Url) -> bool {
+fn allowed_query(shop: Shop<'_>, url: &Url) -> bool {
     url.query().is_none() || shop.allows_query(url)
 }
 
@@ -291,6 +305,46 @@ impl Robots {
             .max_by_key(|(allow, rule)| (rule.len(), *allow))
             .is_none_or(|(allow, _)| *allow)
     }
+
+    fn allows_normalized(&self, path: &str) -> bool {
+        let path = normalized_robots_octets(path);
+        self.rules
+            .iter()
+            .filter_map(|(allow, rule)| {
+                let pattern = normalized_robots_octets(rule);
+                path_matches(&path, &pattern).then_some((pattern.len(), *allow))
+            })
+            .max()
+            .is_none_or(|(_, allow)| allow)
+    }
+}
+
+/// RFC 9309 compares equivalent unreserved octets and retains escapes for reserved ones.
+fn normalized_robots_octets(value: &str) -> String {
+    use std::fmt::Write as _;
+    let mut result = String::new();
+    let mut i = 0;
+    while let Some(&byte) = value.as_bytes().get(i) {
+        if byte == b'%'
+            && let Some(hex) = value.get(i + 1..i + 3)
+            && let Ok(decoded) = u8::from_str_radix(hex, 16)
+        {
+            if decoded.is_ascii_alphanumeric() || b"-._~".contains(&decoded) {
+                result.push(char::from(decoded));
+            } else {
+                let _ = write!(result, "%{decoded:02X}");
+            }
+            i += 3;
+            continue;
+        }
+        if byte.is_ascii() {
+            result.push(char::from(byte));
+        } else {
+            let _ = write!(result, "%{byte:02X}");
+        }
+        i += 1;
+    }
+    result
 }
 
 fn path_matches(path: &str, rule: &str) -> bool {
@@ -568,6 +622,56 @@ mod tests {
             let failing = url(response(status, &[], b"")).await;
             assert!(Robots::from_response(fetch(&client, &failing, 1024, false).await).is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn a_custom_product_disallowed_by_mock_robots_never_reaches_transport() {
+        let shop = crate::shops::custom::CustomShop::validate(crate::shops::custom::Config {
+            name: "Test-Shop".into(),
+            example_url: "https://shop.example/games/sample".into(),
+            mode: crate::shops::custom::Mode::Server,
+            link_pattern: "/games/*".into(),
+            discovery: crate::shops::custom::Discovery::None,
+            sitemap_url: None,
+            search_url: None,
+            purchase_country: "DE".into(),
+            rules: Default::default(),
+        })
+        .unwrap();
+        let robots_url =
+            mock_server(response("200 OK", &[], b"User-agent: *\nDisallow: /games/")).await;
+        let robots =
+            Robots::from_response(fetch(&test_client(), &robots_url, 128 * 1024, false).await)
+                .unwrap();
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let slot = Arc::new(AsyncMutex::new(Some(Session {
+            client: Client::builder()
+                .no_proxy()
+                .resolve("shop.example", listener.local_addr().unwrap())
+                .timeout(Duration::from_millis(100))
+                .build()
+                .unwrap(),
+            robots,
+            next: Instant::now(),
+            created: Instant::now(),
+        })));
+        let mut client = PublicClient {
+            shop: Shop::Custom(&shop),
+            session: slot.lock_owned().await,
+        };
+        let product_url = Url::parse("https://shop.example/%67ames/sample").unwrap();
+
+        assert!(!client.robots_allows(&product_url));
+        assert!(matches!(
+            client.get(&product_url, 1024, false).await,
+            Err(ShopError::Denied)
+        ));
+        assert!(
+            timeout(Duration::from_millis(30), listener.accept())
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]

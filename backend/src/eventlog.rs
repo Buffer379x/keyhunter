@@ -138,15 +138,18 @@ pub(crate) async fn offer<'e>(
     conn: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
     link: i64,
 ) -> String {
-    let row: Option<(String, Option<String>)> =
-        sqlx::query_as("SELECT source,json_extract(latest,'$.region') FROM offer_link WHERE id=?")
+    let row: Option<(String, Option<String>, Option<String>)> =
+        sqlx::query_as("SELECT l.source,json_extract(l.latest,'$.region'),c.name FROM offer_link l LEFT JOIN custom_shop c ON c.id=l.source WHERE l.id=?")
             .bind(link)
             .fetch_optional(conn)
             .await
             .ok()
             .flatten();
-    let (source, region) = row.unwrap_or_default();
-    let shop = Shop::from_id(&source).map_or("Shop", Shop::name);
+    let (source, region, name) = row.unwrap_or_default();
+    let shop = name
+        .as_deref()
+        .or_else(|| Shop::from_id(&source).map(Shop::name))
+        .unwrap_or("Shop");
     match region {
         Some(region) => format!("{shop}-Angebot ({region})"),
         None => format!("{shop}-Angebot"),

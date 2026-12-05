@@ -575,6 +575,7 @@ async fn budget_keeps_every_region_of_active_wishes_fresh_alike() {
         region: Some("Global".into()),
         allowed: if valid { vec!["DE".into()] } else { vec![] },
         blocked: vec![],
+        activation_from_title: false,
         purchase_country: Some("DE".into()),
         offers: vec![Quote {
             id: "q".into(),
@@ -854,6 +855,7 @@ pub(super) fn priced(valid: bool) -> Product {
         region: Some("Global".into()),
         allowed: if valid { vec!["DE".into()] } else { vec![] },
         blocked: vec![],
+        activation_from_title: false,
         purchase_country: Some("DE".into()),
         offers: vec![crate::shops::Quote {
             id: "q".into(),
@@ -1683,4 +1685,72 @@ pub(super) async fn finish(pool: &SqlitePool, link: i64, result: Result<Work, Sh
     complete(pool, Shop::Eneba, &job, "tt", result, t, t, 1000)
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn custom_worker_reconciles_mode_changes_and_never_claims_browser_jobs() {
+    use crate::shops::custom::Registry;
+
+    let pool = empty_queue().await;
+    sqlx::raw_sql(
+        "UPDATE source_settings SET enabled=0 WHERE kind='shop';
+         INSERT INTO source_settings(id,kind,enabled,fee_estimation_enabled,fee_basis_points) VALUES('custom-demo','shop',1,0,200);
+         INSERT INTO shop_state(source) VALUES('custom-demo');
+         INSERT INTO custom_shop(id,name,name_key,host,example_url,mode,link_pattern,created_at)
+            VALUES('custom-demo','Demo','demo','shop.example','https://shop.example/games/demo','browser','/games/*',1);",
+    ).execute(&pool).await.unwrap();
+    let registry = Registry::load(&pool).await.unwrap();
+    let browser = registry.get("custom-demo").unwrap();
+    assert_eq!(
+        registry
+            .product_link("https://shop.example/games/demo?tracking=1")
+            .unwrap()
+            .0
+            .id(),
+        "custom-demo"
+    );
+    let heartbeat = Arc::new(Heartbeat::default());
+    start(&pool, Arc::clone(&heartbeat));
+    assert_eq!(heartbeat.last(browser), 0);
+    add_item(&pool, "saved", "wished").await;
+    sqlx::raw_sql(
+        "INSERT INTO offer_link(wish_id,source,url) VALUES('saved','custom-demo','https://shop.example/games/demo');
+         INSERT INTO shop_job(source,due,link_id) SELECT source,0,id FROM offer_link WHERE source='custom-demo';",
+    ).execute(&pool).await.unwrap();
+    assert!(
+        claim(&pool, browser, "browser-test", now(), 500)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Disable fetching before making it a server shop. This proves worker startup with no live requests.
+    sqlx::raw_sql(
+        "UPDATE source_settings SET enabled=0 WHERE id='custom-demo';
+         UPDATE custom_shop SET mode='server',revision=revision+1 WHERE id='custom-demo';",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    heartbeat.changed();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while heartbeat.last(browser) == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    sqlx::query("UPDATE custom_shop SET mode='browser',revision=revision+1 WHERE id='custom-demo'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    heartbeat.changed();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while heartbeat.last(browser) != 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
 }

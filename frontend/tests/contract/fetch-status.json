@@ -89,6 +89,7 @@
                 "required": true,
                 "shape": {
                   "kind": "scalar",
+                  "nullable": true,
                   "types": [
                     "string"
                   ]
@@ -121,10 +122,20 @@
                   ]
                 }
               },
+              "via": {
+                "required": false,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
               "wish_id": {
                 "required": true,
                 "shape": {
                   "kind": "scalar",
+                  "nullable": true,
                   "types": [
                     "string"
                   ]
@@ -279,6 +290,25 @@
                 "required": true,
                 "shape": {
                   "nullable": true
+                }
+              },
+              "mode": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "nullable": true,
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "name": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
                 }
               },
               "next_due_at": {

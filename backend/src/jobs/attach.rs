@@ -7,7 +7,7 @@ use crate::{
 };
 use sqlx::SqlitePool;
 
-pub(super) async fn attach_failed(pool: &SqlitePool, shop: Shop, error: &anyhow::Error) {
+pub(super) async fn attach_failed(pool: &SqlitePool, shop: Shop<'_>, error: &anyhow::Error) {
     tracing::warn!(source = shop.id(), %error, "Candidate attachment failed");
     eventlog::record_once(
         pool,
@@ -26,7 +26,7 @@ pub(super) async fn attach_failed(pool: &SqlitePool, shop: Shop, error: &anyhow:
 /// `initial` marks new jobs as the first fetch of a direct user action (module docs).
 pub(super) async fn enqueue_candidates(
     conn: &mut sqlx::SqliteConnection,
-    shop: Shop,
+    shop: Shop<'_>,
     id: &str,
     urls: &[String],
     t: i64,
@@ -98,7 +98,7 @@ pub(super) async fn confirm_discovered(
 }
 
 /// Attach indexed candidates to every non-owned item (after start and after discovery).
-pub(super) async fn attach(pool: &SqlitePool, shop: Shop) -> anyhow::Result<()> {
+pub(super) async fn attach(pool: &SqlitePool, shop: Shop<'_>) -> anyhow::Result<()> {
     let ids: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM wishlist_item w WHERE w.state!='owned' ORDER BY created_at,id",
     )
@@ -109,7 +109,12 @@ pub(super) async fn attach(pool: &SqlitePool, shop: Shop) -> anyhow::Result<()> 
 
 /// Attach indexed candidates to one item (when it is saved, restored or previewed);
 /// `initial` when a user action asked for it.
-async fn attach_wish(pool: &SqlitePool, shop: Shop, id: &str, initial: bool) -> anyhow::Result<()> {
+async fn attach_wish(
+    pool: &SqlitePool,
+    shop: Shop<'_>,
+    id: &str,
+    initial: bool,
+) -> anyhow::Result<()> {
     attach_items(pool, shop, &[id.to_string()], initial).await
 }
 
@@ -117,15 +122,16 @@ async fn attach_wish(pool: &SqlitePool, shop: Shop, id: &str, initial: bool) -> 
 /// for one item or the whole wishlist (PERF-08). Items that are gone are skipped.
 async fn attach_items(
     pool: &SqlitePool,
-    shop: Shop,
+    shop: Shop<'_>,
     ids: &[String],
     initial: bool,
 ) -> anyhow::Result<()> {
     let active: bool =
         sqlx::query_scalar("SELECT configured AND enabled FROM source_settings WHERE id=?")
             .bind(shop.id())
-            .fetch_one(pool)
-            .await?;
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or(false);
     if !active || ids.is_empty() {
         return Ok(());
     }
@@ -159,7 +165,16 @@ async fn attach_items(
     .into_iter()
     .collect();
     let t = now();
-    let mut tx = pool.begin().await?;
+    let mut tx = if matches!(shop, Shop::Custom(_)) {
+        pool.begin_with("BEGIN IMMEDIATE").await?
+    } else {
+        pool.begin().await?
+    };
+    if let Shop::Custom(custom) = shop
+        && (!shop.is_server() || !custom.current_and_enabled(&mut tx).await?)
+    {
+        return Ok(());
+    }
     for (id, keys) in &keys {
         let urls: Vec<String> = candidates
             .iter()
@@ -181,17 +196,25 @@ pub(crate) async fn queue_search(
     id: &str,
     direct: bool,
 ) -> sqlx::Result<()> {
-    for shop in Shop::ALL.into_iter().filter(|shop| shop.searches()) {
-        sqlx::query("INSERT OR IGNORE INTO shop_job(source,wish_id,due,initial) SELECT ?,id,?,? FROM wishlist_item w WHERE id=? AND w.state!='owned'")
-            .bind(shop.id()).bind(now()).bind(direct).bind(id).execute(&mut *conn).await?;
-    }
+    sqlx::query("INSERT OR IGNORE INTO shop_job(source,wish_id,due,initial)
+        SELECT s.id,w.id,?,? FROM wishlist_item w
+        CROSS JOIN source_settings s LEFT JOIN custom_shop c ON c.id=s.id
+        WHERE w.id=? AND w.state!='owned' AND (s.id='eneba' OR c.mode='server' AND c.discovery='search')")
+        .bind(now()).bind(direct).bind(id).execute(conn).await?;
     Ok(())
 }
 
 /// Link the indexed candidates of every shop to an item; `direct` as for [`queue_search`]. A failure or an
 /// interrupted request is no loss: the next start or discovery attaches them again.
 pub(crate) async fn attach_candidates(pool: &SqlitePool, id: &str, direct: bool) {
-    for shop in Shop::ALL {
+    let registry = match crate::shops::custom::Registry::load(pool).await {
+        Ok(registry) => registry,
+        Err(error) => {
+            tracing::error!(%error, "Cannot load shops to attach candidates");
+            return;
+        }
+    };
+    for shop in registry.all().filter(|shop| shop.is_server()) {
         if let Err(error) = attach_wish(pool, shop, id, direct).await {
             attach_failed(pool, shop, &error).await;
         }
@@ -248,6 +271,7 @@ mod tests {
             region: Some("Argentina".into()),
             allowed: vec![],
             blocked: vec!["DE".into()],
+            activation_from_title: false,
             purchase_country: Some("DE".into()),
             offers: vec![],
             availability: crate::shops::Availability::Unknown,
@@ -558,6 +582,7 @@ mod tests {
             region: Some("Europe".into()),
             allowed: vec!["DE".into()],
             blocked: vec![],
+            activation_from_title: false,
             purchase_country: Some("DE".into()),
             offers: vec![crate::shops::Quote {
                 id: "q".into(),

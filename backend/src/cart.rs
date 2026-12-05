@@ -66,12 +66,16 @@ pub(crate) struct AddInput {
 }
 
 /// Shop and scope of a cart entry, checked: a known shop or `None`, and `home` or `world`.
-fn choice(source: Option<String>, scope: Option<String>) -> ApiResult<(Option<String>, String)> {
+fn choice(
+    registry: &crate::shops::custom::Registry,
+    source: Option<String>,
+    scope: Option<String>,
+) -> ApiResult<(Option<String>, String)> {
     let scope = scope.unwrap_or_else(|| "world".into());
     if !matches!(scope.as_str(), "home" | "world")
         || source
             .as_deref()
-            .is_some_and(|id| crate::shops::Shop::from_id(id).is_none())
+            .is_some_and(|id| registry.get(id).is_none())
     {
         return Err(ApiError(
             StatusCode::BAD_REQUEST,
@@ -90,9 +94,11 @@ pub(crate) async fn add(
     State(state): State<Shared>,
     ApiJson(input): ApiJson<AddInput>,
 ) -> ApiResult<StatusCode> {
-    let (source, scope) = choice(input.source, input.scope)?;
+    let registry = crate::shops::custom::Registry::load(&state.pool).await?;
+    let (source, scope) = choice(&registry, input.source, input.scope)?;
     let added = sqlx::query(
-        "INSERT INTO cart_item(wish_id,added_at,source,scope) SELECT id,?,?,? FROM wishlist_item WHERE id=? AND state='wished'
+        "INSERT INTO cart_item(wish_id,added_at,source,scope) SELECT id,?1,?2,?3 FROM wishlist_item WHERE id=?4 AND state='wished'
+        AND (?2 IS NULL OR EXISTS (SELECT 1 FROM source_settings s WHERE s.id=?2 AND s.kind='shop'))
         ON CONFLICT(wish_id) DO NOTHING",
     )
     .bind(now())
@@ -142,8 +148,10 @@ pub(crate) async fn change(
     ApiPath(id): ApiPath<String>,
     ApiJson(input): ApiJson<ChangeInput>,
 ) -> ApiResult<StatusCode> {
-    let (source, scope) = choice(input.source, Some(input.scope))?;
-    let changed = sqlx::query("UPDATE cart_item SET source=?,scope=? WHERE wish_id=?")
+    let registry = crate::shops::custom::Registry::load(&state.pool).await?;
+    let (source, scope) = choice(&registry, input.source, Some(input.scope))?;
+    let changed = sqlx::query("UPDATE cart_item SET source=?1,scope=?2 WHERE wish_id=?3
+        AND (?1 IS NULL OR EXISTS (SELECT 1 FROM source_settings s WHERE s.id=?1 AND s.kind='shop'))")
         .bind(&source)
         .bind(&scope)
         .bind(&id)
@@ -155,7 +163,7 @@ pub(crate) async fn change(
     }
     let shop = source
         .as_deref()
-        .and_then(crate::shops::Shop::from_id)
+        .and_then(|id| registry.get(id))
         .map_or("günstigster Shop", crate::shops::Shop::name);
     let basis = if scope == "home" {
         "gültig im Zielland"

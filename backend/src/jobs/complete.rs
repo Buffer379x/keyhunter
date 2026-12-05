@@ -75,7 +75,7 @@ fn found(product: &Product) -> String {
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn complete(
     pool: &SqlitePool,
-    shop: Shop,
+    shop: Shop<'_>,
     job: &Job,
     token: &str,
     mut result: Result<Work, ShopError>,
@@ -147,46 +147,11 @@ pub(super) async fn complete(
     let detail = match &result {
         Ok(Work::Product(product)) => {
             let link = job.link_id.expect("product job");
-            // What the last fetch found, kept in the history when this one finds something else (1.1.7).
-            let before: Option<String> =
-                sqlx::query_scalar("SELECT latest FROM offer_link WHERE id=?")
-                    .bind(link)
-                    .fetch_optional(&mut *tx)
-                    .await?
-                    .flatten();
-            previous = before
-                .and_then(|json| serde_json::from_str::<Product>(&json).ok())
-                .map(|old| found(&old));
-            let json = serde_json::to_string(&product)?;
-            let wish: Option<String> = sqlx::query_scalar("UPDATE offer_link SET latest=?,observed_at=?,attempted_at=?,last_error=NULL
-                WHERE id=? AND review!='rejected' AND EXISTS(SELECT 1 FROM source_settings s WHERE s.id=source AND s.enabled AND s.configured)
-                RETURNING wish_id").bind(json).bind(t).bind(t).bind(link).fetch_optional(&mut *tx).await?;
-            if let Some(id) = wish {
-                confirm_discovered(&mut tx, link, product).await?;
-                if let Some((score, _)) = trend {
-                    sqlx::query("UPDATE offer_link SET cheap_score=? WHERE id=?")
-                        .bind(score)
-                        .bind(link)
-                        .execute(&mut *tx)
-                        .await?;
-                }
-                let market = product.purchase_country.as_deref().unwrap_or_default();
-                sqlx::query("INSERT INTO price_observation(link_id,product_id,observed_at,market,fingerprint,offers,activation,availability)
-                    VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING")
-                    .bind(link).bind(&product.id).bind(t).bind(market).bind(product.fingerprint())
-                    .bind(serde_json::to_string(&product.offers)?).bind(product.activation(market)).bind(product.availability.as_str())
-                    .execute(&mut *tx).await?;
-                sqlx::query("DELETE FROM price_observation WHERE link_id=? AND observed_at<?")
-                    .bind(link)
-                    .bind(t - 365 * DAY)
-                    .execute(&mut *tx)
-                    .await?;
-                measured = Some((id, link));
-            }
+            let stored = store_product(&mut tx, link, product, t, trend, false).await?;
+            measured = stored.wish.map(|id| (id, link));
+            previous = stored.previous;
             set_success(&mut tx, shop, t, false).await?;
-            let now = found(product);
-            previous = previous.filter(|old| *old != now);
-            Some(now)
+            Some(stored.detail)
         }
         Ok(Work::Search(page)) => {
             let id = job.wish_id.as_ref().expect("search job");
@@ -275,10 +240,100 @@ pub(super) async fn complete(
     Ok(())
 }
 
+struct StoredProduct {
+    detail: String,
+    previous: Option<String>,
+    wish: Option<String>,
+}
+
+async fn store_product(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    link: i64,
+    product: &Product,
+    t: i64,
+    trend: Option<(f64, f64)>,
+    browser: bool,
+) -> anyhow::Result<StoredProduct> {
+    // What the last fetch found, kept in the history when this one finds something else (1.1.7).
+    let before: Option<String> = sqlx::query_scalar("SELECT latest FROM offer_link WHERE id=?")
+        .bind(link)
+        .fetch_optional(&mut **tx)
+        .await?
+        .flatten();
+    let previous = before
+        .and_then(|json| serde_json::from_str::<Product>(&json).ok())
+        .map(|old| found(&old));
+    let json = serde_json::to_string(product)?;
+    let wish: Option<String> = sqlx::query_scalar("UPDATE offer_link SET latest=?,observed_at=?,attempted_at=?,last_error=NULL
+    WHERE id=? AND review!='rejected' AND EXISTS(SELECT 1 FROM source_settings s WHERE s.id=source AND s.enabled AND s.configured)
+    RETURNING wish_id").bind(json).bind(t).bind(t).bind(link).fetch_optional(&mut **tx).await?;
+    if wish.is_some() {
+        confirm_discovered(tx, link, product).await?;
+        if let Some((score, _)) = trend {
+            sqlx::query("UPDATE offer_link SET cheap_score=? WHERE id=?")
+                .bind(score)
+                .bind(link)
+                .execute(&mut **tx)
+                .await?;
+        }
+        let market = product.purchase_country.as_deref().unwrap_or_default();
+        sqlx::query("INSERT INTO price_observation(link_id,product_id,observed_at,market,fingerprint,offers,activation,availability)
+        VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(link_id,observed_at) DO UPDATE SET
+        product_id=excluded.product_id,market=excluded.market,fingerprint=excluded.fingerprint,
+        offers=excluded.offers,activation=excluded.activation,availability=excluded.availability WHERE ?")
+        .bind(link).bind(&product.id).bind(t).bind(market).bind(product.fingerprint())
+        .bind(serde_json::to_string(&product.offers)?).bind(product.activation(market)).bind(product.availability.as_str()).bind(browser)
+        .execute(&mut **tx).await?;
+        sqlx::query("DELETE FROM price_observation WHERE link_id=? AND observed_at<?")
+            .bind(link)
+            .bind(t - 365 * DAY)
+            .execute(&mut **tx)
+            .await?;
+    }
+    let detail = found(product);
+    Ok(StoredProduct {
+        previous: previous.filter(|old| *old != detail),
+        detail,
+        wish,
+    })
+}
+
+/// Save an owner's observation through the same product and alert path as a worker.
+pub(crate) async fn record_capture(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    shop: Shop<'_>,
+    link: i64,
+    product: &Product,
+    t: i64,
+) -> anyhow::Result<bool> {
+    let trend = super::trend::price_trend_on(tx, link, product, t).await?;
+    let stored = store_product(tx, link, product, t, Some(trend), true).await?;
+    let Some(wish) = stored.wish else {
+        return Ok(false);
+    };
+    set_success(tx, shop, t, false).await?;
+    // A product fetched just before a manual capture must not overwrite it afterwards.
+    sqlx::query("UPDATE shop_job SET checked_at=?,last_error=NULL,failures=0,dead_failures=0,relevance=?,pace=?,due=?+
+        (SELECT poll_interval_seconds FROM source_settings WHERE id=?),lease_until=0,lease_token=NULL,requested_at=0,initial=0
+        WHERE link_id=?")
+        .bind(t).bind(relevance(product)).bind(trend.1).bind(t).bind(shop.id()).bind(link)
+        .execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO job_run(source,kind,link_id,started_at,duration_ms,outcome,detail,previous,via)
+        VALUES(?,'product',?,?,0,'ok',?,?,'browser')")
+        .bind(shop.id()).bind(link).bind(t).bind(stored.detail).bind(stored.previous)
+        .execute(&mut **tx).await?;
+    sqlx::query("DELETE FROM job_run WHERE started_at<?")
+        .bind(t - RUN_RETENTION)
+        .execute(&mut **tx)
+        .await?;
+    alerts::observe(tx, &wish, link, t).await?;
+    Ok(true)
+}
+
 /// Log entry of a failed shop job: a warning for network errors and rate limits, an error otherwise, with
 /// the shop pause it causes. None for `not_found`, which is normal.
 fn failure_entry(
-    shop: Shop,
+    shop: Shop<'_>,
     kind: Kind,
     game: Option<&str>,
     region: Option<&str>,
@@ -311,7 +366,7 @@ fn failure_entry(
 }
 
 /// Log entry when a product link turns dead ([`dead_link`]).
-fn dead_entry(shop: Shop, game: Option<&str>, region: Option<&str>) -> String {
+fn dead_entry(shop: Shop<'_>, game: Option<&str>, region: Option<&str>) -> String {
     let game = eventlog::quoted(game);
     let page = match region {
         Some(region) => format!("Produktseite für {game} ({region})"),
@@ -325,7 +380,7 @@ fn dead_entry(shop: Shop, game: Option<&str>, region: Option<&str>) -> String {
 
 async fn set_success(
     conn: &mut sqlx::SqliteConnection,
-    shop: Shop,
+    shop: Shop<'_>,
     t: i64,
     discovery: bool,
 ) -> sqlx::Result<()> {

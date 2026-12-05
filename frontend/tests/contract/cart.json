@@ -212,6 +212,168 @@
           "required": true,
           "shape": {
             "fields": {
+              "custom-demo": {
+                "required": true,
+                "shape": {
+                  "fields": {
+                    "home": {
+                      "required": true,
+                      "shape": {
+                        "fields": {
+                          "activation": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          },
+                          "cents": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "number"
+                              ]
+                            }
+                          },
+                          "estimate_cents": {
+                            "required": true,
+                            "shape": {
+                              "nullable": true
+                            }
+                          },
+                          "fits_target": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "boolean"
+                              ]
+                            }
+                          },
+                          "observed_at": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "number"
+                              ]
+                            }
+                          },
+                          "region": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          },
+                          "stale": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "boolean"
+                              ]
+                            }
+                          }
+                        },
+                        "kind": "object"
+                      }
+                    },
+                    "mode": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "string"
+                        ]
+                      }
+                    },
+                    "name": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "string"
+                        ]
+                      }
+                    },
+                    "world": {
+                      "required": true,
+                      "shape": {
+                        "fields": {
+                          "activation": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          },
+                          "cents": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "number"
+                              ]
+                            }
+                          },
+                          "estimate_cents": {
+                            "required": true,
+                            "shape": {
+                              "nullable": true
+                            }
+                          },
+                          "fits_target": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "boolean"
+                              ]
+                            }
+                          },
+                          "observed_at": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "number"
+                              ]
+                            }
+                          },
+                          "region": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          },
+                          "stale": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "boolean"
+                              ]
+                            }
+                          }
+                        },
+                        "kind": "object"
+                      }
+                    }
+                  },
+                  "kind": "object"
+                }
+              },
               "eneba": {
                 "required": true,
                 "shape": {
@@ -285,6 +447,15 @@
                           }
                         },
                         "kind": "object"
+                      }
+                    },
+                    "name": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "string"
+                        ]
                       }
                     },
                     "world": {

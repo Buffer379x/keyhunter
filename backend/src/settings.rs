@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 
 // ISO 3166-1 alpha-2 codes; labels are localized in the browser.
-const COUNTRY_CODES: &str = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW";
+pub(crate) const COUNTRY_CODES: &str = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW";
 
 pub(crate) fn valid_country(code: &str) -> bool {
     COUNTRY_CODES.split_whitespace().any(|v| v == code)
@@ -14,6 +14,10 @@ pub(crate) fn valid_country(code: &str) -> bool {
 #[derive(Serialize, Deserialize)]
 pub(crate) struct SourceSettings {
     id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mode: Option<crate::shops::custom::Mode>,
     kind: String,
     enabled: bool,
     fee_estimation_enabled: bool,
@@ -131,6 +135,7 @@ async fn load(state: &Shared) -> ApiResult<Settings> {
     .fetch_one(&state.pool)
     .await?;
     let rows = sqlx::query("SELECT * FROM source_settings ORDER BY CASE id WHEN 'eneba' THEN 0 WHEN 'igdb' THEN 1 ELSE 2 END,id").fetch_all(&state.pool).await?;
+    let registry = crate::shops::custom::Registry::load(&state.pool).await?;
     Ok(Settings {
         target_country: row.get("target_country"),
         currency: row.get("currency"),
@@ -156,8 +161,21 @@ async fn load(state: &Shared) -> ApiResult<Settings> {
             .into_iter()
             .map(|r| {
                 let shop = r.get::<String, _>("kind") == "shop";
+                let id: String = r.get("id");
+                let provider = registry.get(&id);
                 SourceSettings {
-                    id: r.get("id"),
+                    name: provider.map_or_else(
+                        || {
+                            if id == "igdb" {
+                                "IGDB".into()
+                            } else {
+                                id.clone()
+                            }
+                        },
+                        |s| s.name().into(),
+                    ),
+                    mode: provider.and_then(crate::shops::Shop::mode),
+                    id,
                     kind: r.get("kind"),
                     enabled: r.get("enabled"),
                     fee_estimation_enabled: r.get("fee_estimation_enabled"),
@@ -220,18 +238,19 @@ pub(crate) async fn put_settings(
     {
         return Err(bad());
     }
-    if !(2..=3).contains(&input.sources.len()) {
+    let registry = crate::shops::custom::Registry::load(&state.pool).await?;
+    let ids: std::collections::BTreeSet<_> = input.sources.iter().map(|s| s.id.as_str()).collect();
+    if ids.len() != input.sources.len() || !ids.contains("eneba") || !ids.contains("igdb") {
         return Err(bad());
     }
-    for (id, kind) in [("eneba", "shop"), ("igdb", "catalog"), ("driffle", "shop")] {
-        let matches: Vec<_> = input.sources.iter().filter(|s| s.id == id).collect();
-        if id == "driffle" && input.sources.len() == 2 && matches.is_empty() {
-            continue;
-        }
-        if matches.len() != 1 {
+    for s in &input.sources {
+        let kind = if s.id == "igdb" {
+            "catalog"
+        } else if registry.get(&s.id).is_some() {
+            "shop"
+        } else {
             return Err(bad());
-        }
-        let s = matches[0];
+        };
         if s.kind != kind
             || !(0..=10000).contains(&s.fee_basis_points)
             || !(900..=604800).contains(&s.poll_interval_seconds)
@@ -298,8 +317,9 @@ pub(crate) async fn put_settings(
             "SELECT poll_interval_seconds,daily_jobs FROM source_settings WHERE id=?",
         )
         .bind(&source.id)
-        .fetch_one(&mut *tx)
-        .await?;
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(bad)?;
         let daily_jobs = stored_daily_jobs(&source);
         // Shops are always listed since 0.7.4 (migration 0021); only "Aktiv" (enabled) switches them.
         sqlx::query("UPDATE source_settings SET enabled=?,fee_estimation_enabled=?,fee_basis_points=?,configured=CASE WHEN kind='shop' THEN 1 ELSE ? END,poll_interval_seconds=?,daily_jobs=? WHERE id=?")
