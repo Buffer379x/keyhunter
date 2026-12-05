@@ -496,3 +496,25 @@ async fn custom_shop_migration_keeps_builtin_sources() {
         0
     );
 }
+
+#[tokio::test]
+async fn existing_custom_shops_keep_keyhunter_identity_after_upgrade() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    up_to(&pool, 32).await;
+    sqlx::raw_sql(
+        "INSERT INTO source_settings(id,kind,enabled,fee_estimation_enabled,fee_basis_points) VALUES('custom-demo','shop',1,0,200);
+         INSERT INTO custom_shop(id,name,name_key,host,example_url,mode,link_pattern,created_at)
+         VALUES('custom-demo','Demo','demo','shop.example','https://shop.example/games/demo','server','/games/*',1);",
+    ).execute(&pool).await.unwrap();
+    up_to_only(&pool, 33).await;
+    let enabled: bool =
+        sqlx::query_scalar("SELECT browser_user_agent FROM custom_shop WHERE id='custom-demo'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(!enabled);
+}

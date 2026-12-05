@@ -31,6 +31,8 @@ pub(crate) struct Config {
     pub name: String,
     pub example_url: String,
     pub mode: Mode,
+    #[serde(default)]
+    pub browser_user_agent: bool,
     pub link_pattern: String,
     #[serde(default)]
     pub discovery: Discovery,
@@ -56,6 +58,7 @@ struct Row {
     name: String,
     example_url: String,
     mode: Mode,
+    browser_user_agent: bool,
     link_pattern: String,
     discovery: Discovery,
     sitemap_url: Option<String>,
@@ -82,6 +85,7 @@ impl Registry {
                             name: r.name,
                             example_url: r.example_url,
                             mode: r.mode,
+                            browser_user_agent: r.browser_user_agent,
                             link_pattern: r.link_pattern,
                             discovery: r.discovery,
                             sitemap_url: r.sitemap_url,
@@ -180,6 +184,7 @@ impl CustomShop {
         }
         if config.mode == Mode::Browser {
             config.discovery = Discovery::None;
+            config.browser_user_agent = false;
         }
         let mut shop = Self {
             id: String::new(),
@@ -423,6 +428,7 @@ mod tests {
             name: "Test-Shop".into(),
             example_url: "https://shop.example/category/demo".into(),
             mode: Mode::Browser,
+            browser_user_agent: false,
             link_pattern: "/category/*".into(),
             discovery: Discovery::None,
             sitemap_url: None,

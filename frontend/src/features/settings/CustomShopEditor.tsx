@@ -263,6 +263,17 @@ export default function CustomShopEditor({
         <small id="custom-shop-pattern-help">/product/* passt auf ein Pfadsegment. /de/** erlaubt mehrere Segmente.</small>
         {config.mode === 'server' && (
           <>
+            <label htmlFor="custom-shop-browser-user-agent">Browser-Kennung verwenden</label>
+            <input
+              id="custom-shop-browser-user-agent"
+              type="checkbox"
+              checked={config.browser_user_agent ?? false}
+              aria-describedby="custom-shop-browser-user-agent-help"
+              onChange={event => update({ browser_user_agent: event.currentTarget.checked })}
+            />
+            <small id="custom-shop-browser-user-agent-help">
+              Ändert die HTTP-Kennung beim automatischen Seitenabruf. Wenn der Shop weiterhin sperrt, schlägt der Test fehl.
+            </small>
             <label htmlFor="custom-shop-discovery">Neue Produkte finden</label>
             <select id="custom-shop-discovery" value={config.discovery} onChange={event => update({ discovery: event.currentTarget.value as DiscoveryMode })}>
               <option value="none">Nicht automatisch</option>

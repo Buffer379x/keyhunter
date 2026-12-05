@@ -272,13 +272,13 @@ pub(crate) async fn create(
         .bind(&shop.id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO custom_shop(id,name,name_key,host,example_url,mode,link_pattern,discovery,sitemap_url,search_url,purchase_country,rules,created_at,revision)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+    sqlx::query("INSERT INTO custom_shop(id,name,name_key,host,example_url,mode,link_pattern,discovery,sitemap_url,search_url,purchase_country,rules,created_at,revision,browser_user_agent)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .bind(&shop.id).bind(&shop.config.name).bind(name_key(&shop.config.name))
         .bind(&shop.host).bind(&shop.config.example_url).bind(shop.config.mode)
         .bind(&shop.config.link_pattern).bind(shop.config.discovery).bind(&shop.config.sitemap_url)
         .bind(&shop.config.search_url).bind(&shop.config.purchase_country).bind(serde_json::to_string(&shop.config.rules).map_err(|_| internal())?)
-        .bind(t).bind(shop.revision).execute(&mut *tx).await?;
+        .bind(t).bind(shop.revision).bind(shop.config.browser_user_agent).execute(&mut *tx).await?;
     schedule_discovery(&mut tx, &shop, t).await?;
     tx.commit().await?;
     state.heartbeat.changed();
@@ -316,6 +316,7 @@ struct PreviousDiscovery {
     link_pattern: String,
     mode: Mode,
     discovery: Discovery,
+    browser_user_agent: bool,
     sitemap_url: Option<String>,
     search_url: Option<String>,
 }
@@ -329,7 +330,7 @@ pub(crate) async fn update(
     shop.id = id;
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     let previous: PreviousDiscovery = sqlx::query_as(
-        "SELECT host,link_pattern,mode,discovery,sitemap_url,search_url FROM custom_shop WHERE id=?",
+        "SELECT host,link_pattern,mode,discovery,browser_user_agent,sitemap_url,search_url FROM custom_shop WHERE id=?",
     ).bind(&shop.id).fetch_optional(&mut *tx).await?.ok_or(NOT_FOUND)?;
     state
         .custom_tests
@@ -338,17 +339,28 @@ pub(crate) async fn update(
     let config = &shop.config;
     sqlx::query(
         "UPDATE custom_shop SET name=?,name_key=?,host=?,example_url=?,mode=?,link_pattern=?,discovery=?,
-            sitemap_url=?,search_url=?,purchase_country=?,rules=?,revision=revision+1 WHERE id=?",
+            sitemap_url=?,search_url=?,purchase_country=?,rules=?,browser_user_agent=?,revision=revision+1 WHERE id=?",
     )
     .bind(&config.name).bind(name_key(&config.name)).bind(&shop.host).bind(&config.example_url)
     .bind(config.mode).bind(&config.link_pattern).bind(config.discovery).bind(&config.sitemap_url)
     .bind(&config.search_url).bind(&config.purchase_country).bind(serde_json::to_string(&config.rules).map_err(|_| internal())?)
-    .bind(&shop.id).execute(&mut *tx).await?;
+    .bind(config.browser_user_agent).bind(&shop.id).execute(&mut *tx).await?;
 
     // Completion of a worker's old claim must not overwrite data using the new configuration.
     sqlx::query("UPDATE shop_job SET lease_until=0,lease_token=NULL WHERE source=? AND lease_token IS NOT NULL")
         .bind(&shop.id).execute(&mut *tx).await?;
     let t = now();
+    if previous.browser_user_agent != config.browser_user_agent {
+        // Retry earlier after a denial, while preserving the normal pacing and rate-limit pause.
+        sqlx::query(
+            "UPDATE shop_state SET retry_at=0 WHERE source=? AND last_error='access_denied'",
+        )
+        .bind(&shop.id)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE shop_job SET due=MIN(due,?1),failures=0 WHERE source=?2 AND last_error='access_denied'")
+            .bind(t).bind(&shop.id).execute(&mut *tx).await?;
+    }
     let scope_changed = previous.host != shop.host || previous.link_pattern != config.link_pattern;
     let mode_changed = previous.mode != config.mode;
     if scope_changed || mode_changed {
@@ -715,6 +727,7 @@ mod tests {
             name: "Test-Shop".into(),
             example_url: PRODUCT_URL.into(),
             mode,
+            browser_user_agent: false,
             link_pattern: "/games/*".into(),
             discovery: Discovery::None,
             sitemap_url: None,
@@ -740,6 +753,12 @@ mod tests {
                 .verify(Some(&token), &CustomShop::validate(equivalent).unwrap())
                 .is_ok()
         );
+        let mut browser_identity = shop(Mode::Server);
+        browser_identity.config.browser_user_agent = true;
+        assert!(matches!(
+            tests.verify(Some(&token), &browser_identity),
+            Err(Error::Coded(UNPROCESSABLE, "test_required", _))
+        ));
         assert!(matches!(
             tests.verify(Some(&token), &shop(Mode::Browser)),
             Err(Error::Coded(UNPROCESSABLE, "test_required", _))

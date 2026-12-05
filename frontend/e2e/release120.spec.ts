@@ -24,7 +24,14 @@ test('adds, verifies, edits and removes a shop at 390 px', async ({ page }) => {
   await expect(dialog.getByRole('button', { name: 'Speichern' })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Testen' }).click();
   await expect(dialog.getByRole('alert')).toContainText('HTTP 403');
+  const browserIdentity = dialog.getByLabel('Browser-Kennung verwenden');
+  await expect(browserIdentity).not.toBeChecked();
+  await browserIdentity.check();
+  const nextTest = page.waitForRequest('**/api/v1/shops/custom/test');
+  await dialog.getByRole('button', { name: 'Testen' }).click();
+  expect((await nextTest).postDataJSON().config.browser_user_agent).toBe(true);
   await dialog.getByRole('button', { name: 'Abrufart „Über deinen Browser“ wählen' }).click();
+  await expect(browserIdentity).toHaveCount(0);
   await expect(dialog.getByLabel('Abrufart')).toHaveValue('browser');
   await page.unroute('**/api/v1/shops/custom/test');
   await dialog.getByLabel('Gespeicherte Seite hochladen').setInputFiles({ name: 'sample.html', mimeType: 'text/html', buffer: Buffer.from(markup) });

@@ -13,6 +13,7 @@ use tokio::{
 use url::Url;
 
 const USER_AGENT: &str = "Keyhunter";
+const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36";
 /// A client, its pinned DNS answer and robots.txt are reused this long.
 const CLIENT_TTL: Duration = Duration::from_secs(24 * 3600);
 /// A shop that throttles (429, 503) without `Retry-After` is paused this long.
@@ -87,7 +88,8 @@ impl<'a> PublicClient<'a> {
         let delay = Duration::from_secs(session.robots.delay);
         // A cancelled worker still sent a request, so a replacement must respect the crawl delay.
         session.next = Instant::now() + delay;
-        let result = fetch(&session.client, url, limit, prefix).await;
+        let result =
+            fetch_request(page_request(&session.client, self.shop, url), limit, prefix).await;
         session.next = Instant::now() + delay;
         if matches!(result, Err(ShopError::Network)) {
             // Resolve the host again on the next request; the address may have moved.
@@ -134,17 +136,33 @@ fn allowed_query(shop: Shop<'_>, url: &Url) -> bool {
     url.query().is_none() || shop.allows_query(url)
 }
 
+fn page_request(client: &Client, shop: Shop<'_>, url: &Url) -> reqwest::RequestBuilder {
+    let identity = match shop {
+        Shop::Custom(custom) if shop.is_server() && custom.config.browser_user_agent => {
+            BROWSER_USER_AGENT
+        }
+        _ => USER_AGENT,
+    };
+    client
+        .get(url.clone())
+        .header(reqwest::header::USER_AGENT, identity)
+}
+
 async fn fetch(
     client: &Client,
     url: &Url,
     limit: usize,
     prefix: bool,
 ) -> Result<String, ShopError> {
-    let mut res = client
-        .get(url.clone())
-        .send()
-        .await
-        .map_err(|_| ShopError::Network)?;
+    fetch_request(client.get(url.clone()), limit, prefix).await
+}
+
+async fn fetch_request(
+    request: reqwest::RequestBuilder,
+    limit: usize,
+    prefix: bool,
+) -> Result<String, ShopError> {
+    let mut res = request.send().await.map_err(|_| ShopError::Network)?;
     if res.status() == StatusCode::TOO_MANY_REQUESTS
         || res.status() == StatusCode::SERVICE_UNAVAILABLE
     {
@@ -374,6 +392,35 @@ fn path_matches(path: &str, rule: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_opted_in_custom_server_shops_use_the_browser_identity() {
+        use crate::shops::custom::{Config, CustomShop, Mode};
+        let config: Config = serde_json::from_value(serde_json::json!({
+            "name": "Demo", "example_url": "https://shop.example/games/sample", "mode": "server",
+            "link_pattern": "/games/*", "purchase_country": "DE"
+        }))
+        .unwrap();
+        let mut custom = CustomShop::validate(config).unwrap();
+        let url = Url::parse(&custom.config.example_url).unwrap();
+        let client = test_client();
+        fn identity(client: &Client, url: &Url, shop: Shop<'_>) -> String {
+            page_request(client, shop, url).build().unwrap().headers()[reqwest::header::USER_AGENT]
+                .to_str()
+                .unwrap()
+                .to_owned()
+        }
+        for shop in [Shop::Eneba, Shop::Driffle, Shop::Custom(&custom)] {
+            assert_eq!(identity(&client, &url, shop), USER_AGENT);
+        }
+        custom.config.browser_user_agent = true;
+        assert_eq!(
+            identity(&client, &url, Shop::Custom(&custom)),
+            BROWSER_USER_AGENT
+        );
+        custom.config.mode = Mode::Browser;
+        assert_eq!(identity(&client, &url, Shop::Custom(&custom)), USER_AGENT);
+    }
+
     #[test]
     fn public_catalog_query_is_narrow_and_product_urls_remain_query_free() {
         for raw in [
@@ -630,6 +677,7 @@ mod tests {
             name: "Test-Shop".into(),
             example_url: "https://shop.example/games/sample".into(),
             mode: crate::shops::custom::Mode::Server,
+            browser_user_agent: false,
             link_pattern: "/games/*".into(),
             discovery: crate::shops::custom::Discovery::None,
             sitemap_url: None,

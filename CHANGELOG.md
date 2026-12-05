@@ -6,6 +6,8 @@
 
 - **Eigene Key-Shops:** Füge unter „Einstellungen → Key-Shops“ einen Shop mit einem Beispiel-Produktlink hinzu. KeyHunter zeigt vor dem Speichern, welche Daten es lesen kann. Je nach Shop werden Produktseiten automatisch abgerufen oder aus deinem Browser übernommen. Verwertbare Preise erscheinen wie gewohnt in Preisvergleich, Verlauf, Alarmen und Warenkorb.
 
+- Für automatische eigene Shops ist eine optionale Browser-Kennung verfügbar. Eneba und Driffle verwenden weiterhin die KeyHunter-Kennung.
+
 ### Geändert
 
 - Im Abrufstatus sind manuell importierte Messungen als „über Browser“ gekennzeichnet.

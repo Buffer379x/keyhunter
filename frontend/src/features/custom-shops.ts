@@ -8,6 +8,7 @@ export interface ShopConfig {
   name: string;
   example_url: string;
   mode: ShopMode;
+  browser_user_agent?: boolean;
   link_pattern: string;
   discovery: DiscoveryMode;
   sitemap_url?: string | null;
