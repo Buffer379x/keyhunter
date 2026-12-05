@@ -124,6 +124,14 @@ Seit 0.8.3 nennt `GET /api/v1/status/fetch` unter `upcoming` außerdem die fünf
 
 **Einstellungen → Log** (API `GET /api/v1/log` mit `level`, `q`, `page`, `per_page`) protokolliert Anmeldungen, Änderungen an Wunschliste, Bibliothek, Warenkorb, Zuordnungen, Preisalarmen und Einstellungen, zugestellte und fehlgeschlagene Benachrichtigungen sowie Fehler beim Abruf (ohne „Nicht gefunden“). Jeder Eintrag hat eine Stufe (Info, Warnung, Fehler) und einen Bereich. Einträge bleiben 7 Tage; jeder neue Eintrag löscht ältere automatisch. Passphrase, Sitzungen, Tokens, Zugangsdaten und Adressen der Benachrichtigungskanäle werden nie geschrieben. Wiederholte Hintergrundfehler erscheinen höchstens einmal pro Stunde.
 
+## Beta auf Unraid
+
+Ändere im bestehenden Container nur **Repository** von `ghcr.io/buffer379x/keyhunter:latest` auf `ghcr.io/buffer379x/keyhunter:beta` und wende die Änderung an. Die Beta erzeugt beim ersten Start unter `/data/.beta` eine eigene Momentaufnahme der Datenbank. Die Anmeldung und der Spieleindex-Zugang bleiben für den Test verfügbar. Die Beta startet mit ausgeschalteten Benachrichtigungskanälen und verwendet keine alte ntfy-Datei aus dem stabilen Container.
+
+Beim Wechsel zurück zu `latest` öffnet der Container wieder die ursprüngliche Datenbank. Änderungen aus der Beta bleiben im Beta-Verzeichnis und werden auch beim späteren stabilen Update auf 1.2.0 nicht übernommen. Ein weiterer Start von `beta` verwendet dieselbe Beta-Kopie. Bewahre das bisherige Datenvolume in der Unraid-Konfiguration bei.
+
+Jeder Push auf den Branch `beta` veröffentlicht das Beta-Image. Nach dem Merge von 1.2.0 nach `main` veröffentlicht der erfolgreiche GitHub-Testlauf das stabile Image. Das stabile Image verwendet beim ersten Start die übliche Sicherung und Migration der ursprünglichen Datenbank.
+
 ## Backup und Update
 
 Es gibt drei Wege, geordnet nach Umfang:

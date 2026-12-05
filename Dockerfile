@@ -20,12 +20,14 @@ FROM gcr.io/distroless/cc-debian13:latest@sha256:dac90a25ffe03ebaace90cda886b081
 COPY --from=backend --chown=10001:10001 /rootfs/ /
 COPY --from=backend /build/backend/target/release/keyhunter /app/keyhunter
 COPY --from=frontend /build/frontend/dist/ /app/frontend/
-ENV KEYHUNTER_BIND=0.0.0.0:3000 \
+ARG KEYHUNTER_BETA=0
+ENV KEYHUNTER_BETA=$KEYHUNTER_BETA \
+    KEYHUNTER_BIND=0.0.0.0:3000 \
     KEYHUNTER_DATA_DIR=/data \
     KEYHUNTER_FRONTEND_DIR=/app/frontend \
     RUST_LOG=keyhunter=info
 USER 10001:10001
-LABEL org.opencontainers.image.version="1.1.7" \
+LABEL org.opencontainers.image.version="1.2.0" \
       org.opencontainers.image.source="https://github.com/Buffer379x/keyhunter" \
       org.opencontainers.image.title="KeyHunter"
 WORKDIR /app

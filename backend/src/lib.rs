@@ -294,7 +294,7 @@ async fn create_app_inner(
         tracing::info!(path = %bootstrap_file.display(), "Initial setup token file ready; value is never logged");
     }
     // The ntfy file of the operator counts for the service with background work, not for the browser fixture.
-    let ntfy_env = run_background
+    let ntfy_env = (run_background && std::env::var("KEYHUNTER_BETA").as_deref() != Ok("1"))
         .then(|| std::env::var_os("KEYHUNTER_NTFY_ENV_FILE"))
         .flatten();
     let notifier = Arc::new(

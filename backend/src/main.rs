@@ -1,3 +1,5 @@
+mod beta_data;
+
 use anyhow::{Result, bail};
 use keyhunter::{config::Config, container, create_app, reset_owner, setup_code_text};
 
@@ -21,7 +23,16 @@ async fn run(args: Vec<String>) -> Result<()> {
                 .unwrap_or_else(|_| "keyhunter=info".into()),
         )
         .init();
-    let config = Config::from_env()?;
+    let mut config = Config::from_env()?;
+    if std::env::var("KEYHUNTER_BETA").as_deref() == Ok("1")
+        && matches!(args.as_slice(), [] | [_])
+        && args
+            .first()
+            .is_none_or(|flag| matches!(flag.as_str(), "--reset-owner" | "--setup-code"))
+    {
+        config.data_dir = beta_data::directory(&config.data_dir, args.is_empty()).await?;
+        config.bootstrap_file = None;
+    }
     match args.as_slice() {
         [] => {}
         // Owner recovery for a forgotten passphrase (SEC-03), from a shell only: docs/operations.md.
