@@ -3206,6 +3206,18 @@ async fn fetch_runs_carry_their_game_and_can_be_filtered_searched_and_paged() {
         .await
         .unwrap();
     }
+    // 1.2.1: the history covers 7 days; an older run that the next fetch has not pruned yet stays hidden.
+    run(
+        "eneba",
+        "discovery",
+        None,
+        None,
+        t - 8 * 86_400,
+        "ok",
+        Some("Veraltet".into()),
+    )
+    .await
+    .unwrap();
     let runs = |query: &'static str| f.call("GET", query, Value::Null);
     let (s, all) = runs("/api/v1/status/fetch/runs").await;
     assert_eq!(s, StatusCode::OK, "{all}");
@@ -3243,6 +3255,7 @@ async fn fetch_runs_carry_their_game_and_can_be_filtered_searched_and_paged() {
         ("/api/v1/status/fetch/runs?q=search", 1),
         ("/api/v1/status/fetch/runs?q=%25", 0),
         ("/api/v1/status/fetch/runs?q=_", 2),
+        ("/api/v1/status/fetch/runs?q=veraltet", 0),
     ] {
         let (_, found) = runs(query).await;
         assert_eq!(found["total"], total, "{query} {found}");
@@ -3256,6 +3269,7 @@ async fn fetch_runs_carry_their_game_and_can_be_filtered_searched_and_paged() {
     let (_, status) = f.call("GET", "/api/v1/status/fetch", Value::Null).await;
     assert_eq!(status["recent_runs"][0]["game"], "Example");
     assert_eq!(status["recent_runs"][0]["outcome"], "ok");
+    assert_eq!(status["recent_runs"].as_array().unwrap().len(), 15);
     let (s, _, _) = request(
         &f.app,
         "GET",

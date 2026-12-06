@@ -56,7 +56,8 @@ const BODY_LIMIT: usize = 16 * 1024;
 /// The wishlist import takes the file of the export (PROD-01); the page sends it in parts of 100 entries.
 const IMPORT_PATH: &str = "/api/v1/wishlist/import";
 const IMPORT_BODY_LIMIT: usize = 128 * 1024;
-const SHOP_HTML_BODY_LIMIT: usize = 5 * 1024 * 1024;
+/// The page HTML may be 4 MiB (shops::custom::HTML_LIMIT); as a JSON string, quotes and line breaks double in size.
+const SHOP_HTML_BODY_LIMIT: usize = 9 * 1024 * 1024;
 const SHOP_HTML_PATHS: [&str; 2] = ["/api/v1/shops/custom/test", "/api/v1/shops/capture"];
 /// A request body must arrive completely within this time (SEC-02).
 const BODY_TIMEOUT: Duration = Duration::from_secs(15);

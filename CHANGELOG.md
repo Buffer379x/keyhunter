@@ -1,16 +1,24 @@
 # Änderungen
 
-## Unveröffentlicht
+## 1.2.1 – 2026-12-06
+
+Eigene Key-Shops wie Gamivo, G2A oder Kinguin lassen sich jetzt in den Einstellungen hinzufügen. Die Funktion war als 1.2.0 nur als Beta (`ghcr.io/buffer379x/keyhunter:beta`) verfügbar, 1.2.1 ist die erste stabile Version damit. Zwei kleine Migrationen laufen beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts. Wer die Beta getestet hat, stellt das Repository wieder auf `ghcr.io/buffer379x/keyhunter:latest` zurück. In der Beta angelegte Shops liegen nur in deren Kopie unter `/data/.beta` und müssen in der stabilen Version neu angelegt werden.
 
 ### Neu
-
-- **Eigene Key-Shops:** Füge unter „Einstellungen → Key-Shops“ einen Shop mit einem Beispiel-Produktlink hinzu. KeyHunter zeigt vor dem Speichern, welche Daten es lesen kann. Je nach Shop werden Produktseiten automatisch abgerufen oder aus deinem Browser übernommen. Verwertbare Preise erscheinen wie gewohnt in Preisvergleich, Verlauf, Alarmen und Warenkorb.
-
-- Für automatische eigene Shops ist eine optionale Browser-Kennung verfügbar. Eneba und Driffle verwenden weiterhin die KeyHunter-Kennung.
+- **Eigene Key-Shops:** Füge unter „Einstellungen → Key-Shops“ einen Shop mit einem Beispiel-Produktlink hinzu. KeyHunter zeigt vor dem Speichern, welche Daten es lesen kann. Je nach Shop werden Produktseiten automatisch abgerufen oder aus deinem Browser übernommen. Verwertbare Preise erscheinen wie gewohnt in Preisvergleich, Verlauf, Alarmen und Warenkorb. Die Einzelheiten stehen in [docs/data-sources.md](docs/data-sources.md#eigene-shops).
+- **Übernahme über deinen Browser:** Für Shops, die KeyHunter sperren, übernimmst du eine selbst geöffnete Produktseite per Lesezeichen, durch Einfügen oder als gespeicherte HTML-Datei.
+- **Browser-Kennung:** Für automatische eigene Shops ist eine optionale Browser-Kennung verfügbar. Eneba und Driffle verwenden weiterhin die KeyHunter-Kennung, und `robots.txt` wird immer mit der KeyHunter-Kennung gelesen.
 
 ### Geändert
+- **Abrufstatus nur noch 7 Tage:** Die Liste „Abrufe“ bewahrt Einträge 7 statt 30 Tage auf. Ältere Einträge verschwinden nach dem Update sofort aus der Liste und werden beim nächsten Abruf gelöscht.
+- Im Abrufstatus sind übernommene Messungen als „über Browser“ gekennzeichnet.
 
-- Im Abrufstatus sind manuell importierte Messungen als „über Browser“ gekennzeichnet.
+### Behoben gegenüber der Beta
+- Übernimmst du einen Preis in derselben Sekunde wie ein automatischer Abruf, zählt im Preisverlauf jetzt der übernommene Preis.
+- Eine Übernahme über den Browser setzt einen gesperrten automatischen Shop im Abrufstatus nicht mehr auf „bereit“.
+- Sehr lange Texte einer Shopseite, etwa Angebotslinks oder Verkäufernamen über 300 Zeichen, werden nicht mehr gespeichert.
+- Große gespeicherte Seiten bis 4 MiB lassen sich jetzt auch dann übernehmen, wenn sie viele Anführungszeichen oder Zeilen enthalten.
+- Abrufart, „Bearbeiten“ und „Löschen“ eines eigenen Shops stehen bündig über seinen Einstellungen, auf dem Handy ohne Überstand.
 
 ## 1.1.7 – 2026-12-04
 

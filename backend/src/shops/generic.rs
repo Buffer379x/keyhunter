@@ -214,9 +214,13 @@ pub(super) fn parse(
     })
 }
 
+/// Longest text taken from a shop page (name, offer id, seller, region, rule values). Longer values are dropped, so a
+/// page cannot fill `offer_link.latest` and the price history with huge strings.
+const FIELD_LIMIT: usize = 300;
+
 fn text(value: &str) -> Option<String> {
     let value = value.trim();
-    (!value.is_empty()).then(|| value.to_owned())
+    (!value.is_empty() && value.chars().nth(FIELD_LIMIT).is_none()).then(|| value.to_owned())
 }
 
 fn json_text(value: &Value) -> Option<String> {
@@ -228,7 +232,7 @@ fn json_text(value: &Value) -> Option<String> {
 }
 
 fn valid_name(value: &str) -> bool {
-    !value.is_empty() && value.chars().count() <= 300
+    !value.is_empty() && value.chars().count() <= FIELD_LIMIT
 }
 
 fn product_name(product: &Value) -> Option<String> {
@@ -1064,6 +1068,28 @@ mod tests {
             rules,
             market,
         )
+    }
+
+    #[test]
+    fn overlong_page_values_are_dropped_instead_of_stored() {
+        let long = "x".repeat(FIELD_LIMIT + 1);
+        let html = OFFER
+            .replace("/offer/7", &format!("/offer/{long}"))
+            .replace("\"game-sku\"", &format!("\"{long}\""))
+            .replace("Synthetic Vendor", &long);
+        let product = read(&html, &Rules::default(), "DE").unwrap().product;
+        let offer = &product.offers[0];
+        assert_eq!(offer.cents, 2392);
+        assert_eq!(offer.id, "lowest");
+        assert_eq!(offer.seller, None);
+        assert!(product.id.chars().count() <= FIELD_LIMIT, "{}", product.id);
+        let rules: Rules =
+            serde_json::from_value(serde_json::json!({"region": {"css": "body"}})).unwrap();
+        let body = OFFER.replace("</script>", &format!("</script><p>{long}</p>"));
+        assert_eq!(
+            read(&body, &rules, "DE").unwrap().product.region.as_deref(),
+            Some("Europe")
+        );
     }
 
     #[test]

@@ -78,7 +78,13 @@ impl Registry {
                 .await?
                 .into_iter()
                 .map(|r| {
-                    Ok(CustomShop {
+                    // Rules this version cannot read (a downgrade, a hand edit) must not take the whole app down:
+                    // the shop keeps working with structured data and meta tags.
+                    let rules = serde_json::from_str(&r.rules).unwrap_or_else(|_| {
+                        tracing::warn!(shop = %r.id, "Ignoring unreadable read rules of a custom shop");
+                        generic::Rules::default()
+                    });
+                    CustomShop {
                         id: r.id,
                         host: r.host,
                         config: Config {
@@ -91,13 +97,12 @@ impl Registry {
                             sitemap_url: r.sitemap_url,
                             search_url: r.search_url,
                             purchase_country: r.purchase_country,
-                            rules: serde_json::from_str(&r.rules)
-                                .map_err(|error| sqlx::Error::Decode(error.into()))?,
+                            rules,
                         },
                         revision: r.revision,
-                    })
+                    }
                 })
-                .collect::<sqlx::Result<_>>()?,
+                .collect(),
         ))
     }
 

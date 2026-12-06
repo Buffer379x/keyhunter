@@ -291,7 +291,7 @@ export default function Shops({
         <TabPanel key={source.id} id="shops" tab={source.id} value={current}>
           {source.mode && (
             <div className="set-actions custom-shop-actions">
-              <span>{source.mode === 'browser' ? 'Über deinen Browser' : 'Automatisch'}</span>
+              <span className="muted">Abrufart: {source.mode === 'browser' ? 'Über deinen Browser' : 'Automatisch'}</span>
               <Button disabled={waiting || settingsSaving} onClick={() => void configure(source.id, false)}>
                 Bearbeiten
               </Button>

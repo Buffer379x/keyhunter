@@ -277,12 +277,19 @@ async fn store_product(
                 .await?;
         }
         let market = product.purchase_country.as_deref().unwrap_or_default();
+        if browser {
+            // The owner's capture replaces a fetch of the same second. Delete and insert, because the triggers that
+            // fill valid_cents and stock_cents (0014, 0028) run on insert only.
+            sqlx::query("DELETE FROM price_observation WHERE link_id=? AND observed_at=?")
+                .bind(link)
+                .bind(t)
+                .execute(&mut **tx)
+                .await?;
+        }
         sqlx::query("INSERT INTO price_observation(link_id,product_id,observed_at,market,fingerprint,offers,activation,availability)
-        VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(link_id,observed_at) DO UPDATE SET
-        product_id=excluded.product_id,market=excluded.market,fingerprint=excluded.fingerprint,
-        offers=excluded.offers,activation=excluded.activation,availability=excluded.availability WHERE ?")
+        VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(link_id,observed_at) DO NOTHING")
         .bind(link).bind(&product.id).bind(t).bind(market).bind(product.fingerprint())
-        .bind(serde_json::to_string(&product.offers)?).bind(product.activation(market)).bind(product.availability.as_str()).bind(browser)
+        .bind(serde_json::to_string(&product.offers)?).bind(product.activation(market)).bind(product.availability.as_str())
         .execute(&mut **tx).await?;
         sqlx::query("DELETE FROM price_observation WHERE link_id=? AND observed_at<?")
             .bind(link)
@@ -311,7 +318,10 @@ pub(crate) async fn record_capture(
     let Some(wish) = stored.wish else {
         return Ok(false);
     };
-    set_success(tx, shop, t, false).await?;
+    // A capture says nothing about whether the server can reach a shop: an automatic shop keeps its error state.
+    if !shop.is_server() {
+        set_success(tx, shop, t, false).await?;
+    }
     // A product fetched just before a manual capture must not overwrite it afterwards.
     sqlx::query("UPDATE shop_job SET checked_at=?,last_error=NULL,failures=0,dead_failures=0,relevance=?,pace=?,due=?+
         (SELECT poll_interval_seconds FROM source_settings WHERE id=?),lease_until=0,lease_token=NULL,requested_at=0,initial=0
@@ -609,6 +619,44 @@ mod tests {
                 run(None, None),
             ]
         );
+    }
+
+    /// 1.2.1: a capture in the same second as a fetch replaces its observation with the trend columns of the new
+    /// price, and does not report an automatic shop as reachable.
+    #[tokio::test]
+    async fn a_capture_replaces_a_fetch_of_the_same_second_and_keeps_the_shop_error() {
+        let pool = memory().await;
+        add_item(&pool, "w", "wished").await;
+        let link = add_link(&pool, "w", 0, 0).await;
+        let t = now();
+        finish(&pool, link, Ok(Work::Product(Box::new(priced(true)))), t).await;
+        sqlx::query("UPDATE shop_state SET last_error='access_denied' WHERE source='eneba'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut captured = priced(true);
+        captured.offers[0].cents -= 101;
+        let mut tx = pool.begin().await.unwrap();
+        assert!(
+            record_capture(&mut tx, Shop::Eneba, link, &captured, t)
+                .await
+                .unwrap()
+        );
+        tx.commit().await.unwrap();
+        let rows: Vec<(Option<i64>, Option<i64>)> =
+            sqlx::query_as("SELECT valid_cents,stock_cents FROM price_observation WHERE link_id=?")
+                .bind(link)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        let cents = Some(captured.offers[0].cents);
+        assert_eq!(rows, [(cents, cents)]);
+        let error: Option<String> =
+            sqlx::query_scalar("SELECT last_error FROM shop_state WHERE source='eneba'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(error.as_deref(), Some("access_denied"));
     }
 
     /// FUNC-13 follow-up: the demand behind "Abrufe heute" counts a dead link with the same stretched interval as the

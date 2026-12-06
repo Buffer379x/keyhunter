@@ -1440,12 +1440,13 @@ async fn demand_estimate_matches_an_unlimited_simulation() {
         }
         t += 300;
     }
+    // The history keeps the last RUN_RETENTION (7 days since 1.2.1), well after the first day.
     let runs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM job_run WHERE started_at>=?")
-        .bind(T0 + DAY)
+        .bind(t - RUN_RETENTION)
         .fetch_one(&pool)
         .await
         .unwrap();
-    let simulated = runs as f64 / 14.0;
+    let simulated = runs as f64 / (RUN_RETENTION / DAY) as f64;
     let estimate = estimate.unwrap();
     // Every region alike, valid in DE or not, and all at the cheapest price: 20 wish links ×6, 12 preview links ×3,
     // 8 weekly searches and the daily discovery. (Up to 1.0 equal prices froze the trend at 0.5: ×3 and ×1.5.)

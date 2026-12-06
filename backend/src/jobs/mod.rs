@@ -88,8 +88,8 @@ const MAX_SEARCH_PAGES: i64 = 5;
 pub(crate) const REQUEST_WINDOW: i64 = 900;
 /// An edition preview is fetched while it was viewed within this time.
 const PREVIEW_VIEWED_WITHIN: i64 = 14 * DAY;
-/// Fetch history is kept this long.
-const RUN_RETENTION: i64 = 30 * DAY;
+/// Fetch history is kept this long (30 days until 1.2.0).
+const RUN_RETENTION: i64 = 7 * DAY;
 /// A worker that has not looped for this long counts as stalled.
 const STALL_AFTER: i64 = 300;
 

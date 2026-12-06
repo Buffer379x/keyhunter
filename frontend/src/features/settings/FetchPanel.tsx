@@ -202,7 +202,7 @@ function Runs() {
             erhältlich ist, rot, wenn er gestiegen oder das Angebot ausverkauft ist. „Geändert“ zeigt nur diese Abrufe.
           </span>
           <span>
-            „Nicht gefunden“ und „Abruflimit erreicht“ sind Warnungen: KeyHunter versucht es später von selbst wieder. Aufgezeichnet werden die letzten 30 Tage.
+            „Nicht gefunden“ und „Abruflimit erreicht“ sind Warnungen: KeyHunter versucht es später von selbst wieder. Aufgezeichnet werden die letzten 7 Tage.
           </span>
         </Help>
       </PanelHead>

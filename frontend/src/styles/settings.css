@@ -476,7 +476,13 @@
   overflow-wrap: anywhere;
 }
 
-.custom-shop-actions {
-  flex-wrap: wrap;
-  margin-block-end: var(--s-3, 12px);
+/* Same inset as the .form-grid below it, so mode and buttons line up with the fields. */
+.settings-page .custom-shop-actions {
+  padding: 16px 16px 0;
+  font-size: var(--t-sm);
+}
+@media (max-width: 720px) {
+  .settings-page .custom-shop-actions > .muted {
+    flex-basis: 100%;
+  }
 }
