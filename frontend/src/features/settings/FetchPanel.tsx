@@ -1,3 +1,4 @@
+import { shopTitle } from '../shop-names';
 import { EmptyState, Help, Icon, Inset, Label, Panel, PanelHead, Pill } from '../../components';
 import type { FetchShopStatus, FetchStatusResponse, RunPage, UpcomingFetch } from '../../api';
 import { money } from '../price-format';
@@ -18,7 +19,6 @@ import {
   outcomeText,
   outcomeTone,
   shopState,
-  shopTitle,
   untilText,
   workerState,
 } from './format';
@@ -27,7 +27,13 @@ const pct = (share: number) => `${(share * 100).toFixed(1)}%`;
 
 /** One shop: state pill, Heute / Nächster Abruf / Letzter, and the daily budget bar with the demand marker (prototype viewFetch). */
 function ShopStatus({ shop, now, paused }: { shop: FetchShopStatus; now: number; /** Automatic checks paused by the owner. */ paused: boolean }) {
-  const name = shopTitle(shop.source);
+  const name = shopTitle(shop.source, shop.name);
+  if (shop.mode === 'browser')
+    return (
+      <SettingsPanel title={name} as="article" aria-label={name}>
+        <p>Erfasst über deinen Browser · {shop.last_success_at ? 'zuletzt ' + dateTimeText(shop.last_success_at) : 'noch keine Übernahme'}</p>
+      </SettingsPanel>
+    );
   const pill = paused && shop.enabled ? { tone: 'warn' as const, text: 'Pausiert' } : fetchPill(shop, now);
   const budget = budgetView(shop.budget);
   const next = shop.budget.next_at ?? shop.next_due_at;
@@ -101,7 +107,7 @@ function ShopStatus({ shop, now, paused }: { shop: FetchShopStatus; now: number;
 function DemandNote({ shop, interval, onShops }: { shop: FetchShopStatus; interval?: number; onShops: () => void }) {
   const budget = budgetView(shop.budget);
   if (!shop.enabled || !budget.over) return null;
-  const name = shopTitle(shop.source);
+  const name = shopTitle(shop.source, shop.name);
   const tooMany = budget.needed > DAILY_JOBS_MAX;
   return (
     <div className="note warn" role="note" data-testid={`demand-note-${shop.source}`}>
@@ -196,7 +202,7 @@ function Runs() {
             erhältlich ist, rot, wenn er gestiegen oder das Angebot ausverkauft ist. „Geändert“ zeigt nur diese Abrufe.
           </span>
           <span>
-            „Nicht gefunden“ und „Abruflimit erreicht“ sind Warnungen: KeyHunter versucht es später von selbst wieder. Aufgezeichnet werden die letzten 30 Tage.
+            „Nicht gefunden“ und „Abruflimit erreicht“ sind Warnungen: KeyHunter versucht es später von selbst wieder. Aufgezeichnet werden die letzten 7 Tage.
           </span>
         </Help>
       </PanelHead>
@@ -239,7 +245,10 @@ function Runs() {
                       {dateTimeText(run.started_at)}
                     </td>
                     <td>{shopTitle(run.source)}</td>
-                    <td>{kindText(run.kind)}</td>
+                    <td>
+                      {kindText(run.kind)}
+                      {run.via === 'browser' && ' · über Browser'}
+                    </td>
                     <td className="set-run-game">{gameText(run.game, run.region)}</td>
                     <td className="set-run-target" title={run.previous ? undefined : foundText(run.detail, money)}>
                       <Found detail={run.detail} previous={run.previous} />

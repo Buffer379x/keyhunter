@@ -3,8 +3,6 @@ import type { FetchBudget, FetchShopStatus } from '../../api.ts';
 /** Seconds without a worker heartbeat after which the backend itself calls a worker stalled (jobs/mod.rs STALL_AFTER). */
 const WORKER_STALLED_AFTER = 300;
 
-export const shopTitle = (id: string) => (({ eneba: 'Eneba', driffle: 'Driffle', igdb: 'IGDB' }) as Record<string, string>)[id] ?? id;
-
 const HOUR = 3600;
 const presetHours = [0.25, 0.5, 1, 2, 3, 4, 6, 8, 12, 24, 48, 72, 168];
 const hoursText = (hours: number) => `${hours.toLocaleString('de-DE', { maximumFractionDigits: 2 })}`;

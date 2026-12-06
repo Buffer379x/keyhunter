@@ -4,6 +4,8 @@ type Quote = { id: string; seller: string | null; base_cents: number; estimated_
 export type Link = {
   id: number;
   source: string;
+  name?: string | null;
+  mode?: 'server' | 'browser' | null;
   url: string;
   review: string;
   can_confirm: boolean;
@@ -25,7 +27,7 @@ export type Link = {
   check_every?: number | null;
   /** Check interval factor as 0 to 100 (0.8.2; shown as "Prüftempo", see `tempo`); null for unconfirmed or not yet measured products. */
   score?: number | null;
-  product: { name: string; region: string | null; market: string | null; activation: string; availability: string } | null;
+  product: { name: string; region: string | null; market: string | null; activation: string; availability: string; activation_from_title?: boolean } | null;
   quotes: Quote[];
   /** Why the product does not match plainly (0.9.3, FUNC-01/FUNC-04); empty for a plain match. */
   mismatch?: Mismatch[];

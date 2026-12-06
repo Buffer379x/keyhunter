@@ -3,7 +3,7 @@ use crate::{
     ApiError, ApiResult, Shared,
     eventlog::{self, Area, Level},
     internal, now, pricing,
-    shops::{self, Product, Shop, title_key},
+    shops::{Product, Quote, Shop, custom::Registry, title_key},
 };
 use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
@@ -400,11 +400,11 @@ fn link_query(filter: &str, queued: &str) -> String {
     format!(
         "SELECT l.*, (s.enabled AND s.configured) AS enabled, s.fee_estimation_enabled, s.fee_basis_points, p.retry_at,
         COALESCE({queued},0) AS queued,
-        CAST(MIN(604800,MAX(MIN({min},s.poll_interval_seconds),ROUND(s.poll_interval_seconds
-            *CASE WHEN t.state='preview' THEN 2 ELSE 1 END*j.pace))) AS INTEGER) AS check_every,
+        CASE WHEN c.mode='browser' THEN s.poll_interval_seconds ELSE CAST(MIN(604800,MAX(MIN({min},s.poll_interval_seconds),ROUND(s.poll_interval_seconds
+            *CASE WHEN t.state='preview' THEN 2 ELSE 1 END*j.pace))) AS INTEGER) END AS check_every,
         j.pace AS pace, t.state='preview' AS preview
         FROM offer_link l JOIN source_settings s ON s.id=l.source JOIN shop_state p ON p.source=l.source
-        JOIN wishlist_item t ON t.id=l.wish_id LEFT JOIN shop_job j ON j.link_id=l.id WHERE {filter} ORDER BY l.id",
+        JOIN wishlist_item t ON t.id=l.wish_id LEFT JOIN custom_shop c ON c.id=l.source LEFT JOIN shop_job j ON j.link_id=l.id WHERE {filter} ORDER BY l.id",
         min = crate::jobs::trend::MIN_INTERVAL
     )
 }
@@ -546,6 +546,7 @@ pub(crate) async fn list(
         .bind(t - 300)
         .execute(&state.pool)
         .await?;
+    let registry = Registry::load(&state.pool).await?;
     let mut rows = Vec::new();
     let mut all_samples = Vec::new();
     let mut preferred_samples = Vec::new();
@@ -608,8 +609,7 @@ pub(crate) async fn list(
             for (_, observed_at, offers, availability, market, activation) in
                 samples.remove(&link.id).unwrap_or_default()
             {
-                let offers: Vec<shops::Quote> =
-                    serde_json::from_str(&offers).map_err(|_| internal())?;
+                let offers: Vec<Quote> = serde_json::from_str(&offers).map_err(|_| internal())?;
                 let cents = offers.into_iter().map(|q| q.cents).min();
                 let sample = crate::history::Sample {
                     link_id: link.id,
@@ -633,7 +633,9 @@ pub(crate) async fn list(
         } else {
             elsewhere(&assigned, &id, &link.source, &link.url)
         };
-        rows.push(json!({"id":link.id,"source":link.source,"url":link.url,"assigned_elsewhere":elsewhere,
+        let shop = registry.get(&link.source);
+        rows.push(json!({"id":link.id,"source":link.source,
+            "name":shop.map(Shop::name),"mode":shop.and_then(Shop::mode),"url":link.url,"assigned_elsewhere":elsewhere,
             "review": if confirmed { "confirmed" } else if link.review == "confirmed" { "pending" } else { &link.review },
             // A plain confirmation is enough; otherwise `mismatch` says why the owner has to look, and only a key for the
             // wish's system can be confirmed by hand at all (FUNC-01, FUNC-04).
@@ -649,7 +651,7 @@ pub(crate) async fn list(
             "renamed": product.as_ref().filter(|p| link.review == "confirmed" && link.confirmed_name.as_ref().is_some_and(|name| *name != p.name))
                 .map(|p| json!({"from":link.confirmed_name,"to":p.name})),
             "product": product.as_ref().map(|p| json!({"name":p.name,"region":p.region,
-                "market":p.purchase_country,"activation":p.activation(&target),"availability":p.availability})),
+                "market":p.purchase_country,"activation":p.activation(&target),"availability":p.availability,"activation_from_title":p.activation_from_title})),
             "quotes":quotes}));
     }
     // The search of this item and the shop-wide discoveries, pending by the scheduler's own rule. A discovery
@@ -818,7 +820,8 @@ pub(crate) async fn assigned(
     crate::extract::ApiQuery(query): crate::extract::ApiQuery<AssignedQuery>,
 ) -> ApiResult<Json<Value>> {
     wish(&state.pool, &id).await?;
-    let Some((shop, url)) = shops::product_link(query.url.trim()) else {
+    let registry = Registry::load(&state.pool).await?;
+    let Some((shop, url)) = registry.product_link(query.url.trim()) else {
         return Ok(Json(json!({"valid":false,"here":false,"assigned":[]})));
     };
     let all = assignments(&state.pool).await?;
@@ -838,12 +841,14 @@ pub(crate) async fn add_link(
     ApiPath(id): ApiPath<String>,
     ApiJson(input): ApiJson<AddLink>,
 ) -> ApiResult<StatusCode> {
-    let (shop, url) = shops::product_link(input.url.trim()).ok_or(BAD_URL)?;
+    let registry = Registry::load(&state.pool).await?;
+    let (shop, url) = registry.product_link(input.url.trim()).ok_or(BAD_URL)?;
     let enabled: bool =
         sqlx::query_scalar("SELECT enabled AND configured FROM source_settings WHERE id=?")
             .bind(shop.id())
-            .fetch_one(&state.pool)
-            .await?;
+            .fetch_optional(&state.pool)
+            .await?
+            .unwrap_or(false);
     if !enabled {
         return Err(ApiError(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -852,56 +857,20 @@ pub(crate) async fn add_link(
     }
     crate::wishlist::require_unowned(&state.pool, &id).await?;
     wish(&state.pool, &id).await?;
-    let mut tx = state.pool.begin().await?;
-    // One game per product (1.1.4): a product another wish holds is not added here; the form warned before.
-    let all = assignments(&mut *tx).await?;
-    if !elsewhere(&all, &id, shop.id(), url.as_str()).is_empty() {
-        return Err(ASSIGNED_ELSEWHERE);
-    }
-    // Already here, also as the same Driffle product under another address of the shop.
-    if holds(&all, &id, shop.id(), url.as_str()) {
-        return Err(ASSIGNED_HERE);
-    }
-    let link: Option<i64> = sqlx::query_scalar(
-        "INSERT INTO offer_link(wish_id,source,url)
-        SELECT ?,?,? WHERE (SELECT count(*) FROM offer_link WHERE wish_id=? AND auto_discovered=0)<16
-        ON CONFLICT(wish_id,source,url) DO NOTHING RETURNING id",
-    )
-    .bind(&id)
-    .bind(shop.id())
-    .bind(url.as_str())
-    .bind(&id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    // Adding a link by hand lifts an earlier deletion of the same product (migration 0020).
-    sqlx::query("DELETE FROM offer_link_block WHERE wish_id=? AND source=? AND url=?")
-        .bind(&id)
-        .bind(shop.id())
-        .bind(url.as_str())
-        .execute(&mut *tx)
-        .await?;
-    if let Some(link) = link {
-        // The first price of a link added by hand is a direct user action (module docs of `jobs`).
-        sqlx::query("INSERT INTO shop_job(source,link_id,due,initial) VALUES(?,?,?,1)")
-            .bind(shop.id())
-            .bind(link)
-            .bind(now())
-            .execute(&mut *tx)
-            .await?;
+    let mut tx = if matches!(shop, Shop::Custom(_)) {
+        state.pool.begin_with("BEGIN IMMEDIATE").await?
     } else {
-        let exists: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM offer_link WHERE wish_id=? AND url=?)")
-                .bind(&id)
-                .bind(url.as_str())
-                .fetch_one(&mut *tx)
-                .await?;
-        if !exists {
-            return Err(ApiError(
-                StatusCode::CONFLICT,
-                "Pro Wunsch sind bis zu 16 manuell ergänzte Produktlinks möglich.",
-            ));
-        }
+        state.pool.begin().await?
+    };
+    if let Shop::Custom(custom) = shop
+        && !custom.current_and_enabled(&mut tx).await?
+    {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Der Key-Shop wurde geändert. Prüfe den Link erneut.",
+        ));
     }
+    let link = insert_manual_link(&mut tx, shop, &id, &url).await?;
     tx.commit().await?;
     if link.is_some() {
         let game = eventlog::game(&state.pool, &id).await;
@@ -912,6 +881,65 @@ pub(crate) async fn add_link(
         .await;
     }
     Ok(StatusCode::ACCEPTED)
+}
+
+/// Insert a hand-picked product after the caller has checked the wish and the source.
+pub(crate) async fn insert_manual_link(
+    tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+    shop: Shop<'_>,
+    id: &str,
+    url: &url::Url,
+) -> ApiResult<Option<i64>> {
+    // One game per product (1.1.4): a product another wish holds is not added here; the form warned before.
+    let all = assignments(&mut **tx).await?;
+    if !elsewhere(&all, id, shop.id(), url.as_str()).is_empty() {
+        return Err(ASSIGNED_ELSEWHERE);
+    }
+    // Already here, also as the same Driffle product under another address of the shop.
+    if holds(&all, id, shop.id(), url.as_str()) {
+        return Err(ASSIGNED_HERE);
+    }
+    let link: Option<i64> = sqlx::query_scalar(
+        "INSERT INTO offer_link(wish_id,source,url)
+        SELECT ?,?,? WHERE (SELECT count(*) FROM offer_link WHERE wish_id=? AND auto_discovered=0)<16
+        ON CONFLICT(wish_id,source,url) DO NOTHING RETURNING id",
+    )
+    .bind(id)
+    .bind(shop.id())
+    .bind(url.as_str())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    // Adding a link by hand lifts an earlier deletion of the same product (migration 0020).
+    sqlx::query("DELETE FROM offer_link_block WHERE wish_id=? AND source=? AND url=?")
+        .bind(id)
+        .bind(shop.id())
+        .bind(url.as_str())
+        .execute(&mut **tx)
+        .await?;
+    if let Some(link) = link.filter(|_| shop.is_server()) {
+        // The first price of a link added by hand is a direct user action (module docs of `jobs`).
+        sqlx::query("INSERT INTO shop_job(source,link_id,due,initial) VALUES(?,?,?,1)")
+            .bind(shop.id())
+            .bind(link)
+            .bind(now())
+            .execute(&mut **tx)
+            .await?;
+    } else if link.is_none() {
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM offer_link WHERE wish_id=? AND url=?)")
+                .bind(id)
+                .bind(url.as_str())
+                .fetch_one(&mut **tx)
+                .await?;
+        if !exists {
+            return Err(ApiError(
+                StatusCode::CONFLICT,
+                "Pro Wunsch sind bis zu 16 manuell ergänzte Produktlinks möglich.",
+            ));
+        }
+    }
+    Ok(link)
 }
 
 #[derive(Deserialize)]
@@ -1067,7 +1095,8 @@ pub(crate) async fn source_rows(pool: &SqlitePool) -> ApiResult<Vec<(String, Val
     let rows: Vec<ShopStatus> = sqlx::query_as(
         "SELECT s.id,(s.enabled AND s.configured),p.last_success,p.last_error,p.retry_at FROM shop_state p JOIN source_settings s ON s.id=p.source WHERE s.configured=1")
         .fetch_all(pool).await?;
-    Ok(rows.into_iter().filter(|(id,..)| Shop::from_id(id).is_some()).map(|(id,enabled,success,error,retry)| {
+    let registry = Registry::load(pool).await?;
+    Ok(rows.into_iter().filter(|(id,..)| registry.get(id).is_some()).map(|(id,enabled,success,error,retry)| {
         let status = if !enabled {"disabled"} else if retry > now() {"paused"} else if error.is_some() {"error"} else if success.is_some() {"ready"} else {"idle"};
         (id,json!({"state":status,"enabled":enabled,"last_success_at":success,"last_error":error,"retry_at":retry}))
     }).collect())
@@ -1094,6 +1123,7 @@ mod tests {
             region: None,
             allowed: vec![],
             blocked: vec![],
+            activation_from_title: false,
             purchase_country: None,
             offers: vec![],
             availability: Availability::Unknown,
@@ -1132,6 +1162,7 @@ mod tests {
             region: None,
             allowed: vec![],
             blocked: vec![],
+            activation_from_title: false,
             purchase_country: None,
             offers: vec![],
             availability: Availability::Unknown,
@@ -1356,6 +1387,7 @@ mod tests {
             region: None,
             allowed: vec![],
             blocked: vec![],
+            activation_from_title: false,
             purchase_country: None,
             offers: vec![],
             availability: Availability::Unknown,
@@ -1392,6 +1424,7 @@ mod tests {
             region: Some("Global".into()),
             allowed: vec!["DE".into()],
             blocked: vec![],
+            activation_from_title: false,
             purchase_country: Some("DE".into()),
             offers: vec![Quote {
                 id: "offer".into(),

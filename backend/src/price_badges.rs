@@ -600,6 +600,9 @@ pub(crate) struct CartOffer {
 /// A shop's best offers for a wish: valid in the target country (`home`) and of any region (`world`).
 #[derive(Clone, Default, Serialize)]
 pub(crate) struct ShopOffers {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<crate::shops::custom::Mode>,
     pub home: Option<CartOffer>,
     pub world: Option<CartOffer>,
 }
@@ -613,6 +616,7 @@ pub(crate) async fn shop_offers(
     target: &str,
 ) -> ApiResult<BTreeMap<String, BTreeMap<String, ShopOffers>>> {
     let pool = &state.pool;
+    let registry = crate::shops::custom::Registry::load(pool).await?;
     let t = now();
     let ids_json = serde_json::to_string(ids).map_err(|_| crate::internal())?;
     let wishes = offers::wishes(pool, &ids_json).await?;
@@ -671,6 +675,10 @@ pub(crate) async fn shop_offers(
                     pricing::base,
                 );
                 let offers = ShopOffers {
+                    name: registry
+                        .get(&source)
+                        .map_or_else(|| source.clone(), |shop| shop.name().into()),
+                    mode: registry.get(&source).and_then(crate::shops::Shop::mode),
                     home: home
                         .current
                         .map(|best| (best, false))

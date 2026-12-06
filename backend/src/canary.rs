@@ -13,8 +13,8 @@ fn consented(value: Option<&str>) -> bool {
 }
 
 /// One product link per shop; anything else is refused before a request is made.
-fn targets(args: &[String]) -> Result<Vec<(Shop, Url)>> {
-    let mut targets: Vec<(Shop, Url)> = Vec::new();
+fn targets(args: &[String]) -> Result<Vec<(Shop<'static>, Url)>> {
+    let mut targets: Vec<(Shop<'static>, Url)> = Vec::new();
     for arg in args {
         let Some((shop, url)) = crate::shops::product_link(arg) else {
             bail!(
@@ -37,7 +37,7 @@ fn targets(args: &[String]) -> Result<Vec<(Shop, Url)>> {
     Ok(targets)
 }
 
-fn announcement(targets: &[(Shop, Url)]) -> String {
+fn announcement(targets: &[(Shop<'static>, Url)]) -> String {
     let mut text = String::from(
         "KeyHunter parser canary. This contacts, with the user agent \"Keyhunter\", respecting robots.txt and the crawl delay:\n",
     );

@@ -459,3 +459,30 @@
   border-radius: var(--r-md);
   font-size: var(--t-sm);
 }
+
+.custom-shop-editor,
+.custom-shop-editor fieldset,
+.custom-shop-editor input,
+.custom-shop-editor select,
+.custom-shop-editor textarea {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.custom-shop-editor {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Same inset as the .form-grid below it, so mode and buttons line up with the fields. */
+.settings-page .custom-shop-actions {
+  padding: 16px 16px 0;
+  font-size: var(--t-sm);
+}
+@media (max-width: 720px) {
+  .settings-page .custom-shop-actions > .muted {
+    flex-basis: 100%;
+  }
+}

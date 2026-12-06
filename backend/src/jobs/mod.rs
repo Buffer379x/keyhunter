@@ -54,6 +54,7 @@ pub(crate) mod api;
 pub(crate) mod attach;
 pub(crate) mod budget;
 mod complete;
+pub(crate) use complete::record_capture;
 #[cfg(test)]
 mod tests;
 pub(crate) mod trend;
@@ -70,10 +71,7 @@ use complete::complete;
 // Composed queries only join the constant SQL fragments below; values are always bound.
 use sqlx::{AssertSqlSafe, FromRow, SqlitePool};
 use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicI64, Ordering},
-    },
+    sync::Arc,
     time::{Duration, Instant},
 };
 
@@ -90,8 +88,8 @@ const MAX_SEARCH_PAGES: i64 = 5;
 pub(crate) const REQUEST_WINDOW: i64 = 900;
 /// An edition preview is fetched while it was viewed within this time.
 const PREVIEW_VIEWED_WITHIN: i64 = 14 * DAY;
-/// Fetch history is kept this long.
-const RUN_RETENTION: i64 = 30 * DAY;
+/// Fetch history is kept this long (30 days until 1.2.0).
+const RUN_RETENTION: i64 = 7 * DAY;
 /// A worker that has not looped for this long counts as stalled.
 const STALL_AFTER: i64 = 300;
 
@@ -103,21 +101,40 @@ pub(crate) const DAILY_JOBS_SETTING: std::ops::RangeInclusive<i64> = 20..=2000;
 const PACE_MIN: i64 = 20;
 const PACE_MAX: i64 = 3600;
 
-/// Last loop time of each shop worker, for readiness and the status page; one slot per shop (`shop as usize`).
+/// Last loop time by source, shared by readiness, worker reconciliation and the status page.
 #[derive(Default)]
-pub(crate) struct Heartbeat([AtomicI64; Shop::ALL.len()]);
+pub(crate) struct Heartbeat {
+    times: std::sync::Mutex<std::collections::BTreeMap<String, i64>>,
+    custom_changed: tokio::sync::Notify,
+}
 
 impl Heartbeat {
-    pub(crate) fn beat(&self, shop: Shop, t: i64) {
-        self.0[shop as usize].store(t, Ordering::Relaxed);
+    pub(crate) fn beat(&self, shop: Shop<'_>, t: i64) {
+        self.times
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(shop.id().to_owned(), t);
     }
-    pub(crate) fn last(&self, shop: Shop) -> i64 {
-        self.0[shop as usize].load(Ordering::Relaxed)
+    pub(crate) fn last(&self, shop: Shop<'_>) -> i64 {
+        self.times
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(shop.id())
+            .copied()
+            .unwrap_or_default()
     }
-    pub(crate) fn stalled(&self, t: i64) -> bool {
-        Shop::ALL
-            .into_iter()
-            .any(|shop| t - self.last(shop) > STALL_AFTER)
+    pub(crate) fn stalled(&self, t: i64, shops: impl Iterator<Item = String>) -> bool {
+        let times = self
+            .times
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        shops
+            .filter_map(|id| times.get(&id))
+            .any(|last| t - *last > STALL_AFTER)
+    }
+
+    pub(crate) fn changed(&self) {
+        self.custom_changed.notify_one();
     }
 }
 
@@ -127,34 +144,91 @@ pub(crate) fn start(pool: &SqlitePool, heartbeat: Arc<Heartbeat>) {
         let pool = pool.clone();
         let heartbeat = Arc::clone(&heartbeat);
         heartbeat.beat(shop, now());
-        tokio::spawn(async move {
-            // Catch up once after start or upgrade; afterwards only events attach candidates.
-            if let Err(error) = attach(&pool, shop).await {
-                attach_failed(&pool, shop, &error).await;
-            }
-            loop {
-                heartbeat.beat(shop, now());
-                match run_one(&pool, shop, budget).await {
-                    Ok(true) => tokio::time::sleep(Duration::from_secs(2)).await,
-                    Ok(false) => tokio::time::sleep(Duration::from_secs(3)).await,
-                    Err(error) => {
-                        tracing::error!(source = shop.id(), error = %error, "Shop job database operation failed");
-                        eventlog::record_once(
-                            &pool,
-                            Level::Error,
-                            Area::Fetch,
-                            format!(
-                                "{}: Datenbankfehler im Abrufdienst, der Abruf wird wiederholt",
-                                shop.name()
-                            ),
-                            eventlog::REPEAT,
-                        )
-                        .await;
-                        tokio::time::sleep(Duration::from_secs(10)).await;
+        tokio::spawn(async move { worker(&pool, &heartbeat, shop, budget).await });
+    }
+    let pool = pool.clone();
+    tokio::spawn(async move {
+        use std::collections::BTreeMap;
+        let mut active = BTreeMap::<String, (i64, tokio::task::JoinHandle<()>)>::new();
+        loop {
+            match crate::shops::custom::Registry::load(&pool).await {
+                Ok(registry) => {
+                    let shops: BTreeMap<_, _> = registry
+                        .into_custom()
+                        .into_iter()
+                        .filter(|shop| Shop::Custom(shop).is_server())
+                        .map(|shop| (shop.id.clone(), shop))
+                        .collect();
+                    let retired: Vec<_> = active
+                        .iter()
+                        .filter(|(id, (revision, task))| {
+                            task.is_finished()
+                                || !shops
+                                    .get(*id)
+                                    .is_some_and(|shop| shop.revision == *revision)
+                        })
+                        .map(|(id, _)| id.clone())
+                        .collect();
+                    for id in retired {
+                        if let Some((_, task)) = active.remove(&id) {
+                            task.abort();
+                            let _ = task.await;
+                        }
+                        heartbeat
+                            .times
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .remove(&id);
+                    }
+                    for (id, shop) in shops {
+                        active.entry(id).or_insert_with(|| {
+                            heartbeat.beat(Shop::Custom(&shop), now());
+                            let pool = pool.clone();
+                            let heartbeat = Arc::clone(&heartbeat);
+                            let revision = shop.revision;
+                            let task = tokio::spawn(async move {
+                                worker(&pool, &heartbeat, Shop::Custom(&shop), budget).await;
+                            });
+                            (revision, task)
+                        });
                     }
                 }
+                Err(error) => tracing::error!(%error, "Cannot load custom shop workers"),
             }
-        });
+            tokio::select! {
+                () = heartbeat.custom_changed.notified() => {}
+                () = tokio::time::sleep(Duration::from_secs(5)) => {}
+            }
+        }
+    });
+}
+
+async fn worker(pool: &SqlitePool, heartbeat: &Heartbeat, shop: Shop<'_>, budget: i64) {
+    // Catch up once after start or upgrade; afterwards only events attach candidates.
+    if let Err(error) = attach(pool, shop).await {
+        attach_failed(pool, shop, &error).await;
+    }
+    loop {
+        heartbeat.beat(shop, now());
+        match run_one(pool, shop, budget).await {
+            Ok(true) => tokio::time::sleep(Duration::from_secs(2)).await,
+            Ok(false) => tokio::time::sleep(Duration::from_secs(3)).await,
+            Err(error) => {
+                tracing::error!(source = shop.id(), error = %error, "Shop job database operation failed");
+                eventlog::record_once(
+                    pool,
+                    Level::Error,
+                    Area::Fetch,
+                    format!(
+                        "{}: Datenbankfehler im Abrufdienst, der Abruf wird wiederholt",
+                        shop.name()
+                    ),
+                    eventlog::REPEAT,
+                )
+                .await;
+                tokio::time::sleep(Duration::from_secs(10)).await;
+            }
+        }
     }
 }
 
@@ -296,11 +370,14 @@ fn claim_sql() -> String {
 
 async fn claim(
     pool: &SqlitePool,
-    shop: Shop,
+    shop: Shop<'_>,
     token: &str,
     t: i64,
     budget: i64,
 ) -> sqlx::Result<Option<Job>> {
+    if !shop.is_server() {
+        return Ok(None);
+    }
     let day = t / DAY;
     let pending: bool = sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT EXISTS(SELECT 1 {})",
@@ -317,7 +394,23 @@ async fn claim(
         return Ok(None);
     }
 
-    let mut tx = pool.begin().await?;
+    let mut tx = if matches!(shop, Shop::Custom(_)) {
+        pool.begin_with("BEGIN IMMEDIATE").await?
+    } else {
+        pool.begin().await?
+    };
+    if let Shop::Custom(custom) = shop {
+        let current: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM custom_shop WHERE id=? AND revision=? AND mode='server')",
+        )
+        .bind(shop.id())
+        .bind(custom.revision)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !current {
+            return Ok(None);
+        }
+    }
     let sql = claim_sql();
     let mut claimed: Option<Job> = sqlx::query_as(AssertSqlSafe(sql))
         .bind(shop.id())
@@ -409,7 +502,7 @@ fn relevance(product: &Product) -> i64 {
     }
 }
 
-async fn run_one(pool: &SqlitePool, shop: Shop, budget: i64) -> anyhow::Result<bool> {
+async fn run_one(pool: &SqlitePool, shop: Shop<'_>, budget: i64) -> anyhow::Result<bool> {
     let token = random_token()?;
     let Some(job) = claim(pool, shop, &token, now(), budget).await? else {
         return Ok(false);
@@ -424,10 +517,13 @@ async fn run_one(pool: &SqlitePool, shop: Shop, budget: i64) -> anyhow::Result<b
 
 async fn execute(
     pool: &SqlitePool,
-    shop: Shop,
+    shop: Shop<'_>,
     job: &Job,
 ) -> anyhow::Result<Result<Work, ShopError>> {
     Ok(if let Some(id) = &job.wish_id {
+        if matches!(shop, Shop::Custom(_)) && !shop.searches() {
+            return Ok(Err(ShopError::NotFound));
+        }
         match offers::wish(pool, id).await {
             Ok(wish) => {
                 let keys = wish.keys();
@@ -446,7 +542,7 @@ async fn execute(
             .await?;
         match raw.as_deref().and_then(|raw| shop.product_url(raw)) {
             Some(url) => shop.product(&url).await.map(|p| Work::Product(Box::new(p))),
-            None if raw.is_none() => Err(ShopError::NotFound),
+            None if raw.is_none() || matches!(shop, Shop::Custom(_)) => Err(ShopError::NotFound),
             None => Err(ShopError::Denied),
         }
     } else {

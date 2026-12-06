@@ -1,7 +1,7 @@
 //! The fetch status page: queue, budget, pauses, history and the jobs that come next.
 
 use super::{
-    ITEM, JOBS, Kind, PAUSED_AT, REQUEST_WINDOW,
+    ITEM, JOBS, Kind, PAUSED_AT, REQUEST_WINDOW, RUN_RETENTION,
     budget::{daily_budget, daily_limit, default_budget, demand, pace_gap},
     bypass, class, fourth_turn, queued, waiting,
 };
@@ -21,7 +21,11 @@ use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, FromRow, SqlitePool};
 
 /// Budget part of the fetch status of one shop.
-pub(super) async fn budget_status(pool: &SqlitePool, shop: Shop, t: i64) -> sqlx::Result<Value> {
+pub(super) async fn budget_status(
+    pool: &SqlitePool,
+    shop: Shop<'_>,
+    t: i64,
+) -> sqlx::Result<Value> {
     let today = t - t.rem_euclid(DAY);
     let (setting, used, paced_until, retry_at, enabled): (Option<i64>, i64, i64, i64, bool) =
         sqlx::query_as(
@@ -63,7 +67,7 @@ pub(super) async fn budget_status(pool: &SqlitePool, shop: Shop, t: i64) -> sqlx
         }
     });
     let hours: Vec<(i64, i64)> = sqlx::query_as(
-        "SELECT (started_at-?2)/3600,COUNT(*) FROM job_run WHERE source=?1 AND started_at>=?2 AND started_at<?2+86400 GROUP BY 1",
+        "SELECT (started_at-?2)/3600,COUNT(*) FROM job_run WHERE source=?1 AND via IS NULL AND started_at>=?2 AND started_at<?2+86400 GROUP BY 1",
     )
     .bind(shop.id())
     .bind(today)
@@ -119,7 +123,7 @@ pub(crate) async fn set_paused(
 /// Due jobs of a shop that really wait ([`waiting`]): count, oldest due time, requested refreshes, products, searches.
 pub(super) async fn backlog(
     pool: &SqlitePool,
-    shop: Shop,
+    shop: Shop<'_>,
     t: i64,
 ) -> sqlx::Result<(i64, Option<i64>, i64, i64, i64)> {
     sqlx::query_as(AssertSqlSafe(format!(
@@ -146,9 +150,10 @@ pub(crate) async fn status(State(state): State<Shared>) -> ApiResult<Json<Value>
     )
     .fetch_all(&state.pool)
     .await?;
+    let registry = crate::shops::custom::Registry::load(&state.pool).await?;
     let mut shops = Vec::new();
     for (source, enabled, last_success, last_error, retry_at) in rows {
-        let Some(shop) = Shop::from_id(&source) else {
+        let Some(shop) = registry.get(&source) else {
             continue;
         };
         let (due, oldest, requested, products, searches) = backlog(&state.pool, shop, t).await?;
@@ -160,6 +165,8 @@ pub(crate) async fn status(State(state): State<Shared>) -> ApiResult<Json<Value>
                 .await?;
         shops.push(json!({
             "source": source,
+            "name": shop.name(),
+            "mode": shop.mode(),
             "enabled": enabled,
             "last_success_at": last_success,
             "last_error": last_error,
@@ -172,8 +179,9 @@ pub(crate) async fn status(State(state): State<Shared>) -> ApiResult<Json<Value>
         }));
     }
     let runs: Vec<Run> = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {RUN_COLUMNS} {RUNS} ORDER BY r.started_at DESC,r.id DESC LIMIT 25"
+        "SELECT {RUN_COLUMNS} {RUNS} WHERE r.started_at>=? ORDER BY r.started_at DESC,r.id DESC LIMIT 25"
     )))
+    .bind(t - RUN_RETENTION)
     .fetch_all(&state.pool)
     .await?;
     let errors: i64 =
@@ -211,6 +219,8 @@ struct Run {
     detail: Option<String>,
     /// What the fetch before found when this one found something else (1.1.7, product runs only).
     previous: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    via: Option<String>,
 }
 
 const RUNS: &str = "FROM job_run r LEFT JOIN offer_link l ON l.id=r.link_id
@@ -219,10 +229,10 @@ const RUNS: &str = "FROM job_run r LEFT JOIN offer_link l ON l.id=r.link_id
 /// Columns of [`Run`]; the game name is [`GAME_NAME`].
 const RUN_COLUMNS: &str = "r.id,r.source,r.kind,r.wish_id,r.link_id,
     COALESCE(json_extract(c.payload,'$.name'),g.manual_title) AS game,json_extract(l.latest,'$.region') AS region,
-    r.started_at,r.duration_ms,r.outcome,r.detail,r.previous";
+    r.started_at,r.duration_ms,r.outcome,r.detail,r.previous,r.via";
 /// `?1` tone (ok, warn or error as in the frontend's outcomeTone, or changed: a found value changed), `?2` LIKE
-/// pattern; both optional.
-const RUN_FILTER: &str = r"WHERE (?1 IS NULL OR ?1='changed' AND r.previous IS NOT NULL OR CASE WHEN r.outcome='ok' THEN 'ok'
+/// pattern; both optional. `?3` is the start of the retention window: runs pruned on the next fetch stay hidden meanwhile.
+const RUN_FILTER: &str = r"WHERE r.started_at>=?3 AND (?1 IS NULL OR ?1='changed' AND r.previous IS NOT NULL OR CASE WHEN r.outcome='ok' THEN 'ok'
     WHEN r.outcome IN ('rate_limited','not_found') THEN 'warn' ELSE 'error' END=?1)
     AND (?2 IS NULL OR COALESCE(json_extract(c.payload,'$.name'),g.manual_title) LIKE ?2 ESCAPE '\'
     OR r.detail LIKE ?2 ESCAPE '\' OR r.source LIKE ?2 ESCAPE '\' OR r.outcome LIKE ?2 ESCAPE '\'
@@ -236,7 +246,7 @@ pub(crate) struct RunsQuery {
     per_page: Option<i64>,
 }
 
-/// GET /api/v1/status/fetch/runs?tone=&q=&page=&per_page=: the fetch history (30 days), newest first.
+/// GET /api/v1/status/fetch/runs?tone=&q=&page=&per_page=: the fetch history (7 days since 1.2.1), newest first.
 pub(crate) async fn runs(
     State(state): State<Shared>,
     query: Result<Query<RunsQuery>, QueryRejection>,
@@ -245,18 +255,21 @@ pub(crate) async fn runs(
     let tone = eventlog::choice(query.tone.as_deref(), &["ok", "warn", "error", "changed"])?;
     let pattern = eventlog::pattern(query.q.as_deref())?;
     let (page, per_page) = eventlog::paging(query.page, query.per_page);
+    let since = now() - RUN_RETENTION;
     let total: i64 = sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT COUNT(*) {RUNS} {RUN_FILTER}"
     )))
     .bind(tone)
     .bind(&pattern)
+    .bind(since)
     .fetch_one(&state.pool)
     .await?;
     let runs: Vec<Run> = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {RUN_COLUMNS} {RUNS} {RUN_FILTER} ORDER BY r.started_at DESC,r.id DESC LIMIT ?3 OFFSET ?4"
+        "SELECT {RUN_COLUMNS} {RUNS} {RUN_FILTER} ORDER BY r.started_at DESC,r.id DESC LIMIT ?4 OFFSET ?5"
     )))
     .bind(tone)
     .bind(&pattern)
+    .bind(since)
     .bind(per_page)
     .bind((page - 1) * per_page)
     .fetch_all(&state.pool)
@@ -309,7 +322,8 @@ pub(super) fn upcoming_sql() -> String {
 /// paused only direct user actions remain. `due_at` is the estimated start.
 pub(super) async fn upcoming(pool: &SqlitePool, t: i64, paused: bool) -> sqlx::Result<Vec<Value>> {
     let mut picks = Vec::new();
-    for shop in Shop::ALL {
+    let registry = crate::shops::custom::Registry::load(pool).await?;
+    for shop in registry.all().filter(|shop| shop.is_server()) {
         let state: Option<(i64, i64, i64, i64, Option<i64>)> = sqlx::query_as(
             "SELECT p.paced_until,p.retry_at,p.budget_day,p.jobs_today,s.daily_jobs
             FROM shop_state p JOIN source_settings s ON s.id=p.source WHERE p.source=? AND s.enabled AND s.configured",

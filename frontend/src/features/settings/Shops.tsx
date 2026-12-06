@@ -1,10 +1,34 @@
-import { useState } from 'react';
+import { shopTitle } from '../shop-names';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { api } from '../../api';
 import type { FetchShopStatus, Settings, SourceSettings } from '../../api';
-import { Help, Seg, Switch, TabPanel } from '../../components';
+import { Button, ConfirmDialog, Help, Seg, Switch, TabPanel } from '../../components';
 import { parseFeePercent } from '../../fees';
 import { SettingsPanel } from './parts';
-import { DAILY_JOBS_MAX, DAILY_JOBS_MIN, intervalOptions, parseDailyJobs, shopTitle } from './format';
+import { captureBookmarklet } from '../custom-shops';
+import type { CustomShop } from '../custom-shops';
+import { DAILY_JOBS_MAX, DAILY_JOBS_MIN, intervalOptions, parseDailyJobs } from './format';
 import type { SettingsDraft } from './draft';
+
+const CustomShopEditor = lazy(() => import('./CustomShopEditor'));
+
+function Bookmarklet() {
+  const anchor = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    anchor.current?.setAttribute('href', captureBookmarklet(window.location.origin));
+  }, []);
+  return (
+    <div>
+      <p>Preise über deinen Browser übernehmen</p>
+      <p>Ziehe das Lesezeichen in die Lesezeichenleiste und klicke es auf der geöffneten Produktseite an.</p>
+      <a ref={anchor} draggable onClick={event => event.preventDefault()}>
+        KeyHunter: Preis übernehmen
+      </a>
+      {' · '}
+      <a href="/?view=capture">Erfassungsseite öffnen</a>
+    </div>
+  );
+}
 
 /** "Abrufe pro Tag (höchstens)": a valid number is saved like any text field (700 ms after the last key); anything else stays a local draft with a hint. */
 function DailyJobs({
@@ -95,7 +119,7 @@ function ShopPanel({
   edit: SettingsDraft['edit'];
   editFee: SettingsDraft['editFee'];
 }) {
-  const name = shopTitle(source.id);
+  const name = shopTitle(source.id, source.name);
   const [feeBlurred, setFeeBlurred] = useState(false);
   const change = (patch: Partial<SourceSettings>) =>
     edit(current => ({ ...current, sources: current.sources.map(s => (s.id === source.id ? { ...s, ...patch } : s)) }));
@@ -111,7 +135,7 @@ function ShopPanel({
       </div>
       <div className="form-row">
         <span className="with-help">
-          <label htmlFor={intervalId}>Produktseiten abfragen alle</label>
+          <label htmlFor={intervalId}>{source.mode === 'browser' ? 'Intervall für die Preisfrische' : 'Produktseiten abfragen alle'}</label>
           <Help label="Hilfe zum Intervall">
             Empfohlen: 8 Stunden pro Produktseite; neue Produkte und manuelle Abfragen kommen früher dran. Bei Fehlern oder einer Pausenbitte des Shops wartet
             KeyHunter automatisch. Ein Preis gilt als aktuell, bis er doppelt so alt ist wie sein Abfrageintervall, mindestens 24 Stunden lang.
@@ -130,7 +154,7 @@ function ShopPanel({
           ))}
         </select>
       </div>
-      <DailyJobs source={source} status={status} change={change} />
+      {source.mode === 'browser' ? <Bookmarklet /> : <DailyJobs source={source} status={status} change={change} />}
       <div className="form-row" role="group" aria-labelledby={`${source.id}-fee-title`}>
         <span className="with-help">
           <span id={`${source.id}-fee-title`}>Geschätzte Gebühren</span>
@@ -168,31 +192,87 @@ function ShopPanel({
   );
 }
 
-/**
- * Key-Shops: one tab per built-in shop reader (0.8.3), always listed (0.7.4). "Aktiv" switches a shop on or off; there is no
- * adding or removing, since every shop needs its own tested reader. A shop that is off is marked in its tab.
- */
 export default function Shops({
   settings,
   feeDraft,
   edit,
   editFee,
   status,
+  onShopsChanged,
+  settingsSaving,
 }: {
   settings: Settings;
   feeDraft: Record<string, string>;
   edit: SettingsDraft['edit'];
   editFee: SettingsDraft['editFee'];
   status: FetchShopStatus[] | undefined;
+  onShopsChanged: () => Promise<void>;
+  settingsSaving: boolean;
 }) {
   const shops = settings.sources.filter(s => s.kind === 'shop');
   // Opens on the first active shop; a shop that is off waits behind its tab.
   const [open, setOpen] = useState((shops.find(s => s.enabled) ?? shops[0])?.id ?? '');
   const current = shops.some(s => s.id === open) ? open : (shops[0]?.id ?? '');
+  const [editor, setEditor] = useState<CustomShop | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<CustomShop | null>(null);
+  const [waiting, setWaiting] = useState(false);
+  const [error, setError] = useState('');
+  const [needsReload, setNeedsReload] = useState(false);
+  async function reload(id?: string) {
+    try {
+      await onShopsChanged();
+      if (id) setOpen(id);
+      setNeedsReload(false);
+      setError('');
+    } catch {
+      setNeedsReload(true);
+      setError('Änderung gespeichert. Die Shop-Liste konnte nicht neu geladen werden.');
+    }
+  }
+  async function configure(id: string, remove: boolean) {
+    setWaiting(true);
+    setError('');
+    try {
+      const custom = await api<CustomShop[]>('/shops/custom');
+      const shop = custom.find(row => row.id === id);
+      if (!shop) throw new Error('Diesen eigenen Key-Shop gibt es nicht.');
+      if (remove) setDeleting(shop);
+      else setEditor(shop);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Key-Shop konnte nicht geladen werden.');
+    } finally {
+      setWaiting(false);
+    }
+  }
+  async function remove() {
+    if (!deleting) return;
+    setWaiting(true);
+    setError('');
+    try {
+      await api('/shops/custom/' + encodeURIComponent(deleting.id), 'DELETE');
+      await reload();
+      setDeleting(null);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : 'Key-Shop konnte nicht gelöscht werden.');
+    } finally {
+      setWaiting(false);
+    }
+  }
   return (
     <SettingsPanel
       title="Key-Shops"
       titleId="shops-title"
+      aside={
+        <Button
+          disabled={waiting || settingsSaving}
+          onClick={() => {
+            setError('');
+            setEditor('new');
+          }}
+        >
+          Shop hinzufügen
+        </Button>
+      }
       tools={
         <Seg
           tabs="shops"
@@ -200,15 +280,76 @@ export default function Shops({
           wrap
           value={current}
           onChange={setOpen}
-          options={shops.map(source => ({ value: source.id, label: source.enabled ? shopTitle(source.id) : `${shopTitle(source.id)} · aus` }))}
+          options={shops.map(source => ({
+            value: source.id,
+            label: source.enabled ? shopTitle(source.id, source.name) : `${shopTitle(source.id, source.name)} · aus`,
+          }))}
         />
       }
     >
       {shops.map(source => (
         <TabPanel key={source.id} id="shops" tab={source.id} value={current}>
+          {source.mode && (
+            <div className="set-actions custom-shop-actions">
+              <span className="muted">Abrufart: {source.mode === 'browser' ? 'Über deinen Browser' : 'Automatisch'}</span>
+              <Button disabled={waiting || settingsSaving} onClick={() => void configure(source.id, false)}>
+                Bearbeiten
+              </Button>
+              <Button disabled={waiting || settingsSaving} variant="danger" onClick={() => void configure(source.id, true)}>
+                Löschen
+              </Button>
+            </div>
+          )}
           <ShopPanel source={source} status={status?.find(s => s.source === source.id)} feeText={feeDraft[source.id] ?? ''} edit={edit} editFee={editFee} />
         </TabPanel>
       ))}
+      {error && !deleting && (
+        <p className="hint bad" role="alert">
+          {error}
+        </p>
+      )}
+      {needsReload && (
+        <Button disabled={settingsSaving} onClick={() => void reload()}>
+          Shop-Liste neu laden
+        </Button>
+      )}
+      {editor && (
+        <Suspense fallback={<p>Shop-Dialog wird geladen …</p>}>
+          <CustomShopEditor
+            shop={editor === 'new' ? undefined : editor}
+            countries={settings.countries}
+            onClose={() => setEditor(null)}
+            onSaved={async id => {
+              await reload(id);
+              setEditor(null);
+            }}
+          />
+        </Suspense>
+      )}
+      {deleting && (
+        <ConfirmDialog
+          open
+          danger
+          title="Key-Shop löschen"
+          confirmLabel="Shop löschen"
+          busy={waiting}
+          onCancel={() => {
+            setDeleting(null);
+            setError('');
+          }}
+          onConfirm={() => void remove()}
+        >
+          <p>
+            „{deleting.name}“ mit {deleting.assignments} Zuordnungen und den gespeicherten Preisen löschen?
+          </p>
+          <p>Warenkorbeinträge mit fester Auswahl dieses Shops werden entfernt. Deine Wünsche bleiben auf der Wunschliste.</p>
+          {error && (
+            <p className="hint bad" role="alert">
+              {error}
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
     </SettingsPanel>
   );
 }

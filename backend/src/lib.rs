@@ -56,6 +56,9 @@ const BODY_LIMIT: usize = 16 * 1024;
 /// The wishlist import takes the file of the export (PROD-01); the page sends it in parts of 100 entries.
 const IMPORT_PATH: &str = "/api/v1/wishlist/import";
 const IMPORT_BODY_LIMIT: usize = 128 * 1024;
+/// The page HTML may be 4 MiB (shops::custom::HTML_LIMIT); as a JSON string, quotes and line breaks double in size.
+const SHOP_HTML_BODY_LIMIT: usize = 9 * 1024 * 1024;
+const SHOP_HTML_PATHS: [&str; 2] = ["/api/v1/shops/custom/test", "/api/v1/shops/capture"];
 /// A request body must arrive completely within this time (SEC-02).
 const BODY_TIMEOUT: Duration = Duration::from_secs(15);
 /// Longest time for a whole request, above the slowest handlers (IGDB: 10 s per call and token refresh).
@@ -73,6 +76,7 @@ pub(crate) struct AppState {
     catalog: Arc<dyn catalog::provider::CatalogProvider>,
     notifier: Arc<notify::Notifier>,
     heartbeat: Arc<jobs::Heartbeat>,
+    custom_tests: shops::custom_api::Tests,
     background: bool,
     trend_cache: price_badges::TrendCache,
 }
@@ -291,7 +295,7 @@ async fn create_app_inner(
         tracing::info!(path = %bootstrap_file.display(), "Initial setup token file ready; value is never logged");
     }
     // The ntfy file of the operator counts for the service with background work, not for the browser fixture.
-    let ntfy_env = run_background
+    let ntfy_env = (run_background && std::env::var("KEYHUNTER_BETA").as_deref() != Ok("1"))
         .then(|| std::env::var_os("KEYHUNTER_NTFY_ENV_FILE"))
         .flatten();
     let notifier = Arc::new(
@@ -310,6 +314,7 @@ async fn create_app_inner(
         catalog,
         notifier: Arc::clone(&notifier),
         heartbeat: Arc::default(),
+        custom_tests: Default::default(),
         background: run_background,
         trend_cache: Default::default(),
     });
@@ -419,6 +424,26 @@ fn protected_api(state: &Shared) -> Router<Shared> {
             post(notify::api::test_channel),
         )
         .route("/wishlist/{id}", delete(wishlist::remove))
+        .route(
+            "/shops/custom",
+            get(shops::custom_api::list).post(shops::custom_api::create),
+        )
+        .route(
+            "/shops/custom/{id}",
+            put(shops::custom_api::update).delete(shops::custom_api::remove),
+        )
+        .route(
+            "/shops/custom/test",
+            post(shops::custom_api::test)
+                .layer(DefaultBodyLimit::max(SHOP_HTML_BODY_LIMIT))
+                .layer(middleware::from_fn(read_shop_html)),
+        )
+        .route(
+            "/shops/capture",
+            post(shops::custom_api::capture)
+                .layer(DefaultBodyLimit::max(SHOP_HTML_BODY_LIMIT))
+                .layer(middleware::from_fn(read_shop_html)),
+        )
         .route("/cart", get(cart::list).post(cart::add))
         .route("/cart/{id}", put(cart::change).delete(cart::remove))
         .route(
@@ -509,7 +534,14 @@ pub async fn reset_owner(config: &config::Config) -> Result<OwnerReset> {
 
 async fn ready(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
     sqlx::query("SELECT 1").execute(&state.pool).await?;
-    if state.background && state.heartbeat.stalled(now()) {
+    let active: Vec<String> = if state.background {
+        sqlx::query_scalar("SELECT s.id FROM source_settings s LEFT JOIN custom_shop c ON c.id=s.id
+            WHERE s.kind='shop' AND s.enabled AND s.configured AND (c.id IS NULL OR c.mode='server')")
+            .fetch_all(&state.pool).await?
+    } else {
+        Vec::new()
+    };
+    if state.heartbeat.stalled(now(), active.into_iter()) {
         return Err(ApiError(
             StatusCode::SERVICE_UNAVAILABLE,
             "Ein Abrufdienst reagiert nicht. Container-Protokoll prüfen.",
@@ -545,14 +577,26 @@ async fn time_limit(req: Request<Body>, next: Next) -> Response {
 /// sign-in or any other request needs (SEC-02). The import may send [`IMPORT_BODY_LIMIT`], but only with a session
 /// cookie: the body is read before the session layer runs, so without one a stranger gets no more than anywhere else.
 async fn read_body(req: Request<Body>, next: Next) -> Response {
-    use axum::body::HttpBody;
-    let (parts, mut body) = req.into_parts();
-    let limit = if parts.uri.path() == IMPORT_PATH && auth::session_cookie(&parts.headers).is_some()
+    if SHOP_HTML_PATHS.contains(&req.uri().path()) {
+        // This method's route buffers the body only after authentication, CSRF and concurrency checks.
+        return next.run(req).await;
+    }
+    let limit = if req.uri().path() == IMPORT_PATH && auth::session_cookie(req.headers()).is_some()
     {
         IMPORT_BODY_LIMIT
     } else {
         BODY_LIMIT
     };
+    read_limited_body(req, next, limit).await
+}
+
+async fn read_shop_html(req: Request<Body>, next: Next) -> Response {
+    read_limited_body(req, next, SHOP_HTML_BODY_LIMIT).await
+}
+
+async fn read_limited_body(req: Request<Body>, next: Next, limit: usize) -> Response {
+    use axum::body::HttpBody;
+    let (parts, mut body) = req.into_parts();
     let read = async {
         let mut bytes = Vec::new();
         while let Some(frame) =

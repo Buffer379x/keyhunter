@@ -41,7 +41,7 @@ pub(super) fn pace_gap(t: i64, remaining: i64) -> i64 {
 /// effective adaptive interval ([`effective_interval`], stored price-trend pace, [`dead_backoff`] of dead links) and the repeat delay of
 /// each kind ([`Kind::repeat_after`](super::Kind::repeat_after)). One-off work (first searches, continuation pages, new links,
 /// retries) is not part of the steady state and therefore not counted.
-pub(super) async fn demand(pool: &SqlitePool, shop: Shop, t: i64) -> sqlx::Result<f64> {
+pub(super) async fn demand(pool: &SqlitePool, shop: Shop<'_>, t: i64) -> sqlx::Result<f64> {
     type Group = (Option<i64>, Option<String>, bool, i64, f64, i64, i64);
     let groups: Vec<Group> = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT MIN(j.link_id),MIN(j.wish_id),COALESCE(t.state,'wished')='preview',s.poll_interval_seconds,j.pace,MIN(j.dead_failures,{DEAD_AFTER}),COUNT(*)

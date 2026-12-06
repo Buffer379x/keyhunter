@@ -305,6 +305,7 @@ mod tests {
             region: Some("Global".into()),
             allowed: vec!["DE".into()],
             blocked: vec![],
+            activation_from_title: false,
             purchase_country: Some("DE".into()),
             offers: vec![Quote {
                 id: "offer".into(),

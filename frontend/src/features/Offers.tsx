@@ -207,6 +207,11 @@ export default function OffersTab({
                         <Reg code={regionCode(row.link.product?.region)} home={regionCode(row.link.product?.region) === code} decorative />
                         {regionName(row)}
                       </div>
+                      {row.link.product?.activation_from_title && (
+                        <small className="muted" title="KeyHunter leitet die Aktivierung aus der Region im Produktnamen ab.">
+                          Aktivierung laut Titel
+                        </small>
+                      )}
                     </td>
                   ),
                   validity: (
@@ -258,6 +263,7 @@ export default function OffersTab({
                     </td>
                   ),
                 };
+                const shopAction = row.link.mode === 'browser' ? 'Im Shop öffnen und übernehmen' : 'Zum Shop';
                 return (
                   <tr key={row.key} className={row.key === bestKey ? 'best' : undefined}>
                     {columns.map(column => cells[column])}
@@ -278,9 +284,9 @@ export default function OffersTab({
                           href={row.link.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          aria-label={`Zum Shop: ${shopName(row)} · ${regionName(row)}`}
+                          aria-label={shopAction + ': ' + shopName(row) + ' · ' + regionName(row)}
                         >
-                          Zum Shop
+                          {shopAction}
                           <Icon name="ext" />
                         </a>
                       </span>

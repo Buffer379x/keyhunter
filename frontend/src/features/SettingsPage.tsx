@@ -34,6 +34,7 @@ interface Props {
   busy: boolean;
   onSection: (section: Section) => void;
   onSourcesChanged: () => void;
+  onShopsChanged: () => Promise<void>;
   onLogout: () => void;
   /** Every session ended ("Überall abmelden"). */
   onSignedOut: () => void;
@@ -91,7 +92,19 @@ function SaveBar({ auto }: { auto: SettingsDraft }) {
   );
 }
 
-export default function SettingsPage({ section, settings, auto, countries, sourceStatus, busy, onSection, onSourcesChanged, onLogout, onSignedOut }: Props) {
+export default function SettingsPage({
+  section,
+  settings,
+  auto,
+  countries,
+  sourceStatus,
+  busy,
+  onSection,
+  onSourcesChanged,
+  onShopsChanged,
+  onLogout,
+  onSignedOut,
+}: Props) {
   const fetched = useFetchStatus(section === 'shops' || section === 'status');
   const [httpsSeen, setHttpsSeen] = useState(readSeen);
   const dismissHttps = () => {
@@ -140,7 +153,17 @@ export default function SettingsPage({ section, settings, auto, countries, sourc
         <TabPanel key={id} id="settings" tab={id} value={section}>
           <div id="settings-panel" className="set-panel" data-section={id}>
             {id === 'general' && <General settings={settings} countries={countries} edit={auto.edit} />}
-            {id === 'shops' && <Shops settings={settings} feeDraft={auto.feeDraft} edit={auto.edit} editFee={auto.editFee} status={fetched.data?.shops} />}
+            {id === 'shops' && (
+              <Shops
+                settings={settings}
+                feeDraft={auto.feeDraft}
+                edit={auto.edit}
+                editFee={auto.editFee}
+                status={fetched.data?.shops}
+                settingsSaving={auto.state === 'saving'}
+                onShopsChanged={onShopsChanged}
+              />
+            )}
             {id === 'index' && (
               <Index settings={settings} edit={auto.edit} igdbState={igdbState} igdbConfigured={sourceStatus?.igdb?.configured} onChanged={onSourcesChanged} />
             )}

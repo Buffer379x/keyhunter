@@ -55,10 +55,19 @@ pub(super) async fn price_trend(
     product: &Product,
     t: i64,
 ) -> sqlx::Result<(f64, f64)> {
+    price_trend_on(&mut *pool.acquire().await?, link, product, t).await
+}
+
+pub(super) async fn price_trend_on(
+    conn: &mut sqlx::SqliteConnection,
+    link: i64,
+    product: &Product,
+    t: i64,
+) -> sqlx::Result<(f64, f64)> {
     let Some((wish, score)): Option<(String, f64)> =
         sqlx::query_as("SELECT wish_id,cheap_score FROM offer_link WHERE id=?")
             .bind(link)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *conn)
             .await?
     else {
         return Ok((0.5, 1.0));
@@ -76,7 +85,7 @@ pub(super) async fn price_trend(
     .bind(&wish)
     .bind(link)
     .bind(t - TREND_PRICE_AGE)
-    .fetch_all(pool)
+    .fetch_all(conn)
     .await?;
     let prices: Vec<i64> = others
         .iter()

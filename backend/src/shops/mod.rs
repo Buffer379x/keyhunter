@@ -1,47 +1,51 @@
+pub(crate) mod custom;
+pub(crate) mod custom_api;
 mod driffle;
 mod eneba;
+mod generic;
 mod http;
 
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Shop {
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Shop<'a> {
     Eneba,
     Driffle,
+    Custom(&'a custom::CustomShop),
 }
 
-// `shop as usize` indexes per-shop arrays (the worker heartbeat), so `ALL` lists the shops in declaration order.
-const _: () = {
-    let mut i = 0;
-    while i < Shop::ALL.len() {
-        assert!(Shop::ALL[i] as usize == i);
-        i += 1;
+impl PartialEq for Shop<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.id() == other.id()
     }
-};
+}
 
-impl Shop {
+impl<'a> Shop<'a> {
     pub(crate) const ALL: [Self; 2] = [Self::Eneba, Self::Driffle];
 
-    pub(crate) fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'a str {
         match self {
             Self::Eneba => "eneba",
             Self::Driffle => "driffle",
+            Self::Custom(shop) => &shop.id,
         }
     }
 
     /// Display name ("Eneba"), for log messages.
-    pub(crate) fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'a str {
         match self {
             Self::Eneba => "Eneba",
             Self::Driffle => "Driffle",
+            Self::Custom(shop) => &shop.config.name,
         }
     }
 
-    pub(crate) fn host(self) -> &'static str {
+    pub(crate) fn host(self) -> &'a str {
         match self {
             Self::Eneba => "www.eneba.com",
             Self::Driffle => "driffle.com",
+            Self::Custom(shop) => &shop.host,
         }
     }
 
@@ -53,7 +57,21 @@ impl Shop {
         }
     }
 
+    pub(crate) fn is_server(self) -> bool {
+        !matches!(self, Self::Custom(shop) if shop.config.mode == custom::Mode::Browser)
+    }
+
+    pub(crate) fn mode(self) -> Option<custom::Mode> {
+        match self {
+            Self::Custom(shop) => Some(shop.config.mode),
+            _ => None,
+        }
+    }
+
     pub(crate) fn product_url(self, raw: &str) -> Option<Url> {
+        if let Self::Custom(shop) = self {
+            return shop.product_url(raw);
+        }
         let url = Url::parse(raw).ok()?;
         if url.scheme() != "https"
             || url.host_str() != Some(self.host())
@@ -77,6 +95,7 @@ impl Shop {
                         !id.is_empty() && id.len() <= 12 && id.bytes().all(|c| c.is_ascii_digit())
                     })
             }
+            Self::Custom(_) => unreachable!(),
         };
         if path.len() > 220
             || !valid
@@ -91,7 +110,12 @@ impl Shop {
 
     pub(crate) async fn product(self, url: &Url) -> Result<Product, ShopError> {
         let mut client = http::PublicClient::new(self).await?;
-        let body = client.get(url, 2 * 1024 * 1024, false).await?;
+        let limit = if matches!(self, Self::Custom(_)) {
+            custom::HTML_LIMIT
+        } else {
+            2 * 1024 * 1024
+        };
+        let body = client.get(url, limit, false).await?;
         self.parse(url, &body)
     }
 
@@ -100,6 +124,10 @@ impl Shop {
         match self {
             Self::Eneba => eneba::parse(url, body),
             Self::Driffle => driffle::parse(url, body),
+            Self::Custom(shop) => shop
+                .read(url, body)
+                .map(|p| p.product)
+                .map_err(|_| ShopError::Parse),
         }
     }
 
@@ -115,12 +143,13 @@ impl Shop {
             Self::Driffle => driffle::discover(self, shard)
                 .await
                 .map(|(found, wait)| (found, Some(wait))),
+            Self::Custom(shop) => shop.discover(shard).await,
         }
     }
 
     /// Whether the shop has a search for the products of a wish (Eneba); the others only discover.
     pub(crate) fn searches(self) -> bool {
-        matches!(self, Self::Eneba)
+        matches!(self, Self::Eneba) || matches!(self, Self::Custom(shop) if shop.searches())
     }
 
     /// One page of the shop's search for the title keys of a wish; `known` are indexed candidates the first page adds.
@@ -133,6 +162,7 @@ impl Shop {
     ) -> Result<SearchPage, ShopError> {
         match self {
             Self::Eneba => eneba::search_page(keys, known, page).await,
+            Self::Custom(shop) => shop.search_page(keys, known, page).await,
             Self::Driffle => Ok(SearchPage {
                 urls: vec![],
                 next_page: None,
@@ -146,6 +176,7 @@ impl Shop {
         match self {
             Self::Eneba => eneba::search_query(url),
             Self::Driffle => false,
+            Self::Custom(shop) => shop.allows_query(url),
         }
     }
 
@@ -153,7 +184,7 @@ impl Shop {
     pub(crate) fn discovery_every(self, interval: i64) -> i64 {
         match self {
             Self::Eneba => interval.max(86400),
-            Self::Driffle => driffle::SITEMAP_EVERY,
+            Self::Driffle | Self::Custom(_) => driffle::SITEMAP_EVERY,
         }
     }
 
@@ -161,12 +192,12 @@ impl Shop {
     pub(crate) fn candidate_keys(self, keys: Vec<String>) -> Vec<String> {
         match self {
             Self::Eneba => keys,
-            Self::Driffle => driffle::candidate_keys(&keys),
+            Self::Driffle | Self::Custom(_) => driffle::candidate_keys(&keys),
         }
     }
 }
 
-pub(crate) fn product_link(raw: &str) -> Option<(Shop, Url)> {
+pub(crate) fn product_link(raw: &str) -> Option<(Shop<'static>, Url)> {
     Shop::ALL
         .into_iter()
         .find_map(|shop| Some((shop, shop.product_url(raw)?)))
@@ -198,6 +229,8 @@ pub(crate) struct Product {
     pub allowed: Vec<String>,
     pub blocked: Vec<String>,
     pub purchase_country: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub activation_from_title: bool,
     pub offers: Vec<Quote>,
     pub availability: Availability,
 }
@@ -396,6 +429,7 @@ mod tests {
             region: None,
             allowed: vec!["DE".into()],
             blocked: vec![],
+            activation_from_title: false,
             purchase_country: Some("DE".into()),
             offers: vec![],
             availability: Availability::InStock,

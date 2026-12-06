@@ -222,6 +222,15 @@ async fn fixture() -> (tempfile::TempDir, Api, [String; 2]) {
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO source_settings(id,kind,enabled,fee_estimation_enabled,fee_basis_points) VALUES('custom-demo','shop',1,0,200);
+        INSERT INTO shop_state(source) VALUES('custom-demo');
+        INSERT INTO custom_shop(id,name,name_key,host,example_url,mode,link_pattern,created_at)
+            VALUES('custom-demo','Demo','demo','shop.example','https://shop.example/games/sample','browser','/games/*',1);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
     let t = now();
     let product = |id: &str, cents: i64| {
         json!({"id": id, "name": "Example", "title": "Example", "platform_ids": [169], "key_game": true,
@@ -288,6 +297,24 @@ async fn fixture() -> (tempfile::TempDir, Api, [String; 2]) {
         product("p3", 990),
     )
     .await;
+    let browser_link = link(
+        &priced,
+        "custom-demo",
+        "https://shop.example/games/sample",
+        "confirmed",
+        Some(fingerprint("p4")),
+        product("p4", 2000),
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO job_run(source,kind,link_id,started_at,duration_ms,outcome,detail,via)
+        VALUES('custom-demo','product',?,?,0,'ok','2000 ct','browser')",
+    )
+    .bind(browser_link)
+    .bind(t - 300)
+    .execute(&pool)
+    .await
+    .unwrap();
     for (age, market, cents) in [
         (6 * 86400, "DE", 1500),
         (4 * 86400, "DE", 1400),

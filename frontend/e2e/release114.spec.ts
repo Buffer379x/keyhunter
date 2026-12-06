@@ -36,7 +36,7 @@ test('a product link another game holds is refused with a warning before the add
   const [forza, premium] = await twoWishes(page);
   await write(page, 'POST', `/api/v1/wishlist/${forza}/offers`, { url });
   await openMappings(page, premium);
-  const input = page.getByLabel('Produktlink von Eneba oder Driffle ergänzen');
+  const input = page.getByLabel('Produktlink eines Key-Shops ergänzen');
   await input.fill(url);
   const warning = page.getByRole('alert').filter({ hasText: 'Doppelte Zuordnungen sind nicht möglich' });
   await expect(warning).toContainText('Dieses Produkt ist schon „Forza Horizon 5“ zugeordnet.');
@@ -49,7 +49,7 @@ test('a product link another game holds is refused with a warning before the add
   await expect(page.getByRole('button', { name: 'Link prüfen' })).toBeEnabled();
   // The game that holds it: "schon zugeordnet" there too.
   await openMappings(page, forza);
-  await page.getByLabel('Produktlink von Eneba oder Driffle ergänzen').fill(url);
+  await page.getByLabel('Produktlink eines Key-Shops ergänzen').fill(url);
   await expect(page.getByRole('alert')).toContainText('Dieses Produkt ist „Forza Horizon 5“ schon zugeordnet. Doppelte Zuordnungen sind nicht möglich.');
 });
 

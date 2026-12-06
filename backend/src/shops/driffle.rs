@@ -147,6 +147,7 @@ pub(super) fn parse(url: &Url, body: &str) -> Result<Product, ShopError> {
         region,
         allowed,
         blocked,
+        activation_from_title: false,
         purchase_country,
         offers,
         availability,
@@ -297,7 +298,7 @@ const REGIONS: [&str; 44] = [
 /// The first pass reads every sitemap back to back; afterwards one sitemap every [`SITEMAP_EVERY`].
 /// Returns the candidates and the wait until the next run.
 pub(super) async fn discover(
-    shop: Shop,
+    shop: Shop<'_>,
     shard: usize,
 ) -> Result<(Vec<(String, String)>, i64), ShopError> {
     let mut client = PublicClient::new(shop).await?;
