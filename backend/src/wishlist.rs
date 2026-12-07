@@ -28,6 +28,10 @@ pub(crate) struct WishlistItem {
     /// Paused on its own (0.9.0): no automatic checks until `paused_until` (null: until resumed).
     paused: bool,
     paused_until: Option<i64>,
+    /// Check priority (1.3.0): `normal`, `low` (every interval three times as long) or `lowest` (eight times).
+    priority: &'static str,
+    /// Own tags (1.3.0), by name.
+    tags: Vec<crate::tags::TagRef>,
     /// Offers of the confirmed products of active shops, one per valid seller price (0.9.1, the count of the tab
     /// Angebote; one rule since 0.9.3, [`crate::offers::Link::offer_count`], FUNC-11). Only with the price badge.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -38,7 +42,7 @@ pub(crate) struct WishlistItem {
     pub(crate) price_badge: Option<crate::price_badges::PriceBadge>,
 }
 macro_rules! items_sql {
-    ($suffix:literal) => { concat!("SELECT w.id, w.game_id, w.platform_id, w.created_at, g.manual_title, c.payload, EXISTS(SELECT 1 FROM cart_item k WHERE k.wish_id = w.id) AS in_cart, w.paused_at IS NOT NULL AND (w.paused_until IS NULL OR w.paused_until > CAST(strftime('%s','now') AS INTEGER)) AS paused, w.paused_until, (SELECT COUNT(*) FROM offer_link l JOIN source_settings s ON s.id = l.source WHERE l.wish_id = w.id AND s.enabled AND s.configured AND (l.review = 'pending' OR (l.review = 'confirmed' AND l.confirmed_name IS NOT NULL AND l.confirmed_name != json_extract(l.latest, '$.name')))) AS review_count FROM wishlist_item w JOIN game g ON g.id = w.game_id LEFT JOIN catalog_game c ON c.igdb_id = g.igdb_id", $suffix) };
+    ($suffix:literal) => { concat!("SELECT w.id, w.game_id, w.platform_id, w.created_at, g.manual_title, c.payload, EXISTS(SELECT 1 FROM cart_item k WHERE k.wish_id = w.id) AS in_cart, w.paused_at IS NOT NULL AND (w.paused_until IS NULL OR w.paused_until > CAST(strftime('%s','now') AS INTEGER)) AS paused, w.paused_until, w.priority, (SELECT json_group_array(json(o)) FROM (SELECT json_object('id', t.id, 'name', t.name, 'color', t.color) AS o FROM wish_tag x JOIN tag t ON t.id = x.tag_id WHERE x.wish_id = w.id ORDER BY t.name COLLATE NOCASE)) AS tags, (SELECT COUNT(*) FROM offer_link l JOIN source_settings s ON s.id = l.source WHERE l.wish_id = w.id AND s.enabled AND s.configured AND (l.review = 'pending' OR (l.review = 'confirmed' AND l.confirmed_name IS NOT NULL AND l.confirmed_name != json_extract(l.latest, '$.name')))) AS review_count FROM wishlist_item w JOIN game g ON g.id = w.game_id LEFT JOIN catalog_game c ON c.igdb_id = g.igdb_id", $suffix) };
 }
 
 fn decode(row: SqliteRow) -> ApiResult<WishlistItem> {
@@ -71,6 +75,15 @@ fn decode(row: SqliteRow) -> ApiResult<WishlistItem> {
             .unwrap_or(false)
             .then(|| row.try_get("paused_until").ok().flatten())
             .flatten(),
+        priority: priority_name(row.try_get("priority").unwrap_or(0)),
+        tags: row
+            .try_get::<Option<String>, _>("tags")
+            .ok()
+            .flatten()
+            .map(|tags| serde_json::from_str(&tags))
+            .transpose()
+            .map_err(|_| internal())?
+            .unwrap_or_default(),
         offer_count: None,
         review_count: row.try_get("review_count").unwrap_or(0),
         price_badge: None,
@@ -140,6 +153,9 @@ pub(crate) struct AddInput {
     platform_id: i64,
     #[serde(default)]
     confirm_owned: bool,
+    /// Priority of a wish the import creates (1.3.0, index in [`PRIORITIES`]); not part of the request body.
+    #[serde(skip)]
+    priority: i64,
 }
 
 /// The game a user picked for a platform: a catalog game that fits it, or a checked manual title.
@@ -316,6 +332,16 @@ pub(crate) async fn add_wish(state: &Shared, input: AddInput, mode: AddMode) -> 
             created,
         });
     }
+    // A wish that is new or comes back (from the library or a preview) gets the priority of the request, normal unless
+    // an import names another; stored with it, so an interrupted import never leaves it wrong (1.3.0).
+    if created {
+        sqlx::query("UPDATE wishlist_item SET priority=? WHERE id=?")
+            .bind(input.priority)
+            .bind(&item.id)
+            .execute(&mut *tx)
+            .await?;
+        item.priority = priority_name(input.priority);
+    }
     let direct = mode == AddMode::ByHand;
     crate::jobs::attach::queue_search(&mut tx, &item.id, direct).await?;
     tx.commit().await?;
@@ -376,6 +402,11 @@ struct ImportEntry {
     title: Option<String>,
     platform: String,
     igdb_id: Option<i64>,
+    /// Own tags by name (1.3.0; older files have none).
+    #[serde(default)]
+    tags: Vec<String>,
+    /// `normal`, `low` or `lowest` (1.3.0); absent: normal.
+    priority: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -483,6 +514,11 @@ async fn import_entry(
             manual_title,
             platform_id,
             confirm_owned: false,
+            priority: entry
+                .priority
+                .as_deref()
+                .and_then(|name| PRIORITIES.iter().position(|known| *known == name))
+                .map_or(0, |index| index as i64),
         },
         if dry_run {
             AddMode::DryRun
@@ -491,6 +527,10 @@ async fn import_entry(
         },
     )
     .await;
+    // The preview changes nothing (its wish was rolled back); the import adds the tags of the file.
+    if let (false, Ok(Added::Wish { item, .. })) = (dry_run, &added) {
+        import_tags(state, &item.id, &entry.tags).await?;
+    }
     Ok(match added {
         Ok(Added::Wish { created: true, .. }) => ("added", None),
         Ok(Added::Wish { .. }) => ("existing", None),
@@ -504,6 +544,23 @@ async fn import_entry(
         }
         Err(error) => return Err(error),
     })
+}
+
+/// Tags of an imported entry (1.3.0). Like the import itself this only adds: a wish already on the list gets the tags of
+/// the file in addition to its own. Each tag on its own, so one the file names wrongly (too long, beyond ten per game or
+/// a hundred in all) is left out and the others still count; at most [`crate::tags::PER_WISH`] names are looked at.
+async fn import_tags(state: &Shared, id: &str, names: &[String]) -> ApiResult<()> {
+    for name in names.iter().take(crate::tags::PER_WISH) {
+        let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+        match crate::tags::add_names(&mut tx, id, std::slice::from_ref(name)).await {
+            Ok(()) => tx.commit().await?,
+            Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, message)) => {
+                return Err(ApiError(StatusCode::INTERNAL_SERVER_ERROR, message));
+            }
+            Err(_) => tx.rollback().await?,
+        }
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -715,6 +772,73 @@ pub(crate) async fn pause(
     };
     eventlog::record(&state.pool, Level::Info, Area::Wishlist, message).await;
     Ok(Json(decode(row)?))
+}
+
+/// The priorities (1.3.0) by their stored number: `normal` 0, `low` 1, `lowest` 2.
+pub(crate) const PRIORITIES: [&str; 3] = ["normal", "low", "lowest"];
+
+fn priority_name(stored: i64) -> &'static str {
+    usize::try_from(stored)
+        .ok()
+        .and_then(|index| PRIORITIES.get(index))
+        .copied()
+        .unwrap_or(PRIORITIES[0])
+}
+
+#[derive(Deserialize)]
+pub(crate) struct PriorityInput {
+    priority: String,
+}
+
+/// `PUT /wishlist/{id}/priority` (1.3.0): check a wish less often. The interval of each of its offers grows by the
+/// factor of the priority ([`crate::jobs::priority_factor`]), so the cheapest offer stays the most frequently checked
+/// one of the game. The waits already planned are scaled at once, so a wish set back to normal is checked soon.
+pub(crate) async fn priority(
+    State(state): State<Shared>,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(input): ApiJson<PriorityInput>,
+) -> ApiResult<Json<WishlistItem>> {
+    let Some(new) = PRIORITIES.iter().position(|name| *name == input.priority) else {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "Unbekannte Priorität."));
+    };
+    let new = new as i64;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let Some(old): Option<i64> =
+        sqlx::query_scalar("SELECT priority FROM wishlist_item WHERE id=? AND state='wished'")
+            .bind(&id)
+            .fetch_optional(&mut *tx)
+            .await?
+    else {
+        return Err(ApiError(
+            StatusCode::NOT_FOUND,
+            "Wunschlisteneintrag nicht gefunden.",
+        ));
+    };
+    if old != new {
+        sqlx::query("UPDATE wishlist_item SET priority=? WHERE id=?")
+            .bind(new)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+        crate::jobs::rescale_wish(&mut tx, &id, old, new, now()).await?;
+    }
+    tx.commit().await?;
+    if old != new {
+        let game = eventlog::game(&state.pool, &id).await;
+        let label = match new {
+            1 => "niedrig (dreimal so lange Abstände)",
+            2 => "sehr niedrig (achtmal so lange Abstände)",
+            _ => "normal",
+        };
+        eventlog::record(
+            &state.pool,
+            Level::Info,
+            Area::Wishlist,
+            format!("{game}: Priorität {label}"),
+        )
+        .await;
+    }
+    item(&state.pool, &id).await.map(Json)
 }
 
 /// "24.12.2026" (UTC date) for the log.
@@ -942,11 +1066,14 @@ pub(crate) async fn require_unowned(pool: &sqlx::SqlitePool, id: &str) -> ApiRes
     Ok(())
 }
 
-pub(crate) async fn item(pool: &sqlx::SqlitePool, id: &str) -> ApiResult<WishlistItem> {
+pub(crate) async fn item<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    id: &str,
+) -> ApiResult<WishlistItem> {
     decode(
         sqlx::query(items_sql!(" WHERE w.id=?"))
             .bind(id)
-            .fetch_optional(pool)
+            .fetch_optional(executor)
             .await?
             .ok_or(ApiError(
                 StatusCode::NOT_FOUND,

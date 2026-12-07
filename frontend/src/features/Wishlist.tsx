@@ -25,6 +25,7 @@ import { usePolled } from '../usePolled';
 import { columnOrder, openMode, visibleColumns } from './wishlist-columns';
 import type { WishlistColumn } from './wishlist-columns';
 import { notify, notifyError } from '../notify';
+import TagFilter, { hasTags, usedTags } from './TagFilter';
 
 interface Props {
   targetCountry: string | null;
@@ -87,6 +88,8 @@ function SortHeader({
 const SORT_KEY = 'keyhunter.wishlist.sort';
 const BASIS_KEY = 'keyhunter.wishlist.basis';
 const PAUSED_KEY = 'keyhunter.wishlist.has-paused';
+/** Tags chosen in the tag filter (1.3.0), ids. */
+const TAGS_KEY = 'keyhunter.wishlist.tags';
 /** Key-shops the list filter knows by name (IGDB is a catalog, not a shop). */
 const scroller = () => document.getElementById('main-content');
 type AlertRules = Record<string, Rule>;
@@ -135,6 +138,26 @@ export default function Wishlist({
   const route = useRoute();
   const selectedId = route.item;
   const [filter, setFilter] = useState(() => route.filter || view.text);
+  const [chosenTags, setChosenTags] = useState<number[]>(() => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem(TAGS_KEY) ?? '[]');
+      return Array.isArray(stored) ? stored.filter((id): id is number => Number.isInteger(id)) : [];
+    } catch {
+      return [];
+    }
+  });
+  function storeTags(next: number[]) {
+    setChosenTags(next);
+    try {
+      localStorage.setItem(TAGS_KEY, JSON.stringify(next));
+    } catch {
+      /* Kept for this visit. */
+    }
+  }
+  function chooseTags(next: number[]) {
+    storeTags(next);
+    view.setPage(1);
+  }
   // Prices without or with the estimated shop fees (0.7.3); a view choice of this browser, like the sort.
   const [basis, setBasis] = useState<PriceBasis>(() => {
     try {
@@ -366,9 +389,18 @@ export default function Wishlist({
   // The filter matches titles, and shop names: "Eneba" keeps the games where Eneba has the cheapest price (0.7.4).
   const shopLabels = Object.fromEntries(Object.entries(shopNames).filter(([id]) => id !== 'igdb'));
   const shops = filterShops(filter, shopLabels);
+  // A tag that no game carries any more (deleted, taken off) no longer filters.
+  const tagsInUse = useMemo(() => usedTags(items), [items]);
+  const activeTags = loading ? chosenTags : chosenTags.filter(id => tagsInUse.some(tag => tag.id === id));
+  // ... and is forgotten once the list has loaded, so the stored choice never grows with deleted tags.
+  const pruned = !loading && !listError && activeTags.length < chosenTags.length;
+  useEffect(() => {
+    if (pruned) storeTags(chosenTags.filter(id => tagsInUse.some(tag => tag.id === id)));
+  }, [pruned, chosenTags, tagsInUse]);
   const matching = items.filter(
     item =>
       (chip === 'pause' ? !!item.paused : matchesChip(facts[item.id], chip)) &&
+      hasTags(item, activeTags) &&
       matchesText([itemName(item), ...(item.game?.aliases ?? [])], facts[item.id], filter, shops),
   );
   const visible = sortWishlist(matching, facts, sort);
@@ -425,6 +457,11 @@ export default function Wishlist({
     world: (
       <SortHeader key="world" id="world" className="c-world" sort={sort} onSort={sortBy}>
         Preis VPN
+      </SortHeader>
+    ),
+    best: (
+      <SortHeader key="best" id="best" className="c-best" sort={sort} onSort={sortBy} right>
+        Bestpreis
       </SortHeader>
     ),
     save: (
@@ -503,7 +540,8 @@ export default function Wishlist({
               <span>
                 „Preis {targetCountry || 'Zielland'}“ ist der beste Preis eines Keys, den du ohne VPN aktivierst, etwa für dein Land, Europa oder Global; die
                 Flagge zeigt seine Region. „Preis VPN“ ist die günstigste Region weltweit, für die du beim Aktivieren meist eine VPN-Verbindung brauchst. Ist
-                ein Key ohne VPN am günstigsten, steht er dort grün hinterlegt. Verglichen werden alle Regionen, abgefragt werden alle gleich.
+                ein Key ohne VPN am günstigsten, steht er dort grün hinterlegt. „Bestpreis“ zeigt immer den günstigeren der beiden Preise und sortiert danach.
+                Verglichen werden alle Regionen, abgefragt werden alle gleich.
               </span>
               <span>
                 Der Pfeil vor einem Preis zeigt dessen letzte Änderung: grün günstiger, rot teurer, grau nach rechts unverändert in den letzten 14 Tagen.
@@ -625,29 +663,32 @@ export default function Wishlist({
               .filter(([id]) => id !== 'pause' || (ready ? chipCounts.pause > 0 : hadPaused) || chip === 'pause')
               .map(([id, label]) => ({ value: id, label, count: ready ? chipCounts[id] : null, disabled: !ready }))}
           />
-          <span className="spacer" />
-          <Seg
-            className="wl-basis"
-            label="Preise"
-            value={basis}
-            onChange={chooseBasis}
-            options={[
-              { value: 'base', label: 'Ohne Gebühren' },
-              { value: 'estimate', label: 'Mit Gebühren' },
-            ]}
-          />
-          <Field icon="search" className="wl-q">
-            <input
-              type="search"
-              placeholder="Spiel oder Shop filtern …"
-              aria-label="Liste filtern"
-              value={filter}
-              maxLength={200}
-              onChange={event => filterList(event.target.value)}
-              disabled={!ready || items.length === 0}
+          {ready && tagsInUse.length > 0 && <TagFilter tags={tagsInUse} chosen={activeTags} onChange={chooseTags} />}
+          {/* Prices, filter and page size stay together: on a narrow line they move to the next one as a group (1.3.0). */}
+          <span className="wl-tools">
+            <Seg
+              className="wl-basis"
+              label="Preise"
+              value={basis}
+              onChange={chooseBasis}
+              options={[
+                { value: 'base', label: 'Ohne Gebühren' },
+                { value: 'estimate', label: 'Mit Gebühren' },
+              ]}
             />
-          </Field>
-          <PageSize value={view.perPage} onChange={view.setPerPage} />
+            <Field icon="search" className="wl-q">
+              <input
+                type="search"
+                placeholder="Spiel oder Shop filtern …"
+                aria-label="Liste filtern"
+                value={filter}
+                maxLength={200}
+                onChange={event => filterList(event.target.value)}
+                disabled={!ready || items.length === 0}
+              />
+            </Field>
+            <PageSize value={view.perPage} onChange={view.setPerPage} />
+          </span>
         </PanelHead>
         <Inset className="table-wrap wl-wrap">
           {loading ? (

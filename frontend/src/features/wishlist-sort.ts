@@ -6,13 +6,13 @@ import type { RowFacts } from './wishlist-model.ts';
  * title: game name · price: target-country price · world: cheapest region worldwide · save: saving abroad ·
  * target: alarm target · status: distance to the alarm target (reached ones lead).
  */
-export type SortKey = 'added' | 'title' | 'price' | 'world' | 'save' | 'target' | 'status';
+export type SortKey = 'added' | 'title' | 'price' | 'world' | 'best' | 'save' | 'target' | 'status';
 export type SortDir = 'asc' | 'desc';
 export interface WishlistSort {
   key: SortKey;
   dir: SortDir;
 }
-const sortKeys: SortKey[] = ['added', 'title', 'price', 'world', 'save', 'target', 'status'];
+const sortKeys: SortKey[] = ['added', 'title', 'price', 'world', 'best', 'save', 'target', 'status'];
 export const DEFAULT_SORT: WishlistSort = { key: 'added', dir: 'desc' };
 
 /** Direction of the first click on a header: the saving starts with the biggest one, everything else ascending. */
@@ -58,6 +58,8 @@ export function sortWishlist(items: WishlistItem[], facts: Record<string, RowFac
         return row.price;
       case 'world':
         return row.world?.cents ?? null;
+      case 'best':
+        return row.best?.cents ?? null;
       case 'save':
         return row.saving;
       case 'target':
@@ -74,6 +76,10 @@ export function sortWishlist(items: WishlistItem[], facts: Record<string, RowFac
     if (sort.key === 'title') return sign * collator.compare(name(a), name(b)) || newest(a, b);
     const first = value(a),
       second = value(b);
+    // "Bestpreis" is what can be bought now: a price that is only the last known one comes after the current ones, in
+    // both directions (1.3.0).
+    const stale = (item: WishlistItem) => facts[item.id]?.best?.stale === true;
+    if (sort.key === 'best' && first !== null && second !== null && stale(a) !== stale(b)) return stale(a) ? 1 : -1;
     if (first !== second) {
       if (first === null) return 1;
       if (second === null) return -1;

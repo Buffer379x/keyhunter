@@ -1846,3 +1846,217 @@ async fn a_large_discovery_fills_up_to_the_limit_quickly() {
         "storing the discovery took {took:?}"
     );
 }
+
+/// 1.3.0: a lower priority stretches every interval of a wish by its factor after the price trend, and a change of the
+/// priority scales the waits already planned; the demand estimate follows the same rule.
+#[tokio::test]
+async fn a_lower_priority_stretches_the_intervals_of_a_wish_and_applies_at_once() {
+    let pool = memory().await;
+    let t = 1_800_000_000;
+    let mut links = vec![];
+    for (wish, priority) in [("normal", 0), ("low", 1), ("lowest", 2)] {
+        add_item(&pool, wish, "wished").await;
+        sqlx::query("UPDATE wishlist_item SET priority=? WHERE id=?")
+            .bind(priority)
+            .bind(wish)
+            .execute(&pool)
+            .await
+            .unwrap();
+        links.push(add_link(&pool, wish, 0, t).await);
+    }
+    for link in &links {
+        finish(&pool, *link, Ok(Work::Product(Box::new(priced(true)))), t).await;
+    }
+    let due = |link: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT due FROM shop_job WHERE link_id=?")
+                .bind(link)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+                - t
+        }
+    };
+    let (normal, low, lowest) = (
+        due(links[0]).await,
+        due(links[1]).await,
+        due(links[2]).await,
+    );
+    assert!(normal > 0);
+    assert_eq!(low, normal * 3);
+    assert_eq!(lowest, normal * 8);
+
+    // Back to normal: the planned wait shrinks to a third at once; down to the lowest from normal: eight times.
+    let mut conn = pool.acquire().await.unwrap();
+    super::rescale_wish(&mut conn, "low", 1, 0, t)
+        .await
+        .unwrap();
+    super::rescale_wish(&mut conn, "normal", 0, 2, t)
+        .await
+        .unwrap();
+    drop(conn);
+    assert_eq!(due(links[1]).await, normal);
+    assert_eq!(due(links[0]).await, normal * 8);
+
+    // The demand counts a wish of lower priority with its longer interval: normal, niedrig and sehr niedrig need
+    // (1 + 1/3 + 1/8) / 3 of what three normal links need.
+    // Only the three product links count here (the migration also queues the shop-wide discovery).
+    sqlx::query("DELETE FROM shop_job WHERE link_id IS NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mixed = super::budget::demand(&pool, Shop::Eneba, t).await.unwrap();
+    sqlx::query("UPDATE wishlist_item SET priority=0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let normal_only = super::budget::demand(&pool, Shop::Eneba, t).await.unwrap();
+    let expected = normal_only * (1.0 + 1.0 / 3.0 + 1.0 / 8.0) / 3.0;
+    assert!((mixed - expected).abs() < 1e-9, "{mixed} vs {expected}");
+    assert_eq!(super::prioritized(super::WEEK, 2), 8 * super::WEEK);
+    assert_eq!(super::prioritized(super::WEEK * 2, 2), 8 * super::WEEK);
+    assert_eq!(super::prioritized(super::WEEK * 10, 1), super::WEEK * 10);
+}
+
+/// 1.3.0: an edition preview takes the highest priority of the active wishes that track it, so a preview of a game set to
+/// "niedrig" slows down with it, but not while a normal wish also tracks it; changing the priority rescales it too.
+#[tokio::test]
+async fn a_tracked_edition_takes_the_highest_priority_of_its_wishes() {
+    let pool = memory().await;
+    let t = 1_800_000_000;
+    add_item(&pool, "slow", "wished").await;
+    add_item(&pool, "fast", "wished").await;
+    add_item(&pool, "edition", "preview").await;
+    sqlx::query("UPDATE wishlist_item SET priority=1 WHERE id='slow'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO edition_watch(wish_id,track_id) VALUES('slow','edition')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let link = add_link(&pool, "edition", 0, t).await;
+    // The wait after a run, and the one a normal preview would get with the price trend stored by that run.
+    let run = |pool: SqlitePool| async move {
+        finish(&pool, link, Ok(Work::Product(Box::new(priced(true)))), t).await;
+        let (due, pace): (i64, f64) =
+            sqlx::query_as("SELECT due,pace FROM shop_job WHERE link_id=?")
+                .bind(link)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        (
+            due - t,
+            super::trend::effective_interval(28_800, true, pace),
+        )
+    };
+    let (wait, normal) = run(pool.clone()).await;
+    assert_eq!(wait, normal * 3);
+
+    // A normal wish tracks it too: the normal wait.
+    sqlx::query("INSERT INTO edition_watch(wish_id,track_id) VALUES('fast','edition')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (wait, normal) = run(pool.clone()).await;
+    assert_eq!(wait, normal);
+
+    // Without the normal wish it is slow again; setting "slow" back to normal rescales the planned wait at once.
+    sqlx::query("DELETE FROM edition_watch WHERE wish_id='fast'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (wait, normal) = run(pool.clone()).await;
+    assert_eq!(wait, normal * 3);
+    let mut conn = pool.acquire().await.unwrap();
+    super::rescale_wish(&mut conn, "slow", 1, 0, t)
+        .await
+        .unwrap();
+    drop(conn);
+    let due: i64 = sqlx::query_scalar("SELECT due FROM shop_job WHERE link_id=?")
+        .bind(link)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(due - t, normal);
+}
+
+/// 1.3.0 (Codex review): with a lower priority a price stays current until its next planned check, a retry after an
+/// error keeps its pace when the priority changes, and the price trend still sees the other offers of the game that
+/// wait as long (every region alike), so a dearer offer never becomes "the cheapest" only because the cheaper one waits.
+#[tokio::test]
+async fn a_lower_priority_keeps_prices_current_retries_on_pace_and_the_trend_complete() {
+    let pool = memory().await;
+    let t = 1_800_000_000;
+    add_item(&pool, "slow", "wished").await;
+    sqlx::query("UPDATE wishlist_item SET priority=2 WHERE id='slow'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let cheap = add_link(&pool, "slow", 0, t).await;
+    let dear = add_link(&pool, "slow", 1, t).await;
+
+    // Freshness covers the stretched wait.
+    finish(&pool, cheap, Ok(Work::Product(Box::new(priced(true)))), t).await;
+    let due: i64 = sqlx::query_scalar("SELECT due FROM shop_job WHERE link_id=?")
+        .bind(cheap)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let link = crate::offers::links(&pool, "slow", t)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|l| l.id == cheap)
+        .unwrap();
+    assert!(
+        link.fresh_for() >= due - t,
+        "current until the next check: {} < {}",
+        link.fresh_for(),
+        due - t
+    );
+
+    // A retry after an error is not stretched or shrunk by a priority change.
+    sqlx::query("UPDATE shop_job SET due=?,failures=1 WHERE link_id=?")
+        .bind(t + 120)
+        .bind(dear)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    super::rescale_wish(&mut conn, "slow", 2, 0, t)
+        .await
+        .unwrap();
+    super::rescale_wish(&mut conn, "slow", 0, 2, t)
+        .await
+        .unwrap();
+    drop(conn);
+    let retry: i64 = sqlx::query_scalar("SELECT due FROM shop_job WHERE link_id=?")
+        .bind(dear)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(retry, t + 120);
+
+    // The cheaper offer was measured three weeks ago and waits up to eight: the dearer one is compared with it.
+    let later = t + 3 * super::WEEK;
+    let mut expensive = priced(true);
+    expensive.offers[0].cents = 4000;
+    let (_, slow_pace) = super::trend::price_trend(&pool, dear, &expensive, later)
+        .await
+        .unwrap();
+    assert!(
+        slow_pace > 1.0,
+        "the dearer offer is not the cheapest: {slow_pace}"
+    );
+    // A normal wish looks back one week only, then the dearer offer is alone (unchanged behaviour).
+    sqlx::query("UPDATE wishlist_item SET priority=0 WHERE id='slow'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, normal_pace) = super::trend::price_trend(&pool, dear, &expensive, later)
+        .await
+        .unwrap();
+    assert!(normal_pace < 1.0, "{normal_pace}");
+}

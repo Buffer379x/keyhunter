@@ -41,6 +41,15 @@
   --danger: #ff7b7b;
   --danger-bg: rgb(255 123 123 / 0.12);
   --scrim: rgb(10 9 8 / 0.6);
+  /* Own tags (1.3.0): the dot of a tag; muted so they never read as a status colour. */
+  --tag-blue: #6ea8fe;
+  --tag-teal: #4cc9c0;
+  --tag-green: #7bd88f;
+  --tag-yellow: #e8c547;
+  --tag-orange: #ff9a4d;
+  --tag-pink: #f283b6;
+  --tag-purple: #b39cf5;
+  --tag-grey: #a39d96;
 
   /* Type */
   --f-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;

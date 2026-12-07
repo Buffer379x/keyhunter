@@ -1,7 +1,8 @@
 import { shopNames } from './shop-names';
 import type { ReactNode, Ref } from 'react';
 import type { PriceBadgeData, PriceChange, WishlistItem } from '../api';
-import { Cover, Icon, IconButton, Pill, Price, Reg, StatePill, formatPrice } from '../components';
+import { Cover, Icon, IconButton, Pill, Price, Reg, StatePill, TagChip, formatPrice } from '../components';
+import { priorityText, priorityTitle } from './wish-priority';
 import { relativeTime } from '../time';
 import { DlcTag, itemName, kindName, platformName } from './catalog-ui';
 import { countryData } from './regions';
@@ -101,6 +102,13 @@ function StatusPills({ item, badge, facts }: { item: WishlistItem; badge?: Price
         {item.game ? 'Prüfen' : 'Ungeprüft'}
       </StatePill>,
     );
+  // 1.3.0: a lowered check priority; the normal one shows nothing.
+  if (priorityText(item))
+    pills.push(
+      <StatePill key="priority" state="slow" title={priorityTitle(item)}>
+        {priorityText(item)}
+      </StatePill>,
+    );
   return pills.length ? <div className="wl-status">{pills}</div> : null;
 }
 
@@ -197,6 +205,10 @@ export default function WishlistRow({
   const homeReg = facts.price !== null ? regCode(facts.region) : null;
   /** The green box names the key without VPN; on a tie the cheapest region may be another one at the same price (1.2.3). */
   const boxReg = homeReg ?? reg;
+  /** "Bestpreis" (1.3.0): the cheaper of both prices with its region, shop and whether it needs a VPN. */
+  const best = facts.best;
+  const bestReg = best ? regCode(best.region) : null;
+  const bestShop = best?.source ? (shopNames[best.source] ?? best.source) : '';
   const origin = facts.source ? (shopNames[facts.source] ?? facts.source) : '';
   const badgeShop = badge?.source ? (shopNames[badge.source] ?? badge.source) : '';
   /** "Mit Gebühren" without a fee estimate for the shops that have a base price. */
@@ -240,6 +252,13 @@ export default function WishlistRow({
               <WishFlags item={item} showCart onReview={onReview} />
             </span>
             <small>{subline(item)}</small>
+            {!!item.tags?.length && (
+              <span className="tags wl-tags" aria-label={`Tags: ${item.tags.map(tag => tag.name).join(', ')}`}>
+                {item.tags.map(tag => (
+                  <TagChip key={tag.id} tag={tag} />
+                ))}
+              </span>
+            )}
           </div>
         </div>
       </td>
@@ -300,6 +319,30 @@ export default function WishlistRow({
               {world!.change && <Change price={world!.cents} change={world!.change} arrows={arrows} />}
             </div>
             {worldShop && <div className="wl-sub">{worldShop}</div>}
+          </>
+        ) : feesUnknown ? (
+          <span className="wl-note muted">Gebühren unbekannt</span>
+        ) : (
+          <span className="faint">–</span>
+        )}
+      </td>
+    ),
+    best: (
+      <td key="best" className="c-best r" data-label="Bestpreis">
+        {best ? (
+          <>
+            <span
+              className="price-line"
+              title={`Bestpreis: ${bestReg?.name ?? 'Region unbekannt'}, ${best.vpn ? 'mit VPN' : 'ohne VPN'}${bestShop ? ` bei ${bestShop}` : ''}.${best.stale ? ' Nur der zuletzt bekannte Preis.' : ''}`}
+            >
+              {bestReg && <Reg code={bestReg.code} home={bestReg.code === code} />}
+              <Price cents={best.cents} tone={best.stale ? 'stale' : 'default'} />
+              {best.change && <Change price={best.cents} change={best.change} arrows={arrows} />}
+            </span>
+            <div className="wl-sub">
+              <span className={best.vpn ? 'vpn' : 'no-vpn'}>{best.vpn ? 'mit VPN' : 'ohne VPN'}</span>
+              {bestShop && ` · ${bestShop}`}
+            </div>
           </>
         ) : feesUnknown ? (
           <span className="wl-note muted">Gebühren unbekannt</span>

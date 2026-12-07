@@ -1,5 +1,5 @@
 /** Columns of the wishlist table; the settings choose their order (stored on the server, `wishlist_columns`). */
-export const WISHLIST_COLUMNS = ['game', 'price', 'world', 'save', 'target', 'status', 'trend', 'open'] as const;
+export const WISHLIST_COLUMNS = ['game', 'price', 'world', 'best', 'save', 'target', 'status', 'trend', 'open'] as const;
 export type WishlistColumn = (typeof WISHLIST_COLUMNS)[number];
 
 /** Names in the settings list (the price column is named after the target country there, like its header). */
@@ -7,6 +7,7 @@ export const columnNames: Record<WishlistColumn, string> = {
   game: 'Spiel (Cover und Titel)',
   price: 'Preis im Zielland',
   world: 'Preis VPN',
+  best: 'Bestpreis',
   save: 'Ersparnis',
   target: 'Ziel',
   status: 'Status',

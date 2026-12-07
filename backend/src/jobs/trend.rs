@@ -72,6 +72,17 @@ pub(super) async fn price_trend_on(
     else {
         return Ok((0.5, 1.0));
     };
+    // The other offers of the game wait as long as this one: with a lower priority (1.3.0) their last prices count for as
+    // many weeks as the factor stretches the checks, the same for every region.
+    let factor: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT {} FROM wishlist_item t WHERE t.id=?",
+        super::ITEM_FACTOR
+    )))
+    .bind(&wish)
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or(1);
+    let age = (TREND_PRICE_AGE * factor).min(super::PRIORITY_MAX);
     let Some(own) = crate::pricing::min_cents(product)
         .filter(|_| product.availability == Availability::InStock)
     else {
@@ -84,7 +95,7 @@ pub(super) async fn price_trend_on(
     )
     .bind(&wish)
     .bind(link)
-    .bind(t - TREND_PRICE_AGE)
+    .bind(t - age)
     .fetch_all(conn)
     .await?;
     let prices: Vec<i64> = others

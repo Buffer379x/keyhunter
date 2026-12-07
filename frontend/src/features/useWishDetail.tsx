@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { CatalogGame, EditionsView, PriceBadgeData, WishlistItem } from '../api';
-import { api, CART_CHANGED } from '../api';
+import type { CatalogGame, EditionsView, PriceBadgeData, Priority, WishlistItem } from '../api';
+import { api, CART_CHANGED, TAGS_CHANGED } from '../api';
 import { ConfirmDialog, Notice } from '../components';
 import { notify, notifyError } from '../notify';
 import { usePolled } from '../usePolled';
@@ -9,6 +9,7 @@ import type { TabId } from '../route';
 import { itemName } from './catalog-ui';
 import { shopNames } from './shop-names';
 import { pauseText } from './wish-pause';
+import { PRIORITIES, priorityText } from './wish-priority';
 
 /** What the open game shares with the wishlist it belongs to. */
 interface WishList {
@@ -32,6 +33,7 @@ export function useWishDetail(selected: WishlistItem | undefined, { targetCountr
   const [editionError, setEditionError] = useState('');
   const [carting, setCarting] = useState(false);
   const [pausing, setPausing] = useState(false);
+  const [prioritizing, setPrioritizing] = useState(false);
   const [removeItem, setRemoveItem] = useState<WishlistItem | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState('');
@@ -126,6 +128,38 @@ export function useWishDetail(selected: WishlistItem | undefined, { targetCountr
       setPausing(false);
     }
   }
+  /** Check the wish less often, or normally again (1.3.0). */
+  async function prioritize(priority: Priority) {
+    if (!selected || preview || prioritizing || (selected.priority ?? 'normal') === priority) return;
+    setPrioritizing(true);
+    try {
+      const next = await api<WishlistItem>(`/wishlist/${encodeURIComponent(selected.id)}/priority`, 'PUT', { priority });
+      patch(selected.id, { priority: next.priority });
+      notify(
+        priority === 'normal'
+          ? `${itemName(selected)} wird wieder normal geprüft.`
+          : `${itemName(selected)}: ${priorityText(next)}, ${PRIORITIES.find(p => p.value === priority)!.hint.toLowerCase()}.`,
+      );
+    } catch (error) {
+      notifyError(error);
+    } finally {
+      setPrioritizing(false);
+    }
+  }
+  /** The own tags of the wish (1.3.0); new names become tags. Resolves false when the server refused them. */
+  /** Tags of the game: added by name, taken off by id (changes, so a rename elsewhere is never undone). */
+  async function saveTags(change: { add?: string[]; remove?: number[] }): Promise<boolean> {
+    if (!selected || preview) return false;
+    try {
+      const next = await api<WishlistItem>(`/wishlist/${encodeURIComponent(selected.id)}/tags`, 'PATCH', change);
+      patch(selected.id, { tags: next.tags });
+      window.dispatchEvent(new Event(TAGS_CHANGED));
+      return true;
+    } catch (error) {
+      notifyError(error);
+      return false;
+    }
+  }
   /** An offer from the Angebote tab: into the cart with its shop and scope, or the entry switched to it when already there. */
   async function cartOffer(source: string, scope: 'home' | 'world') {
     if (!selected || preview || carting) return;
@@ -176,9 +210,12 @@ export function useWishDetail(selected: WishlistItem | undefined, { targetCountr
     onTab: changeTab,
     carting,
     pausing,
+    prioritizing,
     purchasing,
     onCart: () => void toggleCart(),
     onPause: (until: number | null | false) => void pauseWish(until),
+    onPriority: (priority: Priority) => void prioritize(priority),
+    onTags: saveTags,
     onCartOffer: (source: string, scope: 'home' | 'world') => void cartOffer(source, scope),
     onPurchase: () => {
       setPurchaseError('');

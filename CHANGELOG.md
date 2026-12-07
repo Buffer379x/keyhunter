@@ -1,5 +1,19 @@
 # Änderungen
 
+## 1.3.0 – 2026-12-07
+
+Eigene Tags für Spiele, eine neue Spalte „Bestpreis“ und eine Priorität, mit der ein Spiel seltener geprüft wird. Eine kleine Migration ergänzt Priorität und Tags, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Neu
+- **Eigene Tags:** Auf der Spieleseite vergibst du unter dem Titel Tags, etwa „Koop“ oder „Später“. Beim Tippen schlägt KeyHunter deine vorhandenen Tags vor, ein neuer Name wird ein neuer Tag. Ein Spiel hat bis zu zehn Tags. Die Wunschliste zeigt sie unter jedem Spiel. Der neue Filter **Tags** neben den Filterchips zeigt nur Spiele, die alle gewählten Tags tragen; die Auswahl bleibt erhalten. Unter **Einstellungen → Allgemein → Tags** benennst du Tags um, gibst ihnen eine von acht Farben oder löschst sie.
+- **Spalte „Bestpreis“:** zeigt immer den günstigeren Preis aus „Preis DE“ und „Preis VPN“, mit der Flagge seiner Region und dem Hinweis „ohne VPN“ oder „mit VPN“ samt Shop. Bei gleichem Preis gewinnt der Key ohne VPN. Ein Klick auf die Überschrift sortiert die Liste nach dem günstigsten Preis überhaupt. Die Spalte steht hinter „Preis VPN“ und lässt sich unter **Einstellungen → Allgemein → Tabellenspalten** ausblenden oder verschieben; eine eigene Spaltenreihenfolge bleibt erhalten.
+- **Priorität:** Auf der Spieleseite wählst du unter **Priorität** zwischen **Normal**, **Niedrig** (dreimal so lange Prüfabstände) und **Sehr niedrig** (achtmal so lange). Das gilt für alle Angebote, die Suche nach neuen Angeboten und die verfolgten Editionen des Spiels. Das günstigste Angebot wird weiterhin am häufigsten geprüft, jede Region gleich. Eine Änderung wirkt sofort, auch zurück auf Normal. Die Wunschliste zeigt eine niedrigere Priorität in der Statusspalte, die Bedarfsschätzung im Abrufstatus rechnet mit ihr. „Jetzt prüfen“ läuft weiterhin sofort.
+- **Sichern & Wiederherstellen:** Der Export enthält jetzt Tags und Priorität, der Import stellt beides wieder her. Spiele, die schon auf der Liste stehen, bekommen die Tags der Datei dazu; dafür lässt sich eine Datei auch dann importieren, wenn sie kein neues Spiel bringt („Tags ergänzen“). Ältere Exportdateien funktionieren weiter.
+
+### Geändert
+- **Wunschliste bei mittlerer Breite:** Mit „Bestpreis“ hat die Tabelle eine Spalte mehr. Damit „Ziel“ und „14 Tage“ etwa bei einem 1280-px-Fenster mit Seitenleiste weiter Platz haben, rücken die Spalten bis 1180 px Listenbreite etwas enger zusammen. Auf dem Handy steht „Bestpreis“ unter den beiden anderen Preisen. Ist die Werkzeugleiste über der Liste zu kurz, rutschen Gebühren-Umschalter, Filterfeld und „Pro Seite“ gemeinsam rechtsbündig in die zweite Zeile.
+- **Build-Werkzeuge aktualisiert:** vite 8.4.1 und knip 6.51.1.
+
 ## 1.2.3 – 2026-12-07
 
 „Preis INT“ heißt jetzt „Preis VPN“, und bei „Preis DE“ zeigt eine Flagge, aus welcher Region der Key ohne VPN stammt. Dazu laufen die Hintergrunddienste mit eigenen Datenbankverbindungen, und alle anstehenden Abhängigkeits-Updates sind eingespielt. Keine Migration, an der Unraid-Vorlage ändert sich nichts. Beim Update ist nichts zu tun.

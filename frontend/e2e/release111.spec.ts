@@ -151,8 +151,8 @@ test('CODE-07: polling keeps its requests and its pace; fast only while a fetch 
   await navTo(page, 'Log');
   await expect(page.getByRole('tab', { name: 'Log', exact: true })).toHaveAttribute('aria-selected', 'true');
   await tracker.idle();
-  // The sources once for the settings button and once for the tab.
-  expect(tracker.take(), 'opening the log').toEqual({ 'GET /sources/status': 2, 'GET /status/fetch': 1, 'GET /counts': 1, 'GET /log': 1 });
+  // The sources once for the settings button and once for the tab; the tags once for "Allgemein", the first tab (1.3.0).
+  expect(tracker.take(), 'opening the log').toEqual({ 'GET /sources/status': 2, 'GET /status/fetch': 1, 'GET /counts': 1, 'GET /log': 1, 'GET /tags': 1 });
   await advance(page, tracker, 120_000, 10_000);
   expect(tracker.take(), 'log, 2 minutes').toEqual({ 'GET /log': 4, 'GET /status/fetch': 2 });
   await navTo(page, 'Abrufstatus');

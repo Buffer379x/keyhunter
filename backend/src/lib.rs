@@ -19,6 +19,7 @@ mod price_badges;
 mod pricing;
 mod settings;
 mod shops;
+mod tags;
 mod throttle;
 mod wishlist;
 
@@ -30,7 +31,7 @@ use axum::{
     http::{HeaderValue, Request, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
-    routing::{delete, get, post, put},
+    routing::{delete, get, patch, post, put},
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -421,6 +422,10 @@ fn protected_api(state: &Shared) -> Router<Shared> {
         )
         .route("/wishlist/{id}/preview", post(wishlist::preview))
         .route("/wishlist/{id}/pause", put(wishlist::pause))
+        .route("/wishlist/{id}/priority", put(wishlist::priority))
+        .route("/wishlist/{id}/tags", patch(tags::change_for_wish))
+        .route("/tags", get(tags::list).post(tags::create))
+        .route("/tags/{id}", put(tags::update).delete(tags::remove))
         .route(
             "/wishlist/{id}/offers",
             get(offers::list).post(offers::add_link),

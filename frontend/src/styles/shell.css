@@ -552,7 +552,7 @@
   .search-box,
   .text-button,
   :where(input:not([type='checkbox']):not([type='radio']), select),
-  .popover-panel [role='menuitem'],
+  .popover-panel [role^='menuitem'],
   table.wl th .th-sort,
   .crumbs button {
     min-height: 44px;
@@ -588,5 +588,15 @@
   }
   .form-row > .with-help .help-btn {
     margin: -12px;
+  }
+  /* (1.3.0) Tags that can be taken off, and the button that adds one, are finger-sized; the × fills the chip's end. */
+  .tag-editor .tag-open,
+  .tag:has(.tag-remove) {
+    height: 44px;
+  }
+  .tag .tag-remove {
+    width: 44px;
+    height: 44px;
+    margin-right: -7px;
   }
 }

@@ -1,5 +1,8 @@
 /** Entries one request carries; the server refuses more (PROD-01), longer files go in several requests. */
 export const IMPORT_CHUNK = 100;
+/** Bytes of entries one request carries at most: the server takes 128 KiB per request, the rest is the envelope (1.3.0:
+ * with tags an entry can be long). */
+export const IMPORT_CHUNK_BYTES = 96 * 1024;
 export const IMPORT_MAX_ENTRIES = 1000;
 export const IMPORT_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -61,9 +64,10 @@ export async function importInChunks(items: unknown[], platforms: readonly strin
     seen.add(key);
     return false;
   });
-  const sent = items.filter((_, index) => !repeated[index]);
+  // Only the fields the server reads: an export file edited by hand may carry more, which would only cost room.
+  const sent = items.filter((_, index) => !repeated[index]).map(slim);
   const reports: ImportReport[] = [];
-  for (let start = 0; start < sent.length; start += IMPORT_CHUNK) reports.push(await send(sent.slice(start, start + IMPORT_CHUNK)));
+  for (const chunk of chunks(sent)) reports.push(await send(chunk));
   const merged = mergeReports(reports);
   const answers = merged.results[Symbol.iterator]();
   const results = items.map((item, index): ImportEntryResult => {
@@ -73,6 +77,32 @@ export async function importInChunks(items: unknown[], platforms: readonly strin
   });
   merged.counts.existing += repeated.filter(Boolean).length;
   return { counts: merged.counts, results };
+}
+
+const FIELDS = ['title', 'platform', 'igdb_id', 'tags', 'priority'];
+function slim(item: unknown): unknown {
+  if (typeof item !== 'object' || item === null || Array.isArray(item)) return item;
+  return Object.fromEntries(Object.entries(item).filter(([key]) => FIELDS.includes(key)));
+}
+
+/** Requests of at most IMPORT_CHUNK entries and IMPORT_CHUNK_BYTES of JSON, in file order. */
+export function chunks(items: unknown[]): unknown[][] {
+  const encoder = new TextEncoder();
+  const out: unknown[][] = [];
+  let current: unknown[] = [];
+  let bytes = 0;
+  for (const item of items) {
+    const size = encoder.encode(JSON.stringify(item) ?? 'null').length + 1;
+    if (current.length && (current.length >= IMPORT_CHUNK || bytes + size > IMPORT_CHUNK_BYTES)) {
+      out.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(item);
+    bytes += size;
+  }
+  if (current.length) out.push(current);
+  return out;
 }
 
 export function mergeReports(reports: ImportReport[]): ImportReport {

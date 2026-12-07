@@ -400,12 +400,14 @@ fn link_query(filter: &str, queued: &str) -> String {
     format!(
         "SELECT l.*, (s.enabled AND s.configured) AS enabled, s.fee_estimation_enabled, s.fee_basis_points, p.retry_at,
         COALESCE({queued},0) AS queued,
-        CASE WHEN c.mode='browser' THEN s.poll_interval_seconds ELSE CAST(MIN(604800,MAX(MIN({min},s.poll_interval_seconds),ROUND(s.poll_interval_seconds
-            *CASE WHEN t.state='preview' THEN 2 ELSE 1 END*j.pace))) AS INTEGER) END AS check_every,
+        CASE WHEN c.mode='browser' THEN s.poll_interval_seconds ELSE MIN({pmax},CAST(MIN(604800,MAX(MIN({min},s.poll_interval_seconds),ROUND(s.poll_interval_seconds
+            *CASE WHEN t.state='preview' THEN 2 ELSE 1 END*j.pace))) AS INTEGER)*{factor}) END AS check_every,
         j.pace AS pace, t.state='preview' AS preview
         FROM offer_link l JOIN source_settings s ON s.id=l.source JOIN shop_state p ON p.source=l.source
         JOIN wishlist_item t ON t.id=l.wish_id LEFT JOIN custom_shop c ON c.id=l.source LEFT JOIN shop_job j ON j.link_id=l.id WHERE {filter} ORDER BY l.id",
-        min = crate::jobs::trend::MIN_INTERVAL
+        min = crate::jobs::trend::MIN_INTERVAL,
+        pmax = crate::jobs::PRIORITY_MAX,
+        factor = crate::jobs::ITEM_FACTOR
     )
 }
 
@@ -427,7 +429,8 @@ pub(crate) async fn links<'e>(
     ts: i64,
 ) -> sqlx::Result<Vec<Link>> {
     // check_every follows jobs::trend::effective_interval: twice as long for an edition preview, times the price-trend pace,
-    // between 15 minutes (or the shop interval) and a week.
+    // between 15 minutes (or the shop interval) and a week; then times the priority factor (1.3.0), at most eight weeks.
+    // A shop read only in the owner's browser keeps its interval: nothing checks it automatically.
     clock(
         sqlx::query_as(AssertSqlSafe(link_query(
             "l.wish_id=?1",

@@ -486,3 +486,76 @@
     flex-basis: 100%;
   }
 }
+
+/* (1.3.0) Own tags: one row per tag (preview, name, colour, games, delete), then the field for a new one. */
+.tag-settings {
+  display: grid;
+  gap: 12px;
+}
+.tag-rows {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tag-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 160px) minmax(120px, 220px) auto 1fr auto;
+  align-items: center;
+  gap: 12px;
+}
+.tag-row > .tag {
+  justify-self: start;
+}
+.tag-row input,
+.tag-create input {
+  height: 30px;
+  font-size: var(--t-sm);
+}
+.tag-colors {
+  display: inline-flex;
+  gap: 4px;
+}
+.tag-colors .swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--tag) content-box;
+  cursor: pointer;
+}
+.tag-colors .swatch[aria-pressed='true'] {
+  border-color: var(--text);
+}
+.tag-colors .swatch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.tag-games {
+  font-size: var(--t-xs);
+  white-space: nowrap;
+}
+.tag-create {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.tag-create input {
+  width: 220px;
+}
+@media (max-width: 720px) {
+  .tag-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .tag-row > .tag,
+  .tag-row .tag-games {
+    display: none;
+  }
+  .tag-row .tag-colors {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+}

@@ -94,8 +94,8 @@ pub(super) async fn complete(
             .bind(shop.id())
             .fetch_one(pool)
             .await?;
-    let preview: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM wishlist_item WHERE state='preview' AND id=COALESCE(?,(SELECT wish_id FROM offer_link WHERE id=?)))")
-        .bind(&job.wish_id).bind(job.link_id).fetch_one(pool).await?;
+    let preview: bool = sqlx::query_scalar("SELECT state='preview' FROM wishlist_item WHERE id=COALESCE(?,(SELECT wish_id FROM offer_link WHERE id=?))")
+        .bind(&job.wish_id).bind(job.link_id).fetch_optional(pool).await?.unwrap_or(false);
     let relevance = match &result {
         Ok(Work::Product(product)) => Some(relevance(product)),
         _ => None,
@@ -111,22 +111,32 @@ pub(super) async fn complete(
     let jitter = i64::from(u8::from_str_radix(&token[..2], 16).unwrap_or(0) % 31);
     let (dead, backoff) = dead_link(&result, job.link_id.is_some(), job.dead_failures);
     let (due, failures) = next_schedule(&result, job.failures, t, interval * backoff, jitter);
+    // A lower priority (1.3.0) stretches the wait after a successful price check or the last page of a search; retries
+    // after errors and continuation pages keep their pace. The factor is read in the same statement that stores the
+    // wait, so a priority changed while the job ran is not overwritten (see `rescale_wish`, which skips running jobs).
+    let stretch = matches!(&result, Ok(Work::Product(_)))
+        || matches!(&result, Ok(Work::Search(page)) if page.next_page.is_none());
     // A search run keeps `initial` until its last page is stored; a product only for one run.
     let keep_initial = job.link_id.is_none()
         && job.wish_id.is_some()
         && !matches!(&result, Ok(Work::Search(page)) if page.next_page.is_none());
     let mut tx = pool.begin().await?;
-    let count = sqlx::query(
-        "UPDATE shop_job SET due=?,failures=?,dead_failures=?,lease_until=0,lease_token=NULL,requested_at=0,initial=CASE WHEN ? THEN initial ELSE 0 END
-        WHERE id=? AND lease_token=? AND lease_until>?",
-    )
+    let count = sqlx::query(AssertSqlSafe(format!(
+        "UPDATE shop_job SET due=CASE WHEN ?1 THEN ?2+MIN((?3-?2)*COALESCE((SELECT {} FROM wishlist_item t
+            WHERE t.id=COALESCE(shop_job.wish_id,(SELECT wish_id FROM offer_link WHERE id=shop_job.link_id))),1),MAX(?4,?3-?2)) ELSE ?3 END,
+        failures=?5,dead_failures=?6,lease_until=0,lease_token=NULL,requested_at=0,initial=CASE WHEN ?7 THEN initial ELSE 0 END
+        WHERE id=?8 AND lease_token=?9 AND lease_until>?2",
+        super::ITEM_FACTOR
+    )))
+    .bind(stretch)
+    .bind(t)
     .bind(due)
+    .bind(super::PRIORITY_MAX)
     .bind(failures)
     .bind(dead)
     .bind(keep_initial)
     .bind(job.id)
     .bind(token)
-    .bind(t)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -344,10 +354,12 @@ pub(crate) async fn record_capture(
         set_success(tx, shop, t, false).await?;
     }
     // A product fetched just before a manual capture must not overwrite it afterwards.
-    sqlx::query("UPDATE shop_job SET checked_at=?,last_error=NULL,failures=0,dead_failures=0,relevance=?,pace=?,due=?+
-        (SELECT poll_interval_seconds FROM source_settings WHERE id=?),lease_until=0,lease_token=NULL,requested_at=0,initial=0
-        WHERE link_id=?")
-        .bind(t).bind(relevance(product)).bind(trend.1).bind(t).bind(shop.id()).bind(link)
+    // The next automatic check after the shop interval, stretched by the priority of the wish (1.3.0).
+    sqlx::query(AssertSqlSafe(format!("UPDATE shop_job SET checked_at=?,last_error=NULL,failures=0,dead_failures=0,relevance=?,pace=?,due=?+
+        MIN(?,(SELECT poll_interval_seconds FROM source_settings WHERE id=?)*COALESCE((SELECT {} FROM wishlist_item t
+            WHERE t.id=(SELECT wish_id FROM offer_link WHERE id=shop_job.link_id)),1)),lease_until=0,lease_token=NULL,requested_at=0,initial=0
+        WHERE link_id=?", super::ITEM_FACTOR)))
+        .bind(t).bind(relevance(product)).bind(trend.1).bind(t).bind(super::PRIORITY_MAX).bind(shop.id()).bind(link)
         .execute(&mut **tx).await?;
     sqlx::query("INSERT INTO job_run(source,kind,link_id,started_at,duration_ms,outcome,detail,previous,via)
         VALUES(?,'product',?,?,0,'ok',?,?,'browser')")

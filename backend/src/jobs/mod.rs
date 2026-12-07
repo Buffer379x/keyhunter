@@ -100,6 +100,103 @@ pub(crate) const DAILY_JOBS_SETTING: std::ops::RangeInclusive<i64> = 20..=2000;
 /// Shortest and longest pause between two paced jobs of a shop.
 const PACE_MIN: i64 = 20;
 const PACE_MAX: i64 = 3600;
+/// Longest wait a lower priority makes (1.3.0): eight weeks.
+pub(crate) const PRIORITY_MAX: i64 = 8 * WEEK;
+
+/// Factor of every interval of a wish by its priority (1.3.0, `wishlist_item.priority`): normal 1, niedrig 3, sehr
+/// niedrig 8. It multiplies the interval after the price trend, so within the game the cheapest offer stays the most
+/// frequently checked one; every region is treated alike as before.
+pub(crate) fn priority_factor(priority: i64) -> i64 {
+    match priority {
+        1 => 3,
+        2 => 8,
+        _ => 1,
+    }
+}
+
+/// Priority of the item `t` in SQL: its own, and for an edition preview the highest priority (lowest number) of the
+/// active, not paused wishes that track it, so a preview tracked by a normal wish stays normal (1.3.0).
+macro_rules! item_priority {
+    () => {
+        "CASE WHEN COALESCE(t.state,'wished')='preview' THEN COALESCE((SELECT MIN(aw.priority) FROM edition_watch ew JOIN wishlist_item aw ON aw.id=ew.wish_id WHERE ew.track_id=t.id AND aw.state='wished' AND (aw.paused_at IS NULL OR (aw.paused_until IS NOT NULL AND aw.paused_until<=unixepoch()))),0) ELSE COALESCE(t.priority,0) END"
+    };
+}
+pub(super) const ITEM_PRIORITY: &str = item_priority!();
+/// Interval factor of the item `t` in SQL, by [`ITEM_PRIORITY`] (see [`priority_factor`]).
+pub(crate) const ITEM_FACTOR: &str = concat!(
+    "(CASE (",
+    item_priority!(),
+    ") WHEN 1 THEN 3 WHEN 2 THEN 8 ELSE 1 END)"
+);
+
+/// The wait after a successful run, `period`, for a wish of this priority.
+pub(super) fn prioritized(period: i64, priority: i64) -> i64 {
+    (period * priority_factor(priority)).min(PRIORITY_MAX.max(period))
+}
+
+/// A wish's priority changed from `old` to `new`: the jobs of the wish and of its links that wait (due later than `t`,
+/// not running) get the remaining wait scaled by the ratio of the factors, so the change applies at once. The same for
+/// the edition previews it tracks, as far as their priority ([`ITEM_PRIORITY`]) changes with it.
+pub(crate) async fn rescale_wish(
+    conn: &mut sqlx::SqliteConnection,
+    id: &str,
+    old: i64,
+    new: i64,
+    t: i64,
+) -> sqlx::Result<()> {
+    scale_jobs(&mut *conn, id, old, new, t).await?;
+    // Previews this wish tracks: their priority is the highest of their active watchers; a paused wish is none.
+    let paused: bool = sqlx::query_scalar(
+        "SELECT paused_at IS NOT NULL AND (paused_until IS NULL OR paused_until>?2) FROM wishlist_item WHERE id=?1",
+    )
+    .bind(id)
+    .bind(t)
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or(false);
+    if paused {
+        return Ok(());
+    }
+    let tracks: Vec<(String, Option<i64>)> = sqlx::query_as(
+        "SELECT ew.track_id,(SELECT MIN(aw.priority) FROM edition_watch ow JOIN wishlist_item aw ON aw.id=ow.wish_id
+            WHERE ow.track_id=ew.track_id AND ow.wish_id!=?1 AND aw.state='wished' AND (aw.paused_at IS NULL OR (aw.paused_until IS NOT NULL AND aw.paused_until<=?2)))
+        FROM edition_watch ew JOIN wishlist_item p ON p.id=ew.track_id WHERE ew.wish_id=?1 AND p.state='preview'",
+    )
+    .bind(id)
+    .bind(t)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (track, others) in tracks {
+        let others = others.unwrap_or(i64::MAX);
+        let (before, after) = (old.min(others), new.min(others));
+        if before != after {
+            scale_jobs(&mut *conn, &track, before, after, t).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn scale_jobs(
+    conn: &mut sqlx::SqliteConnection,
+    id: &str,
+    old: i64,
+    new: i64,
+    t: i64,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        // Only the wait after a successful run: a retry after an error keeps its pace.
+        "UPDATE shop_job SET due=?1+MIN((due-?1)*?2/?3,?4) WHERE due>?1 AND lease_until<=?1 AND failures=0 AND dead_failures=0
+        AND (wish_id=?5 OR link_id IN (SELECT id FROM offer_link WHERE wish_id=?5))",
+    )
+    .bind(t)
+    .bind(priority_factor(new))
+    .bind(priority_factor(old))
+    .bind(PRIORITY_MAX)
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
 
 /// Last loop time by source, shared by readiness, worker reconciliation and the status page.
 #[derive(Default)]

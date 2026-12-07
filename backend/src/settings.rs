@@ -2,7 +2,7 @@ use crate::extract::ApiJson;
 use crate::{ApiError, ApiResult, Shared};
 use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
-use sqlx::Row;
+use sqlx::{AssertSqlSafe, Row};
 
 // ISO 3166-1 alpha-2 codes; labels are localized in the browser.
 pub(crate) const COUNTRY_CODES: &str = "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW";
@@ -42,8 +42,8 @@ fn default_interval() -> i64 {
 }
 
 /// Columns of the wishlist table in their default order; the settings store any permutation of them.
-const WISHLIST_COLUMNS: [&str; 8] = [
-    "game", "price", "world", "save", "target", "status", "trend", "open",
+const WISHLIST_COLUMNS: [&str; 9] = [
+    "game", "price", "world", "best", "save", "target", "status", "trend", "open",
 ];
 
 /// Columns of the offers table (0.8.2); the actions ("Zum Shop", cart) always stay last and are not listed.
@@ -55,6 +55,18 @@ const OFFERS_REQUIRED: &str = "price";
 
 fn is_column_order(columns: &[String]) -> bool {
     is_order_of(columns, &WISHLIST_COLUMNS)
+}
+/// An order saved before 1.3.0 lacks the column "Bestpreis" (`best`): it gets it right after "Preis VPN", the rest keeps
+/// its place. Any other list stays as it is.
+fn with_best(mut columns: Vec<String>) -> Vec<String> {
+    if !columns.iter().any(|c| c == "best") && columns.len() + 1 == WISHLIST_COLUMNS.len() {
+        let at = columns
+            .iter()
+            .position(|c| c == "world")
+            .map_or(columns.len(), |i| i + 1);
+        columns.insert(at, "best".into());
+    }
+    columns
 }
 /// Every known column exactly once.
 fn is_order_of(columns: &[String], known: &[&str]) -> bool {
@@ -92,7 +104,7 @@ fn valid_hidden(hidden: &[String], open: &str) -> bool {
 
 /// The stored order, or the default order when nothing (or an outdated list) is stored.
 fn column_order(stored: &str) -> Vec<String> {
-    let columns: Vec<String> = stored.split(',').map(str::to_string).collect();
+    let columns = with_best(stored.split(',').map(str::to_string).collect());
     if is_column_order(&columns) {
         columns
     } else {
@@ -202,8 +214,10 @@ pub(crate) async fn get_settings(State(state): State<Shared>) -> ApiResult<Json<
 
 pub(crate) async fn put_settings(
     State(state): State<Shared>,
-    ApiJson(input): ApiJson<Settings>,
+    ApiJson(mut input): ApiJson<Settings>,
 ) -> ApiResult<Json<Settings>> {
+    // A page loaded before 1.3.0 still sends eight columns.
+    input.wishlist_columns = input.wishlist_columns.map(with_best);
     let bad = || {
         ApiError(
             StatusCode::BAD_REQUEST,
@@ -334,14 +348,17 @@ pub(crate) async fn put_settings(
         }
         if previous != source.poll_interval_seconds {
             // Same rule as the scheduler (jobs::trend::effective_interval, without the preview factor): the interval times
-            // the price-trend pace, at most a week.
-            sqlx::query(
-            "UPDATE shop_job SET due=MAX(?,(SELECT observed_at FROM offer_link WHERE id=link_id)
-                +MIN(604800,CAST(ROUND(?*pace) AS INTEGER)))
+            // the price-trend pace, at most a week, then times the priority factor of the wish (1.3.0), at most eight weeks.
+            sqlx::query(AssertSqlSafe(format!(
+            "UPDATE shop_job SET due=MAX(?,(SELECT observed_at FROM offer_link WHERE id=shop_job.link_id)
+                +MIN(?,MIN(604800,CAST(ROUND(?*pace) AS INTEGER))*COALESCE((SELECT {} FROM wishlist_item t
+                    WHERE t.id=(SELECT wish_id FROM offer_link WHERE id=shop_job.link_id)),1)))
             WHERE source=? AND link_id IS NOT NULL AND failures=0 AND lease_until<=?
             AND last_error IS NULL AND (SELECT observed_at FROM offer_link WHERE id=link_id) IS NOT NULL",
-        )
+            crate::jobs::ITEM_FACTOR
+        )))
         .bind(crate::now())
+        .bind(crate::jobs::PRIORITY_MAX)
         .bind(source.poll_interval_seconds)
         .bind(&source.id)
         .bind(crate::now())

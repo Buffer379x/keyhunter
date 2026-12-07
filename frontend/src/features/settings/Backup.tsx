@@ -89,6 +89,12 @@ export default function Backup() {
 
   const report = job?.report ?? null;
   const problems = report?.results.filter(r => r.status === 'library' || r.status === 'unknown' || r.status === 'invalid') ?? [];
+  // Games already on the list get the tags of the file in addition (1.3.0), so such a file is worth importing too.
+  const tagged =
+    report?.results.filter((r, index) => {
+      const tags = (job?.items[index] as { tags?: unknown } | undefined)?.tags;
+      return r.status === 'existing' && Array.isArray(tags) && tags.length > 0;
+    }).length ?? 0;
   return (
     <>
       <SettingsPanel
@@ -165,10 +171,10 @@ export default function Backup() {
       <ConfirmDialog
         open={job !== null}
         title="Wunschliste importieren"
-        confirmLabel={report && report.counts.added > 0 ? `${report.counts.added} hinzufügen` : 'Hinzufügen'}
+        confirmLabel={report && report.counts.added > 0 ? `${report.counts.added} hinzufügen` : tagged > 0 ? 'Tags ergänzen' : 'Hinzufügen'}
         cancelLabel={job?.report === null && job.error ? 'Schließen' : 'Abbrechen'}
         busy={importing}
-        confirmDisabled={!report || report.counts.added === 0}
+        confirmDisabled={!report || (report.counts.added === 0 && tagged === 0)}
         onCancel={() => setJob(null)}
         onConfirm={() => void confirm()}
       >
@@ -184,6 +190,12 @@ export default function Backup() {
                 </li>
               ))}
             </ul>
+            {tagged > 0 && (
+              <p className="muted">
+                {tagged === 1 ? 'Ein Spiel, das' : `${tagged} Spiele, die`} schon auf der Liste {tagged === 1 ? 'steht, bekommt' : 'stehen, bekommen'} die Tags
+                aus der Datei dazu.
+              </p>
+            )}
             {problems.length > 0 && (
               <ul className="import-problems" aria-label="Übersprungene Einträge">
                 {problems.slice(0, SHOWN_PROBLEMS).map((entry, index) => (

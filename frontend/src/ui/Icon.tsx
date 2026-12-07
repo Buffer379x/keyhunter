@@ -150,6 +150,20 @@ const shapes = {
     </>
   ),
   minus: <path d="M6 12h12" />,
+  /** 1.3.0: check priority (a gauge with the needle low). */
+  gauge: (
+    <>
+      <path d="M4 17a8 8 0 1 1 16 0" />
+      <path d="M12 17l-4.5-3.5" />
+    </>
+  ),
+  /** 1.3.0: own tags. */
+  tag: (
+    <>
+      <path d="M3 12V4h8l9 9-8 8z" />
+      <circle cx="7.5" cy="8.5" r="1.3" />
+    </>
+  ),
   layers: <path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5" />,
   chart: <path d="M4 4v16h16M7 15l4-4 3 2 5-6" />,
   book: (

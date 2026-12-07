@@ -35,7 +35,7 @@ test('columns can be hidden, and either the button, the title or the cover opens
 
   await navTo(page, 'Wunschliste');
   const head = wishlistTable(page).locator('thead th');
-  await expect(head).toHaveText(['Spiel', /^Preis [A-Z]{2}$/, 'Preis VPN', 'Ersparnis', 'Status']);
+  await expect(head).toHaveText(['Spiel', /^Preis [A-Z]{2}$/, 'Preis VPN', 'Bestpreis', 'Ersparnis', 'Status']);
   const row = wishlistRows(page).first();
   await expect(row.getByRole('button', { name: /^Details zu / })).toHaveCount(0);
   await expect(row.locator('.cover-open')).toHaveCount(0);

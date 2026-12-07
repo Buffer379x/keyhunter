@@ -87,6 +87,15 @@
             ]
           }
         },
+        "priority": {
+          "required": true,
+          "shape": {
+            "kind": "scalar",
+            "types": [
+              "string"
+            ]
+          }
+        },
         "review_count": {
           "required": true,
           "shape": {
@@ -94,6 +103,15 @@
             "types": [
               "number"
             ]
+          }
+        },
+        "tags": {
+          "required": true,
+          "shape": {
+            "items": {
+              "kind": "unknown"
+            },
+            "kind": "array"
           }
         },
         "verification": {

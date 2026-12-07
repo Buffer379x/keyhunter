@@ -1006,3 +1006,83 @@ tbody tr.click:hover td {
     display: none;
   }
 }
+
+/* Own tags (1.3.0): a small square label with a coloured dot, so it never reads as a status pill. */
+.tag {
+  --tag: var(--tag-grey);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 180px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--panel-3);
+  color: var(--text-2);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+}
+.tag::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--tag);
+}
+.tag .tag-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tag .tag-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.tag .tag-remove:hover,
+.tag .tag-remove:focus-visible {
+  color: var(--text);
+  background: var(--line-2);
+}
+.tag .tag-remove svg {
+  width: 11px;
+  height: 11px;
+}
+.tag-blue {
+  --tag: var(--tag-blue);
+}
+.tag-teal {
+  --tag: var(--tag-teal);
+}
+.tag-green {
+  --tag: var(--tag-green);
+}
+.tag-yellow {
+  --tag: var(--tag-yellow);
+}
+.tag-orange {
+  --tag: var(--tag-orange);
+}
+.tag-pink {
+  --tag: var(--tag-pink);
+}
+.tag-purple {
+  --tag: var(--tag-purple);
+}
+.tag-grey {
+  --tag: var(--tag-grey);
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}

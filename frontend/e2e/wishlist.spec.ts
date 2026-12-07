@@ -221,7 +221,7 @@ test('KPI tiles, filter chips, row details and row → game → back keep filter
   await page.setViewportSize({ width: 390, height: 640 });
   // Cards; the headers stay as a row of sort buttons above them, the price column is still the sorted one
   await expect(wishlistTable(page).locator('thead')).toBeVisible();
-  await expect(wishlistTable(page).locator('thead').getByRole('button')).toHaveCount(6);
+  await expect(wishlistTable(page).locator('thead').getByRole('button')).toHaveCount(7);
   await expect(wishlistTable(page).locator('thead th[aria-sort="ascending"]')).toHaveText(/^Preis [A-Z]{2}/);
   await expect(row(forza).locator('.c-save')).toBeHidden();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -261,7 +261,7 @@ test('KPI tiles, filter chips, row details and row → game → back keep filter
   await page.getByLabel('Liste filtern').fill('');
   await priceHeader.click();
   await priceHeader.click(); // descending, then back to newest first
-  await expect(wishlistTable(page).locator('thead th[aria-sort="none"]')).toHaveCount(6);
+  await expect(wishlistTable(page).locator('thead th[aria-sort="none"]')).toHaveCount(7);
   await removeAll(page);
   await expect(wishlistHeading(page)).toBeFocused();
   expect(errors).toEqual([]);

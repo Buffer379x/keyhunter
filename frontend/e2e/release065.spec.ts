@@ -19,15 +19,15 @@ test('the order of the wishlist columns is chosen in the settings, and the detai
 
   await navTo(page, 'Allgemein');
   const list = columnList(page);
-  await expect(list.getByRole('listitem')).toHaveCount(8);
+  await expect(list.getByRole('listitem')).toHaveCount(9);
   await expect(list.getByRole('listitem').first()).toContainText('Spiel (Cover und Titel)');
   await expect(list.getByRole('button', { name: 'Spiel (Cover und Titel) nach oben', exact: true })).toBeDisabled();
   await expect(
     page.getByRole('tabpanel', { name: 'Wunschliste', exact: true }).getByRole('button', { name: 'Standard wiederherstellen', exact: true }),
   ).toBeDisabled();
-  // Move "Details öffnen" from place 8 to the top with the keyboard: the focus stays on the moved column.
+  // Move "Details öffnen" from place 9 to the top with the keyboard: the focus stays on the moved column.
   await list.getByRole('button', { name: 'Details öffnen nach oben', exact: true }).click();
-  for (let n = 0; n < 5; n++) await page.keyboard.press('Enter');
+  for (let n = 0; n < 6; n++) await page.keyboard.press('Enter');
   await expect(list.getByRole('listitem').nth(1)).toContainText('Details öffnen');
   await expect(list.getByRole('button', { name: 'Details öffnen nach oben', exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
@@ -36,7 +36,7 @@ test('the order of the wishlist columns is chosen in the settings, and the detai
   await expect(list.getByRole('button', { name: 'Details öffnen nach unten', exact: true })).toBeFocused();
   await saveSettings(page);
   const saved = await (await page.request.get('/api/v1/settings')).json();
-  expect(saved.wishlist_columns).toEqual(['open', 'game', 'price', 'world', 'save', 'target', 'status', 'trend']);
+  expect(saved.wishlist_columns).toEqual(['open', 'game', 'price', 'world', 'best', 'save', 'target', 'status', 'trend']);
   await page.setViewportSize({ width: 320, height: 700 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -65,6 +65,7 @@ test('the order of the wishlist columns is chosen in the settings, and the detai
     'game',
     'price',
     'world',
+    'best',
     'save',
     'target',
     'status',

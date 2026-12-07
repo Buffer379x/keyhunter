@@ -1387,11 +1387,11 @@ async fn wishlist_column_order_defaults_saves_and_validates() {
     assert_eq!(
         settings["wishlist_columns"],
         json!([
-            "game", "price", "world", "save", "target", "status", "trend", "open"
+            "game", "price", "world", "best", "save", "target", "status", "trend", "open"
         ])
     );
     let order = json!([
-        "open", "game", "price", "world", "save", "target", "status", "trend"
+        "open", "game", "price", "world", "best", "save", "target", "status", "trend"
     ]);
     settings["wishlist_columns"] = order.clone();
     assert_eq!(
@@ -1408,10 +1408,10 @@ async fn wishlist_column_order_defaults_saves_and_validates() {
     for bad in [
         json!(["open", "game"]),
         json!([
-            "open", "open", "price", "world", "save", "target", "status", "trend"
+            "open", "open", "price", "world", "best", "save", "target", "status", "trend"
         ]),
         json!([
-            "open", "game", "price", "world", "save", "target", "status", "cover"
+            "open", "game", "price", "world", "best", "save", "target", "status", "cover"
         ]),
     ] {
         settings["wishlist_columns"] = bad;
@@ -3916,4 +3916,297 @@ async fn a_dropped_edition_request_still_finishes_and_releases_the_lease() {
     let (_, prepared) = f.call("GET", &path, Value::Null).await;
     assert_eq!(prepared["preparing"], false);
     assert_eq!(prepared["items"].as_array().unwrap().len(), 2);
+}
+
+/// 1.3.0: own tags of a wish (created by name, renamed, coloured, deleted), the priority of a wish, both in the
+/// wishlist and taken over by the import of the export file.
+#[tokio::test]
+async fn wishes_carry_own_tags_and_a_priority_that_the_import_restores() {
+    let f = Fixture::new().await;
+    let (_, saved) = f
+        .call(
+            "POST",
+            "/api/v1/wishlist",
+            json!({"manual_title":"Tagspiel","platform_id":169}),
+        )
+        .await;
+    let id = saved["item"]["id"].as_str().unwrap().to_string();
+    assert_eq!(saved["item"]["priority"], "normal");
+    assert_eq!(saved["item"]["tags"], json!([]));
+
+    // Tags by name: new names become tags (palette colours in order), the same name in another case is one tag, also
+    // beyond ASCII ("SPÄTER" is "Später").
+    let tags = format!("/api/v1/wishlist/{id}/tags");
+    let (code, item) = f
+        .call(
+            "PATCH",
+            &tags,
+            json!({"add":["  Koop  spiel ", "Später", "koop SPIEL"]}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK, "{item}");
+    let (code, item) = f.call("PATCH", &tags, json!({"add":["SPÄTER"]})).await;
+    assert_eq!(code, StatusCode::OK, "{item}");
+    let names: Vec<&str> = item["tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Koop spiel", "Später"]);
+    assert_eq!(item["tags"][0]["color"], "blue");
+    assert_eq!(item["tags"][1]["color"], "teal");
+    let (_, list) = f.call("GET", "/api/v1/wishlist", Value::Null).await;
+    assert_eq!(list[0]["tags"], item["tags"]);
+    for bad in [
+        json!({"add":[""]}),
+        json!({"add":["x".repeat(31)]}),
+        json!({"add":(0..9).map(|n| format!("t{n}")).collect::<Vec<_>>()}),
+        json!({"add":(0..11).map(|n| format!("t{n}")).collect::<Vec<_>>()}),
+    ] {
+        assert_eq!(f.call("PATCH", &tags, bad).await.0, StatusCode::BAD_REQUEST);
+    }
+    // The refused tags were not created half (nine more would be eleven on the game).
+    let (_, all) = f.call("GET", "/api/v1/tags", Value::Null).await;
+    assert_eq!(all.as_array().unwrap().len(), 2, "{all}");
+    assert_eq!(all[0]["count"], 1);
+
+    // Rename and recolour; a name taken by another tag and an unknown colour are refused.
+    let koop = all[0]["id"].as_i64().unwrap();
+    let (code, tag) = f
+        .call(
+            "PUT",
+            &format!("/api/v1/tags/{koop}"),
+            json!({"name":"Koop","color":"pink"}),
+        )
+        .await;
+    assert_eq!(
+        (code, tag["name"].as_str(), tag["color"].as_str()),
+        (StatusCode::OK, Some("Koop"), Some("pink"))
+    );
+    assert_eq!(
+        f.call(
+            "PUT",
+            &format!("/api/v1/tags/{koop}"),
+            json!({"name":"später"})
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        f.call(
+            "PUT",
+            &format!("/api/v1/tags/{koop}"),
+            json!({"name":"Koop","color":"red"})
+        )
+        .await
+        .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        f.call("POST", "/api/v1/tags", json!({"name":"KOOP"}))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let (code, created) = f
+        .call(
+            "POST",
+            "/api/v1/tags",
+            json!({"name":"Rennspiel","color":"green"}),
+        )
+        .await;
+    assert_eq!(
+        (code, created["count"].as_i64()),
+        (StatusCode::CREATED, Some(0))
+    );
+    assert_eq!(
+        f.call("POST", "/api/v1/tags", json!({"name":"RENNSPIEL"}))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+
+    // A page that still shows the old name adds another tag: the renamed tag stays, the old name does not come back;
+    // a tag is taken off by its id.
+    let (code, item) = f.call("PATCH", &tags, json!({"add":["Rennspiel"]})).await;
+    assert_eq!(code, StatusCode::OK, "{item}");
+    let (_, item) = f
+        .call("PATCH", &tags, json!({"remove":[created["id"]]}))
+        .await;
+    assert_eq!(
+        item["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["Koop", "Später"]
+    );
+    let (_, all_now) = f.call("GET", "/api/v1/tags", Value::Null).await;
+    assert_eq!(
+        all_now.as_array().unwrap().len(),
+        3,
+        "no „Koop spiel“ again: {all_now}"
+    );
+
+    // Priority: unknown values refused, the change is logged and shown.
+    let priority = format!("/api/v1/wishlist/{id}/priority");
+    assert_eq!(
+        f.call("PUT", &priority, json!({"priority":"high"})).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let (code, item) = f.call("PUT", &priority, json!({"priority":"lowest"})).await;
+    assert_eq!(
+        (code, item["priority"].as_str()),
+        (StatusCode::OK, Some("lowest"))
+    );
+    let (_, log) = f.call("GET", "/api/v1/log?q=Tagspiel", Value::Null).await;
+    assert_eq!(
+        log["entries"][0]["message"],
+        "„Tagspiel“: Priorität sehr niedrig (achtmal so lange Abstände)"
+    );
+    assert_eq!(
+        f.call(
+            "PUT",
+            "/api/v1/wishlist/unknown/priority",
+            json!({"priority":"low"})
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Deleting a tag takes it off every wish.
+    let later = all[1]["id"].as_i64().unwrap();
+    assert_eq!(
+        f.call("DELETE", &format!("/api/v1/tags/{later}"), Value::Null)
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    let (_, list) = f.call("GET", "/api/v1/wishlist", Value::Null).await;
+    assert_eq!(
+        list[0]["tags"],
+        json!([{"id":koop,"name":"Koop","color":"pink"}])
+    );
+
+    // A deleted tag's id is never given to a new one.
+    let (_, again) = f
+        .call("POST", "/api/v1/tags", json!({"name":"Später"}))
+        .await;
+    assert!(again["id"].as_i64().unwrap() > later, "{again}");
+    f.call(
+        "DELETE",
+        &format!("/api/v1/tags/{}", again["id"]),
+        Value::Null,
+    )
+    .await;
+
+    // The import: a new wish gets priority and tags of the file; a wish already on the list only gets the tags in
+    // addition and keeps its priority; a wrong tag is left out, the others and the entry still count. The preview
+    // (dry run) reports the same and changes nothing.
+    let file = json!([
+        {"title":"Importspiel","platform":"Xbox Series X|S","igdb_id":null,"priority":"low","tags":["Koop","Neu"]},
+        {"title":"Tagspiel","platform":"Xbox Series X|S","igdb_id":null,"priority":"normal","tags":["Später"]},
+        {"title":"Drittes","platform":"Xbox Series X|S","igdb_id":null,"tags":["x".repeat(40), "Gut"]}
+    ]);
+    let (code, preview) = f
+        .call(
+            "POST",
+            "/api/v1/wishlist/import",
+            json!({"version":1,"items":file,"dry_run":true}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK, "{preview}");
+    assert_eq!(preview["counts"]["added"], 2, "{preview}");
+    let (_, list) = f.call("GET", "/api/v1/wishlist", Value::Null).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    assert_eq!(
+        list[0]["tags"],
+        json!([{"id":koop,"name":"Koop","color":"pink"}])
+    );
+    let (_, all_now) = f.call("GET", "/api/v1/tags", Value::Null).await;
+    assert_eq!(all_now.as_array().unwrap().len(), 2, "{all_now}");
+    let (code, report) = f
+        .call(
+            "POST",
+            "/api/v1/wishlist/import",
+            json!({"version":1,"items":file}),
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK, "{report}");
+    assert_eq!(
+        (
+            report["counts"]["added"].as_i64(),
+            report["counts"]["existing"].as_i64()
+        ),
+        (Some(2), Some(1)),
+        "{report}"
+    );
+    let (_, list) = f.call("GET", "/api/v1/wishlist", Value::Null).await;
+    let by = |title: &str| {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["manual_title"] == title)
+            .unwrap()
+            .clone()
+    };
+    let tag_names = |item: &Value| {
+        item["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        (
+            by("Importspiel")["priority"].as_str(),
+            tag_names(&by("Importspiel"))
+        ),
+        (Some("low"), vec!["Koop".to_string(), "Neu".into()])
+    );
+    assert_eq!(
+        (
+            by("Tagspiel")["priority"].as_str(),
+            tag_names(&by("Tagspiel"))
+        ),
+        (Some("lowest"), vec!["Koop".to_string(), "Später".into()])
+    );
+    assert_eq!(tag_names(&by("Drittes")), vec!["Gut".to_string()]);
+}
+
+/// 1.3.0: an order of the wishlist columns saved before the column "Bestpreis" gets it right after "Preis VPN", and a
+/// page of an older version that still sends eight columns can save.
+#[tokio::test]
+async fn an_older_column_order_gets_the_best_price_column_after_preis_vpn() {
+    let f = Fixture::new().await;
+    let pool = sqlx::SqlitePool::connect_with(
+        sqlx::sqlite::SqliteConnectOptions::new().filename(f.config.data_dir.join("keyhunter.db")),
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE app_settings SET wishlist_columns='open,game,world,price,save,target,status,trend' WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, mut settings) = f.call("GET", "/api/v1/settings", Value::Null).await;
+    let upgraded = json!([
+        "open", "game", "world", "best", "price", "save", "target", "status", "trend"
+    ]);
+    assert_eq!(settings["wishlist_columns"], upgraded);
+    settings["wishlist_columns"] = json!([
+        "game", "price", "world", "save", "target", "status", "trend", "open"
+    ]);
+    let (code, saved) = f.call("PUT", "/api/v1/settings", settings).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(
+        saved["wishlist_columns"],
+        json!([
+            "game", "price", "world", "best", "save", "target", "status", "trend", "open"
+        ])
+    );
 }

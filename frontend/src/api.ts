@@ -142,9 +142,26 @@ export interface WishlistItem {
   /** Paused on its own (0.9.0): no automatic checks until `paused_until` (null: until resumed by hand). */
   paused?: boolean;
   paused_until?: number | null;
+  /** Check priority (1.3.0): every interval three (`low`) or eight (`lowest`) times as long. */
+  priority?: Priority;
+  /** Own tags (1.3.0), by name. */
+  tags?: TagRef[];
   /** Offers of the confirmed products (0.9.1, the count of the tab Angebote) and mappings waiting for a review. */
   offer_count?: number;
   review_count?: number;
+}
+export type Priority = 'normal' | 'low' | 'lowest';
+/** Colours of the tag palette (`--tag-*` in styles/tokens.css). */
+export const TAG_COLORS = ['blue', 'teal', 'green', 'yellow', 'orange', 'pink', 'purple', 'grey'] as const;
+export type TagColor = (typeof TAG_COLORS)[number];
+export interface TagRef {
+  id: number;
+  name: string;
+  color: TagColor;
+}
+/** GET /tags: every tag with the number of wishes that carry it. */
+export interface Tag extends TagRef {
+  count: number;
 }
 export interface LibraryItem extends WishlistItem {
   acquired_at: number;
@@ -293,6 +310,8 @@ export interface RunPage extends Paged {
 export const FETCH_STATUS_CHANGED = 'keyhunter:fetch-status';
 /** The shopping cart changed (0.8.0): the navigation reads its count again. */
 export const CART_CHANGED = 'keyhunter:cart';
+/** Own tags changed (1.3.0): the list filter and the settings read them again. */
+export const TAGS_CHANGED = 'keyhunter:tags';
 
 /** Delivery of one alert through one channel (0.9.0); `error` is the short reason of the last failure, never a secret. */
 export interface AlertDelivery {

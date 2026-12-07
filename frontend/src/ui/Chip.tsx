@@ -1,6 +1,7 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Icon } from './Icon';
 import type { IconName } from './Icon';
+import type { TagRef } from '../api';
 
 /**
  * Filter chip (`.chip`): a toggle button with aria-pressed and an optional mono count ("Alle 12"). `count` null (not read
@@ -35,9 +36,21 @@ export type PillTone = 'default' | 'ok' | 'warn' | 'hot' | 'dim' | 'danger';
  * tone: ok (green, "in DE aktivierbar", "Ziel erreicht" as a state), warn (amber, unclear), hot (orange, your target),
  * dim (grey, inactive or waiting), danger (red, failed), default (neutral outline).
  */
-export function Pill({ tone = 'default', icon, className = '', children }: { tone?: PillTone; icon?: IconName; className?: string; children: ReactNode }) {
+export function Pill({
+  tone = 'default',
+  icon,
+  className = '',
+  title,
+  children,
+}: {
+  tone?: PillTone;
+  icon?: IconName;
+  className?: string;
+  title?: string;
+  children: ReactNode;
+}) {
   return (
-    <span className={`pill${tone === 'default' ? '' : ` ${tone}`} ${className}`.trim()}>
+    <span className={`pill${tone === 'default' ? '' : ` ${tone}`} ${className}`.trim()} title={title}>
       {icon && <Icon name={icon} size={12} />}
       {children}
     </span>
@@ -54,6 +67,7 @@ const STATES = {
   valid: { tone: 'ok', icon: 'check', text: 'Gültig' },
   stale: { tone: 'dim', icon: 'clock', text: 'Veraltet' },
   paused: { tone: 'warn', icon: 'pause', text: 'Pausiert' },
+  slow: { tone: 'dim', icon: 'gauge', text: 'Priorität niedrig' },
   review: { tone: 'warn', icon: 'alert', text: 'Zuordnung prüfen' },
   error: { tone: 'danger', icon: 'alert', text: 'Abruf fehlgeschlagen' },
   searching: { tone: 'dim', icon: 'refresh', text: 'Wird gesucht …' },
@@ -61,10 +75,10 @@ const STATES = {
 } as const satisfies Record<string, { tone: PillTone; icon: IconName; text: string }>;
 type PillState = keyof typeof STATES;
 /** A state pill: tone and icon from the one mapping above; `children` replace the default text ("Veraltet · vor 2 Std."). */
-export function StatePill({ state, className, children }: { state: PillState; className?: string; children?: ReactNode }) {
+export function StatePill({ state, className, title, children }: { state: PillState; className?: string; title?: string; children?: ReactNode }) {
   const look = STATES[state];
   return (
-    <Pill tone={look.tone} icon={look.icon} className={className}>
+    <Pill tone={look.tone} icon={look.icon} className={className} title={title}>
       {children ?? look.text}
     </Pill>
   );
@@ -106,6 +120,22 @@ export function Reg({ code, home = false, title, decorative = false }: { code: s
   return (
     <span className={className} title={title ?? name} data-code={upper} {...label}>
       {url ? <img src={url} alt="" /> : areas[upper] ? <Icon name="globe" size={12} /> : upper}
+    </span>
+  );
+}
+
+/**
+ * An own tag (1.3.0): its name with the dot of its colour. With `onRemove` it carries a small × that takes it off.
+ */
+export function TagChip({ tag, onRemove, disabled = false }: { tag: TagRef; onRemove?: () => void; disabled?: boolean }) {
+  return (
+    <span className={`tag tag-${tag.color}`} title={tag.name}>
+      <span className="tag-name">{tag.name}</span>
+      {onRemove && (
+        <button type="button" className="tag-remove" aria-label={`Tag ${tag.name} entfernen`} disabled={disabled} onClick={onRemove}>
+          <Icon name="x" />
+        </button>
+      )}
     </span>
   );
 }
