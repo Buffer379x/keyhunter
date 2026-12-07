@@ -3,7 +3,7 @@ use super::{
     api::{UPCOMING, backlog, budget_status, upcoming, upcoming_sql},
     attach::{queue_search, schedule_wish},
     budget::demand,
-    complete::complete,
+    complete::{CANDIDATE_LIMIT, complete},
     trend::MIN_INTERVAL,
 };
 /// A file of the repository outside `backend/` (docs, deploy files). Not part of the Docker build context, so this only
@@ -1754,4 +1754,95 @@ async fn custom_worker_reconciles_mode_changes_and_never_claims_browser_jobs() {
     })
     .await
     .unwrap();
+}
+
+/// 1.2.2: a discovery near the candidate limit stores up to the limit without counting the shop's candidates for
+/// every insert. Up to 1.2.1 each insert counted them, which held the write lock for half a minute at 20,000
+/// Driffle candidates and left the web UI without a free database connection.
+#[tokio::test]
+async fn a_large_discovery_fills_up_to_the_limit_quickly() {
+    let pool = sqlx::sqlite::SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+    let url = |i: usize| format!("https://www.eneba.com/de/xbox-game-{i}-xbox-live-key-global");
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<29999)
+        INSERT INTO shop_candidate(source,url,title_key) SELECT 'eneba','https://www.eneba.com/de/xbox-game-'||i||'-xbox-live-key-global','game '||i FROM n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    // The discovery runs while a wish is active; the wish's own search waits.
+    sqlx::query(
+        "INSERT INTO game(id,manual_title,manual_key,created_at) VALUES('g','Game','game',0)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO wishlist_item(id,game_id,platform_id,created_at) VALUES('active','g',169,0)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    schedule_wish(&pool, "active").await.unwrap();
+    sqlx::query("UPDATE shop_job SET due=? WHERE wish_id IS NOT NULL")
+        .bind(now() + DAY)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE shop_job SET due=0 WHERE wish_id IS NULL AND link_id IS NULL AND source='eneba'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let t = now();
+    let job = claim(&pool, Shop::Eneba, "disc", t, 500)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (job.wish_id.as_deref(), job.link_id),
+        (None, None),
+        "the discovery job"
+    );
+    // 5,000 known candidates first, then 15,000 new ones: only 10,000 fit.
+    let found: Vec<_> = (25_000..45_000)
+        .map(|i| (url(i), format!("game {i}")))
+        .collect();
+    let start = Instant::now();
+    complete(
+        &pool,
+        Shop::Eneba,
+        &job,
+        "disc",
+        Ok(Work::Discovery(found, None)),
+        t + 1,
+        t,
+        100,
+    )
+    .await
+    .unwrap();
+    let took = start.elapsed();
+    let (stored, last): (i64, i64) = sqlx::query_as(
+        "SELECT count(*),max(CAST(replace(replace(url,'https://www.eneba.com/de/xbox-game-',''),'-xbox-live-key-global','') AS INTEGER))
+        FROM shop_candidate WHERE source='eneba'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(stored, CANDIDATE_LIMIT);
+    assert_eq!(
+        last, 39_999,
+        "the first new candidates are kept, the rest waits for room"
+    );
+    // Generous for a debug build; the count per insert took far longer.
+    assert!(
+        took < Duration::from_secs(5),
+        "storing the discovery took {took:?}"
+    );
 }

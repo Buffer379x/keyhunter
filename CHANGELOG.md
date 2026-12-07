@@ -1,5 +1,15 @@
 # Änderungen
 
+## 1.2.2 – 2026-12-07
+
+Behebt, dass die Weboberfläche zeitweise nicht erreichbar war, und im Warenkorb lässt sich ein gekauftes Spiel jetzt direkt in die Bibliothek verschieben. Keine Migration, an der Unraid-Vorlage ändert sich nichts. Beim Update ist nichts zu tun.
+
+### Behoben
+- **Weboberfläche zeitweise nicht erreichbar:** Beim täglichen Einlesen neuer Shop-Produkte (bei Driffle bis zu 20.000 auf einmal) hat KeyHunter für jedes Produkt alle schon bekannten Produkte des Shops neu gezählt. Je mehr Produkte gespeichert waren, desto länger blieb die Datenbank gesperrt, mit vielen Produkten über eine halbe Minute. In dieser Zeit warteten die anderen Hintergrunddienste und belegten alle Datenbankverbindungen, sodass Seitenaufrufe hingen. Jetzt wird nur noch einmal gezählt, im Test dauert dasselbe Einlesen etwa eine Sekunde statt über 30 Sekunden. Außerdem stehen doppelt so viele Datenbankverbindungen bereit, das gibt der Weboberfläche mehr Reserve neben den Hintergrunddiensten.
+
+### Neu
+- **Aus dem Warenkorb in die Bibliothek:** Neben dem Löschen-Button jedes Eintrags im Warenkorb steht jetzt „In die Bibliothek verschieben“, links davon, bei schmalerem Fenster darüber. Nach einer Rückfrage kommt das Spiel wie mit „Gekauft“ auf der Spieleseite in die Bibliothek, Preisabfragen und Preisalarm enden und der Eintrag verschwindet aus dem Warenkorb.
+
 ## 1.2.1 – 2026-12-06
 
 Eigene Key-Shops wie Gamivo, G2A oder Kinguin lassen sich jetzt in den Einstellungen hinzufügen. Die Funktion war als 1.2.0 nur als Beta (`ghcr.io/buffer379x/keyhunter:beta`) verfügbar, 1.2.1 ist die erste stabile Version damit. Zwei kleine Migrationen laufen beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts. Wer die Beta getestet hat, stellt das Repository wieder auf `ghcr.io/buffer379x/keyhunter:latest` zurück. In der Beta angelegte Shops liegen nur in deren Kopie unter `/data/.beta` und müssen in der stabilen Version neu angelegt werden.

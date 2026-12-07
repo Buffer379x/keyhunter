@@ -203,8 +203,11 @@ async fn open_database(config: &config::Config) -> Result<SqlitePool> {
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .busy_timeout(Duration::from_secs(5));
+    // WAL lets readers run next to the one writer. Background writers wait up to the busy timeout for the write
+    // lock and hold a connection meanwhile; with four connections they could take all of them and page requests
+    // waited for a free one (1.2.2). Eight leave room for the web UI.
     let pool = SqlitePoolOptions::new()
-        .max_connections(4)
+        .max_connections(8)
         .connect_with(options)
         .await?;
     let migrator = sqlx::migrate!("./migrations");
