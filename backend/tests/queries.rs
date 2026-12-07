@@ -231,11 +231,17 @@ async fn counting() -> tokio::sync::MutexGuard<'static, ()> {
     SERIAL.lock().await
 }
 
-/// The statements one request needs.
+/// The statements one request needs: the fewest of three runs. The counter sees every sqlx statement of the process,
+/// so a pool housekeeping statement (a new connection's setup) can land in one run; it only ever adds (1.2.2: the
+/// test failed now and then by one statement in CI).
 async fn statements(api: &Api, path: &str) -> usize {
-    let before = STATEMENTS.load(Ordering::SeqCst);
-    api.call("GET", path, Value::Null).await;
-    STATEMENTS.load(Ordering::SeqCst) - before
+    let mut fewest = usize::MAX;
+    for _ in 0..3 {
+        let before = STATEMENTS.load(Ordering::SeqCst);
+        api.call("GET", path, Value::Null).await;
+        fewest = fewest.min(STATEMENTS.load(Ordering::SeqCst) - before);
+    }
+    fewest
 }
 
 #[tokio::test]

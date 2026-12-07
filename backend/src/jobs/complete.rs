@@ -13,6 +13,9 @@ use crate::{
 };
 use sqlx::{AssertSqlSafe, SqlitePool};
 
+/// Discovery keeps at most this many product candidates per shop.
+pub(super) const CANDIDATE_LIMIT: i64 = 40_000;
+
 fn next_schedule(
     result: &Result<Work, ShopError>,
     previous_failures: i64,
@@ -163,10 +166,28 @@ pub(super) async fn complete(
             Some(format!("Seite {}: {found} Produkte", job.search_page))
         }
         Ok(Work::Discovery(candidates, _)) => {
+            // Count once and keep the remaining room here: a count per insert scanned the source's rows each time and
+            // held the write lock for half a minute on 20,000 Driffle candidates (1.2.2), so the web UI waited for the pool.
+            let stored: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM shop_candidate WHERE source=?")
+                    .bind(shop.id())
+                    .fetch_one(&mut *tx)
+                    .await?;
+            let mut room = CANDIDATE_LIMIT - stored;
             for (url, key) in candidates {
-                sqlx::query("INSERT OR IGNORE INTO shop_candidate(source,url,title_key)
-                    SELECT ?,?,? WHERE (SELECT count(*) FROM shop_candidate WHERE source=?) < 40000")
-                    .bind(shop.id()).bind(url).bind(key).bind(shop.id()).execute(&mut *tx).await?;
+                if room <= 0 {
+                    break;
+                }
+                let added = sqlx::query(
+                    "INSERT OR IGNORE INTO shop_candidate(source,url,title_key) VALUES(?,?,?)",
+                )
+                .bind(shop.id())
+                .bind(url)
+                .bind(key)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+                room -= i64::try_from(added).unwrap_or(i64::MAX);
             }
             set_success(&mut tx, shop, t, true).await?;
             Some(format!("{} Kandidaten", candidates.len()))

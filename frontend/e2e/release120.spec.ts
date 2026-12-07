@@ -85,16 +85,23 @@ test('accepts a product from a second origin, chooses a wish and supports paste 
   try {
     await page.route(url, route => route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>Synthetischer Shop</title>' + markup }));
     await page.goto(url);
+    // Each capture window gets its own name: a window that is still closing keeps its name for a moment, and
+    // window.open with that name then reuses it instead of opening a popup (a 30 s hang of this test up to 1.2.1).
+    let captures = 0;
     const openCapture = async () => {
       const popupPromise = page.waitForEvent('popup');
-      await page.evaluate(origin => {
-        const popup = window.open(origin + '/?view=capture', 'keyhunter-capture', 'width=560,height=720');
-        window.addEventListener('message', event => {
-          if (event.origin === origin && event.source === popup && event.data?.type === 'keyhunter-ready') {
-            popup?.postMessage({ type: 'keyhunter-capture', url: location.href, html: document.documentElement.outerHTML }, origin);
-          }
-        });
-      }, origin);
+      captures += 1;
+      await page.evaluate(
+        ([origin, name]) => {
+          const popup = window.open(origin + '/?view=capture', name, 'width=560,height=720');
+          window.addEventListener('message', event => {
+            if (event.origin === origin && event.source === popup && event.data?.type === 'keyhunter-ready') {
+              popup?.postMessage({ type: 'keyhunter-capture', url: location.href, html: document.documentElement.outerHTML }, origin);
+            }
+          });
+        },
+        [origin, `keyhunter-capture-${captures}`] as const,
+      );
       return popupPromise;
     };
     const popup = await openCapture();

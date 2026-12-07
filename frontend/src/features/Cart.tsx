@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, CART_CHANGED, sessionEnded } from '../api';
-import { notifyError } from '../notify';
+import { notify, notifyError } from '../notify';
 import type { WishlistItem } from '../api';
 import {
   Button,
+  ConfirmDialog,
   Cover,
   EmptyState,
   Icon,
@@ -51,7 +52,7 @@ interface Props {
 
 /**
  * Warenkorb (0.8.0): wishes the owner plans to buy together, with the total without and with the estimated fees, split by
- * shop. Each wish is in it once; "Gekauft" or deleting the wish takes it out.
+ * shop. Each wish is in it once; "Gekauft" (on the game page or, since 1.2.2, on its line here) or deleting the wish takes it out.
  */
 export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, onCountChange }: Props) {
   const [entries, setEntries] = useState<CartEntry[] | null>(null);
@@ -59,6 +60,9 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
+  /** The line whose game goes into the library after the confirmation (1.2.2). */
+  const [buying, setBuying] = useState<WishlistItem | null>(null);
+  const [buyError, setBuyError] = useState('');
   const code = targetCountry.toUpperCase();
 
   // Games come into the cart only from the wishlist (0.9.0: no picker here any more).
@@ -91,6 +95,33 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
       setBusy(false);
     }
   }, []);
+
+  /** Bought: the game moves into the library, the server takes it out of the cart in the same step. */
+  const purchase = async () => {
+    if (!buying) return;
+    const item = buying;
+    setBusy(true);
+    setBuyError('');
+    try {
+      await api(`/wishlist/${encodeURIComponent(item.id)}/purchase`, 'POST', {});
+      setBuying(null);
+      setEntries(current => current?.filter(entry => entry.id !== item.id) ?? current);
+      window.dispatchEvent(new Event(CART_CHANGED));
+      setReload(n => n + 1);
+      notify(`${itemName(item)} wurde in die Bibliothek verschoben.`);
+    } catch (e) {
+      setBuyError(e instanceof Error ? e.message : 'Verschieben fehlgeschlagen.');
+      notifyError(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // A line that left the cart meanwhile (another tab, the game page) closes its question instead of buying a game the
+  // cart no longer holds.
+  useEffect(() => {
+    if (buying && entries && !busy && !entries.some(entry => entry.id === buying.id)) setBuying(null);
+  }, [buying, entries, busy]);
 
   const sums = entries ? cartSums(entries) : null;
   const homeLabel = `Preis ${code || 'Zielland'}`;
@@ -162,7 +193,7 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                     <th className="r">Gebühren</th>
                     <th className="r">Gesamt</th>
                     <th>
-                      <span className="sr-only">Entfernen</span>
+                      <span className="sr-only">Aktionen</span>
                     </th>
                   </tr>
                 </thead>
@@ -266,14 +297,26 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                         </td>
                         <td className="c-total r">{line.base !== null ? <Price cents={line.base + (line.fee ?? 0)} /> : <span className="faint">–</span>}</td>
                         <td className="c-remove r">
-                          <IconButton
-                            variant="danger"
-                            label={`${name} aus dem Warenkorb nehmen`}
-                            disabled={busy}
-                            onClick={() => void change('DELETE', `/cart/${encodeURIComponent(line.item.id)}`)}
-                          >
-                            <Icon name="trash" />
-                          </IconButton>
+                          <div className="cart-actions">
+                            <IconButton
+                              label={`${name} als gekauft in die Bibliothek verschieben`}
+                              disabled={busy}
+                              onClick={() => {
+                                setBuyError('');
+                                setBuying(line.item);
+                              }}
+                            >
+                              <Icon name="library" />
+                            </IconButton>
+                            <IconButton
+                              variant="danger"
+                              label={`${name} aus dem Warenkorb nehmen`}
+                              disabled={busy}
+                              onClick={() => void change('DELETE', `/cart/${encodeURIComponent(line.item.id)}`)}
+                            >
+                              <Icon name="trash" />
+                            </IconButton>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -360,6 +403,20 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
           </Panel>
         </div>
       )}
+      <ConfirmDialog
+        open={buying !== null}
+        title="Als gekauft markieren?"
+        confirmLabel="In die Bibliothek verschieben"
+        busy={busy}
+        onCancel={() => setBuying(null)}
+        onConfirm={() => void purchase()}
+      >
+        <p>
+          „{buying ? itemName(buying) : ''}“ kommt in die Bibliothek. Die Preisabfragen und der Preisalarm enden, der Eintrag im Warenkorb wird entfernt. Zurück
+          geht es über die Bibliothek.
+        </p>
+        {buyError && <Notice error>{buyError}</Notice>}
+      </ConfirmDialog>
     </section>
   );
 }

@@ -45,6 +45,19 @@
 .cart-page .cart-table td.c-game {
   white-space: normal;
 }
+/* 1.2.2: "Gekauft" (into the library) left of removing the entry where the table has room (1440 px), above it in a
+   narrower table (at 1024 px the second button pushed the column out of the panel), side by side on a phone. */
+.cart-page .cart-actions {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+@container (min-width: 1160px) {
+  .cart-page .cart-actions {
+    flex-direction: row;
+  }
+}
 /* Per entry (0.8.1): the shop ("Günstigster" or a fixed one) with the region of the counted offer, and DE/INT. */
 .cart-page .cart-table td.c-shop select {
   width: auto;
@@ -211,6 +224,9 @@
   .cart-page .cart-table td.c-remove {
     grid-area: x;
     justify-self: end;
+  }
+  .cart-page .cart-actions {
+    flex-direction: row;
   }
   .cart-page .cart-table td.c-shop {
     grid-area: s;
