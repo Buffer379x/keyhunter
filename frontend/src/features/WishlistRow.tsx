@@ -188,12 +188,15 @@ export default function WishlistRow({
 }) {
   const title = itemName(item);
   const world = facts.world;
-  const worldCheaper = world !== null && (facts.price === null || world.cents < facts.price);
+  // A price DE that is only the last known one is no comparison (1.2.3): the cheapest region then shows plainly.
+  const worldCheaper = world !== null && (facts.price === null || facts.stale || world.cents < facts.price);
   const reg = world ? regCode(world.region) : null;
   /** The target country itself is the cheapest worldwide: shown like every other region, only slightly highlighted. */
   const homeCheapest = !worldCheaper && compare && world !== null && facts.price !== null;
   // Under each price only the shop; both regions show as a flag (the target-country one since 1.2.3: it may be Europe or Global).
   const homeReg = facts.price !== null ? regCode(facts.region) : null;
+  /** The green box names the key without VPN; on a tie the cheapest region may be another one at the same price (1.2.3). */
+  const boxReg = homeReg ?? reg;
   const origin = facts.source ? (shopNames[facts.source] ?? facts.source) : '';
   const badgeShop = badge?.source ? (shopNames[badge.source] ?? badge.source) : '';
   /** "Mit Gebühren" without a fee estimate for the shops that have a base price. */
@@ -288,9 +291,9 @@ export default function WishlistRow({
             <div className="world-line">
               <div
                 className="world-cell home-best"
-                title={`Ohne VPN am günstigsten: ${reg?.name ?? 'Region unbekannt'}. Mit VPN gibt es kein günstigeres Angebot.${worldOther}`}
+                title={`Ohne VPN am günstigsten: ${boxReg?.name ?? 'Region unbekannt'}. Mit VPN gibt es kein günstigeres Angebot.${worldOther}`}
               >
-                {reg && <Reg code={reg.code} home={reg.code === code} />}
+                {boxReg && <Reg code={boxReg.code} home={boxReg.code === code} />}
                 <Price cents={world!.cents} tone="world" />
                 <span className="sr-only">, ohne VPN am günstigsten</span>
               </div>

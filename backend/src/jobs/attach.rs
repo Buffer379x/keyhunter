@@ -177,6 +177,24 @@ async fn attach_items(
     .await?
     .into_iter()
     .collect();
+    let work: Vec<(&String, Vec<String>)> = keys
+        .iter()
+        .map(|(id, keys)| {
+            let urls = candidates
+                .iter()
+                .filter(|(key, url)| {
+                    keys.contains(key) && !linked.contains(&(id.clone(), url.clone()))
+                })
+                .map(|(_, url)| url.clone())
+                .collect::<Vec<_>>();
+            (id, urls)
+        })
+        .filter(|(_, urls)| !urls.is_empty())
+        .collect();
+    // Everything already linked: no write transaction at all (1.2.3).
+    if work.is_empty() {
+        return Ok(());
+    }
     let t = now();
     let mut tx = if matches!(shop, Shop::Custom(_)) {
         pool.begin_with("BEGIN IMMEDIATE").await?
@@ -191,15 +209,8 @@ async fn attach_items(
     // The assignments are read once for the whole batch (1.2.3): reading them again for every wish kept the write
     // lock for seconds on a large wishlist.
     let mut holders = offers::Holders::new(&offers::assignments(&mut *tx).await?);
-    for (id, keys) in &keys {
-        let urls: Vec<String> = candidates
-            .iter()
-            .filter(|(key, url)| keys.contains(key) && !linked.contains(&(id.clone(), url.clone())))
-            .map(|(_, url)| url.clone())
-            .collect();
-        if !urls.is_empty() {
-            enqueue_held(&mut tx, shop, id, &urls, t, initial, &mut holders).await?;
-        }
+    for (id, urls) in &work {
+        enqueue_held(&mut tx, shop, id, urls, t, initial, &mut holders).await?;
     }
     tx.commit().await?;
     Ok(())

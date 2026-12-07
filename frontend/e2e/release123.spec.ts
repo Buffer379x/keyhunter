@@ -54,6 +54,20 @@ test('1.2.3: Preis DE carries the flag of its region (Europe, Global), Preis VPN
   await expect(row.locator('.c-world .home-best')).toHaveAttribute('title', /^Ohne VPN am günstigsten: Global\./);
   await expect(row.locator('.c-world')).toContainText('ohne VPN am günstigsten');
 
+  // A tie: a Europe key without VPN costs as much as the Argentina key. The green box names the key without VPN.
+  current = badge('Europe', { cents: 990, region: 'Argentina' });
+  current.cents = 990;
+  await page.reload();
+  await expect(row.locator('.c-world .home-best .reg')).toHaveAttribute('data-code', 'EU');
+  await expect(row.locator('.c-world .home-best')).toHaveAttribute('title', /^Ohne VPN am günstigsten: Europa\./);
+
+  // Only a last known price without VPN: no comparison, the cheapest region shows plainly, not on green ground.
+  current = { ...badge('Europe', { cents: 1290, region: 'Argentina' }), cents: 500, stale: true };
+  await page.reload();
+  await expect(row.locator('.c-world .home-best')).toHaveCount(0);
+  await expect(row.locator('.c-world .world-cell .reg')).toHaveAttribute('data-code', 'AR');
+  await expect(row.locator('.c-world')).toContainText('12,90');
+
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await row.getByRole('button', { name: /^Details zu / }).click();
   await removeCurrent(page);
