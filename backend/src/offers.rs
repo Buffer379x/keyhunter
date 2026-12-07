@@ -792,6 +792,35 @@ pub(crate) fn elsewhere<'a>(
     found
 }
 
+/// The wishes holding each product ([`product_key`]), for checking many candidates at once: one pass over the
+/// assignments instead of one per candidate (1.2.3; the discovery attachment held the write lock for that work).
+#[derive(Default)]
+pub(crate) struct Holders(std::collections::HashMap<String, Vec<String>>);
+
+impl Holders {
+    pub(crate) fn new(all: &[Assigned]) -> Self {
+        let mut holders = Self::default();
+        for entry in all {
+            holders.add(&entry.wish_id, &entry.source, &entry.url);
+        }
+        holders
+    }
+
+    pub(crate) fn add(&mut self, wish: &str, source: &str, url: &str) {
+        let wishes = self.0.entry(product_key(source, url)).or_default();
+        if !wishes.iter().any(|held| held == wish) {
+            wishes.push(wish.to_owned());
+        }
+    }
+
+    /// Another wish holds the product and `wish` does not: the same as `!elsewhere(..).is_empty() && !holds(..)`.
+    pub(crate) fn taken(&self, wish: &str, source: &str, url: &str) -> bool {
+        self.0.get(&product_key(source, url)).is_some_and(|wishes| {
+            wishes.iter().any(|held| held != wish) && !wishes.iter().any(|held| held == wish)
+        })
+    }
+}
+
 /// Whether `wish` holds the product of `source`/`url` already, under this address or another one of the shop.
 pub(crate) fn holds(all: &[Assigned], wish: &str, source: &str, url: &str) -> bool {
     let key = product_key(source, url);
@@ -1106,6 +1135,50 @@ pub(crate) async fn source_rows(pool: &SqlitePool) -> ApiResult<Vec<(String, Val
 mod tests {
     use super::*;
     use crate::shops::{Availability, Quote};
+
+    #[test]
+    fn holders_decide_like_elsewhere_and_holds() {
+        let entry = |wish: &str, source: &str, url: &str| Assigned {
+            wish_id: wish.into(),
+            name: None,
+            platform_id: 169,
+            state: "wished".into(),
+            source: source.into(),
+            url: url.into(),
+        };
+        let all = vec![
+            entry("a", "eneba", "https://www.eneba.com/de/xbox-one-key"),
+            entry("b", "eneba", "https://www.eneba.com/de/xbox-one-key"),
+            entry("b", "driffle", "https://driffle.com/game-old-name-p100"),
+            entry("c", "eneba", "https://www.eneba.com/de/xbox-two-key"),
+            entry("c", "eneba", "https://www.eneba.com/de/xbox-two-key"),
+        ];
+        let holders = Holders::new(&all);
+        for wish in ["a", "b", "c", "d"] {
+            for (source, url) in [
+                ("eneba", "https://www.eneba.com/de/xbox-one-key"),
+                ("eneba", "https://www.eneba.com/de/xbox-two-key"),
+                ("eneba", "https://www.eneba.com/de/xbox-new-key"),
+                // The same Driffle product under a renamed slug.
+                ("driffle", "https://driffle.com/game-new-name-p100"),
+                ("driffle", "https://driffle.com/game-other-p200"),
+            ] {
+                let old = !elsewhere(&all, wish, source, url).is_empty()
+                    && !holds(&all, wish, source, url);
+                assert_eq!(
+                    holders.taken(wish, source, url),
+                    old,
+                    "{wish} {source} {url}"
+                );
+            }
+        }
+        // A link added during the batch counts for the next wish.
+        let mut holders = Holders::default();
+        assert!(!holders.taken("x", "eneba", "https://www.eneba.com/de/xbox-new-key"));
+        holders.add("x", "eneba", "https://www.eneba.com/de/xbox-new-key");
+        assert!(holders.taken("y", "eneba", "https://www.eneba.com/de/xbox-new-key"));
+        assert!(!holders.taken("x", "eneba", "https://www.eneba.com/de/xbox-new-key"));
+    }
 
     #[test]
     fn older_xbox_wishes_take_backward_compatible_one_keys_but_only_by_hand() {

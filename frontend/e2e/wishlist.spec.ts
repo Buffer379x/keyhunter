@@ -161,8 +161,8 @@ test('KPI tiles, filter chips, row details and row → game → back keep filter
   await expect(kpi(page, 'Ziel erreicht').locator('.kpi-val')).toHaveText('1Spiel'); // 1.0: singular (RESP-18)
   await expect(kpi(page, 'Ziel erreicht').locator('.kpi-foot')).toHaveText('+1 seit gesternAlarm gesendet');
   await expect(kpi(page, 'Ziel erreicht').locator('.ticks i')).toHaveCount(9);
-  await expect(kpi(page, 'Weltweit günstiger').locator('.kpi-val')).toHaveText('1ab 20 %');
-  await expect(kpi(page, 'Weltweit günstiger').locator('.kpi-foot')).toHaveText('bis−16,00 € · Forza Horizon');
+  await expect(kpi(page, 'Mit VPN günstiger').locator('.kpi-val')).toHaveText('1ab 20 %');
+  await expect(kpi(page, 'Mit VPN günstiger').locator('.kpi-foot')).toHaveText('bis−16,00 € · Forza Horizon');
   await expect(kpi(page, 'Abrufe heute').locator('.kpi-val')).toHaveText('312/ 500');
   await expect(kpi(page, 'Abrufe heute').locator('.kpi-foot')).toHaveText('Bedarf ≈ 450 pro Tagzu knapp: Eneba'); // PROD-14: per shop, Eneba needs 450 of its 400
 
@@ -192,13 +192,13 @@ test('KPI tiles, filter chips, row details and row → game → back keep filter
   // Filter chips with counts
   await expect(chip(page, 'Alle')).toHaveText('Alle3');
   await expect(chip(page, 'Ziel erreicht')).toHaveText('Ziel erreicht1');
-  await expect(chip(page, 'Weltweit günstiger')).toHaveText('Weltweit günstiger1');
+  await expect(chip(page, 'Mit VPN günstiger')).toHaveText('Mit VPN günstiger1');
   await expect(chip(page, 'Ohne Preis')).toHaveText('Ohne Preis1');
   await chip(page, 'Ohne Preis').click();
   await expect(chip(page, 'Ohne Preis')).toHaveAttribute('aria-checked', 'true');
   await expect(wishlistRows(page)).toHaveCount(1);
   await expect(wishlistRows(page)).toContainText('Neuer Treffer');
-  await chip(page, 'Weltweit günstiger').click();
+  await chip(page, 'Mit VPN günstiger').click();
   await expect(wishlistRows(page)).toHaveCount(1);
   await expect(wishlistRows(page)).toContainText('Forza Horizon 5');
   await chip(page, 'Ziel erreicht').click();
@@ -287,8 +287,8 @@ test('KPI tiles leave out what a failed read does not provide', async ({ page })
   await expect(kpi(page, 'Ziel erreicht').locator('.kpi-val')).toHaveText('0Spiele');
   await expect(kpi(page, 'Ziel erreicht').locator('.ticks')).toHaveCount(0);
   await expect(kpi(page, 'Ziel erreicht').locator('.kpi-foot')).toHaveText(/^\s*$/); // an empty row keeps the tiles level
-  await expect(kpi(page, 'Weltweit günstiger').locator('.kpi-val')).toHaveText('0ab 20 %');
-  await expect(kpi(page, 'Weltweit günstiger').locator('.kpi-foot')).toHaveText(/^\s*$/); // an empty row keeps the tiles level
+  await expect(kpi(page, 'Mit VPN günstiger').locator('.kpi-val')).toHaveText('0ab 20 %');
+  await expect(kpi(page, 'Mit VPN günstiger').locator('.kpi-foot')).toHaveText(/^\s*$/); // an empty row keeps the tiles level
   await expect(kpi(page, 'Abrufe heute').locator('.kpi-val')).toHaveText('–');
   await expect(kpi(page, 'Abrufe heute').locator('.kpi-foot')).toHaveText(/^\s*$/); // an empty row keeps the tiles level
   await expect(wishlistTable(page).locator('.spark')).toHaveCount(0);

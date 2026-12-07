@@ -136,7 +136,7 @@ export function useWishDetail(selected: WishlistItem | undefined, { targetCountr
       patch(selected.id, { in_cart: true });
       window.dispatchEvent(new Event(CART_CHANGED));
       const shop = shopNames[source] ?? source;
-      notify(`${itemName(selected)} liegt im Warenkorb: ${shop}, ${scope === 'home' ? `Preis ${targetCountry?.toUpperCase() || 'Zielland'}` : 'Preis INT'}.`);
+      notify(`${itemName(selected)} liegt im Warenkorb: ${shop}, ${scope === 'home' ? `Preis ${targetCountry?.toUpperCase() || 'Zielland'}` : 'Preis VPN'}.`);
     } catch (error) {
       notifyError(error);
     } finally {

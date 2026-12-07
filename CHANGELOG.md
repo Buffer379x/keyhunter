@@ -1,5 +1,20 @@
 # Änderungen
 
+## 1.2.3 – 2026-12-07
+
+„Preis INT“ heißt jetzt „Preis VPN“, und bei „Preis DE“ zeigt eine Flagge, aus welcher Region der Key ohne VPN stammt. Dazu laufen die Hintergrunddienste mit eigenen Datenbankverbindungen, und alle anstehenden Abhängigkeits-Updates sind eingespielt. Keine Migration, an der Unraid-Vorlage ändert sich nichts. Beim Update ist nichts zu tun.
+
+### Geändert
+- **„Preis VPN“ statt „Preis INT“:** „Preis DE“ (bzw. dein Zielland) ist der beste Key, den du ohne VPN aktivierst, also für dein Land, Europa oder Global. „Preis VPN“ ist die günstigste Region weltweit, etwa Argentinien oder Indien, für die du beim Aktivieren meist eine VPN-Verbindung brauchst. Ist ein Key ohne VPN ohnehin am günstigsten, zeigt „Preis VPN“ ihn wie bisher grün hinterlegt („ohne VPN am günstigsten“). Die Preislogik bleibt gleich: Jede Region wird gleich abgefragt und verglichen. Die neue Bezeichnung gilt in Wunschliste, Warenkorb (DE/VPN), Preis-Tab, Preisverlauf und Editionsvergleich. Filter und Kennzahl „Weltweit günstiger“ heißen jetzt „Mit VPN günstiger“.
+- **Flagge bei „Preis DE“:** Vor dem Preis steht die Region des Keys, zum Beispiel die deutsche Flagge, die Europa-Flagge oder der Globus für Global. Im Preis-Tab steht sie bei „Bester Preis“.
+- **Eigene Datenbankverbindungen für die Hintergrunddienste:** Shop-Abrufe, Benachrichtigungen und die Vorbereitung der Editionen nutzen jetzt vier eigene Verbindungen. Warten sie auf die Datenbank, bleiben die acht Verbindungen der Weboberfläche frei. Das schließt die Ursache der zeitweise nicht erreichbaren Oberfläche aus 1.2.1 auch für den Fall aus, dass viele eigene Shops gleichzeitig arbeiten.
+- **Schnelleres Zuordnen neuer Funde:** Nach dem Einlesen neuer Shop-Produkte liest KeyHunter die bestehenden Zuordnungen nur noch einmal statt für jedes Spiel erneut. Bei großen Wunschlisten bleibt die Datenbank dadurch deutlich kürzer gesperrt.
+
+### Aktualisiert
+- Basis-Images: Rust 1.100.0 und distroless/cc-debian13 in neu gebauten Fassungen mit aktuellen Sicherheitsupdates.
+- Rust: anyhow 1.0.105.
+- Frontend-Werkzeuge: vite 8.4.0, typescript-eslint 8.74.0, knip 6.48.0, @types/react 19.3.3, @types/node 26.6.11; dazu cross-spawn 7.1.2 und minimatch 11.0.10 in den Entwicklungswerkzeugen (zwei Hinweise von `npm audit`, die nur die Werkzeuge betrafen, nicht die ausgelieferte App).
+
 ## 1.2.2 – 2026-12-07
 
 Behebt, dass die Weboberfläche zeitweise nicht erreichbar war, und im Warenkorb lässt sich ein gekauftes Spiel jetzt direkt in die Bibliothek verschieben. Keine Migration, an der Unraid-Vorlage ändert sich nichts. Beim Update ist nichts zu tun.

@@ -131,7 +131,7 @@ test('edition previews keep the saved version, offers keep price order and histo
   await page.keyboard.press('End');
   const tip = page.locator('.matrix .tip');
   await expect(tip).toContainText('12,00');
-  await expect(tip).toContainText(/INT\s*GL\s*9,00/); // 1.0: one name for the cheapest region worldwide (RESP-18)
+  await expect(tip).toContainText(/VPN\s*GL\s*9,00/); // 1.0: one name for the cheapest region worldwide (RESP-18)
   await expect(tip).toContainText(/Differenz\s*−3,00/);
   await page.keyboard.press('Escape');
   await expect(tip).toHaveCount(0);
@@ -209,7 +209,7 @@ test('wishlist column headers sort by name, price, saving and target distance an
   const head = wishlistTable(page).locator('thead');
   const header = (name: string | RegExp) => head.getByRole('button', { name, exact: typeof name === 'string' });
   const sorted = (name: string | RegExp) => head.getByRole('columnheader', { name });
-  await expect(head.getByRole('button')).toHaveText(['Spiel', /^Preis [A-Z]{2}$/, 'Preis INT', 'Ersparnis', 'Ziel', 'Status']);
+  await expect(head.getByRole('button')).toHaveText(['Spiel', /^Preis [A-Z]{2}$/, 'Preis VPN', 'Ersparnis', 'Ziel', 'Status']);
   await expect(first()).toContainText('Neuer Treffer');
   await header('Ersparnis').click();
   await expect(sorted('Ersparnis')).toHaveAttribute('aria-sort', 'descending');

@@ -40,7 +40,7 @@ function subline(item: WishlistItem) {
 /** Observation time of the shown price (base price or estimated total). */
 const observedAt = (badge: PriceBadgeData, facts: RowFacts) => (facts.basis === 'estimate' ? (badge.with_fees?.observed_at ?? null) : badge.observed_at);
 
-/** What the server knows about the cheapest region in the target country (RESP-14), for the title of the INT price. */
+/** What the server knows about the cheapest region in the target country (RESP-14), for the title of the VPN price. */
 function activationText(activation: 'confirmed' | 'blocked' | 'unknown' | null, code: string) {
   const land = code || 'dem Zielland';
   return activation === 'blocked'
@@ -107,7 +107,7 @@ function StatusPills({ item, badge, facts }: { item: WishlistItem; badge?: Price
 /** Direction of the price-change arrows, a setting (1.1.3). */
 export type TrendArrows = 'price' | 'rating';
 /**
- * Last price change (1.1.2), after the price of Preis DE and Preis INT (1.1.5, outside the green box): green when the price fell, red when it rose, a grey arrow right
+ * Last price change (1.1.2), after the price of Preis DE and Preis VPN (1.1.5, outside the green box): green when the price fell, red when it rose, a grey arrow right
  * when it stayed the same over the 14 days of the trend. With `arrows` "price" (the default since 1.1.3) the arrow follows the
  * price, green pointing down; with "rating" it says better or worse, green pointing up. The title names the amount, the price
  * before and when it changed.
@@ -143,7 +143,7 @@ function Spark({ trend, code }: { trend: (number | null)[]; code: string }) {
 }
 
 /**
- * One row of the wishlist table (`table.wl`): game, target-country price, Preis INT (cheapest region worldwide), saving,
+ * One row of the wishlist table (`table.wl`): game, target-country price, Preis VPN (cheapest region worldwide; INT until 1.2.2), saving,
  * alarm target, status, 14-day sparkline and the details button. Exactly one element opens the game, chosen in the settings:
  * the details button, the title or the cover. The cells are the visible columns in the order of the settings. When the list's
  * own box is narrow (wishlist.css, container query) the CSS turns the row into a card with a fixed layout: the prices carry
@@ -192,7 +192,8 @@ export default function WishlistRow({
   const reg = world ? regCode(world.region) : null;
   /** The target country itself is the cheapest worldwide: shown like every other region, only slightly highlighted. */
   const homeCheapest = !worldCheaper && compare && world !== null && facts.price !== null;
-  // Under each price only the shop; the region of the target-country price is the column itself, the INT region shows as a flag.
+  // Under each price only the shop; both regions show as a flag (the target-country one since 1.2.3: it may be Europe or Global).
+  const homeReg = facts.price !== null ? regCode(facts.region) : null;
   const origin = facts.source ? (shopNames[facts.source] ?? facts.source) : '';
   const badgeShop = badge?.source ? (shopNames[badge.source] ?? badge.source) : '';
   /** "Mit Gebühren" without a fee estimate for the shops that have a base price. */
@@ -254,6 +255,7 @@ export default function WishlistRow({
         {facts.price !== null ? (
           <>
             <span className="price-line">
+              {homeReg && <Reg code={homeReg.code} home={homeReg.code === code} title={homeReg.name} />}
               <Price cents={facts.price} tone={facts.stale ? 'stale' : 'default'} />
               {facts.change && <Change price={facts.price} change={facts.change} arrows={arrows} />}
             </span>
@@ -267,12 +269,12 @@ export default function WishlistRow({
       </td>
     ),
     world: (
-      <td key="world" className="c-world" data-label="Preis INT">
+      <td key="world" className="c-world" data-label="Preis VPN">
         {worldCheaper ? (
           <>
             <div
               className="world-cell"
-              title={`Günstigste Region weltweit: ${reg?.name ?? 'Region unbekannt'}. ${activationText(world.activation, code)}${worldOther}`}
+              title={`Günstigste Region weltweit (mit VPN): ${reg?.name ?? 'Region unbekannt'}. ${activationText(world.activation, code)}${worldOther}`}
             >
               {reg && <Reg code={reg.code} />}
               <Price cents={world.cents} tone="world" />
@@ -286,11 +288,11 @@ export default function WishlistRow({
             <div className="world-line">
               <div
                 className="world-cell home-best"
-                title={`Günstigste Region weltweit: ${reg?.name ?? 'Region unbekannt'}. In ${code || 'deinem Zielland'} gibt es kein günstigeres Angebot.${worldOther}`}
+                title={`Ohne VPN am günstigsten: ${reg?.name ?? 'Region unbekannt'}. Mit VPN gibt es kein günstigeres Angebot.${worldOther}`}
               >
                 {reg && <Reg code={reg.code} home={reg.code === code} />}
                 <Price cents={world!.cents} tone="world" />
-                <span className="sr-only">, im Zielland am günstigsten</span>
+                <span className="sr-only">, ohne VPN am günstigsten</span>
               </div>
               {world!.change && <Change price={world!.cents} change={world!.change} arrows={arrows} />}
             </div>

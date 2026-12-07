@@ -71,7 +71,7 @@ export default function Gallery() {
         <div className="chips">
           {['alle', 'ziel', 'welt'].map((id, n) => (
             <Chip key={id} pressed={filter === id} count={12 - n * 4} onClick={() => setFilter(id)}>
-              {id === 'alle' ? 'Alle' : id === 'ziel' ? 'Ziel erreicht' : 'Weltweit günstiger'}
+              {id === 'alle' ? 'Alle' : id === 'ziel' ? 'Ziel erreicht' : 'Mit VPN günstiger'}
             </Chip>
           ))}
         </div>

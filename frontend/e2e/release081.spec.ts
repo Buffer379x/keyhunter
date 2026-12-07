@@ -67,7 +67,7 @@ test('an offer from the Angebote tab goes into the cart with its shop and price 
   const carts = table.getByRole('button', { name: /^Eneba · .+ in den Warenkorb$/ });
   await expect(carts).toHaveCount(2);
   await carts.nth(0).click();
-  await expect(page.getByRole('status').filter({ hasText: 'liegt im Warenkorb: Eneba, Preis INT' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'liegt im Warenkorb: Eneba, Preis VPN' })).toBeVisible();
   await expect(navItem(page, 'Warenkorb')).toContainText('1');
   await expect(page.getByRole('button', { name: 'Im Warenkorb', exact: true })).toBeVisible();
   await carts.nth(1).click();

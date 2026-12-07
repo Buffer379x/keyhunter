@@ -94,7 +94,7 @@ const CHIPS: ChipFilter[] = ['alle', 'ziel', 'welt', 'offen', 'pause'];
 const chipLabels: [ChipFilter, string][] = [
   ['alle', 'Alle'],
   ['ziel', 'Ziel erreicht'],
-  ['welt', 'Weltweit günstiger'],
+  ['welt', 'Mit VPN günstiger'],
   ['offen', 'Ohne Preis'],
   ['pause', 'Pausiert'],
 ];
@@ -424,7 +424,7 @@ export default function Wishlist({
     ),
     world: (
       <SortHeader key="world" id="world" className="c-world" sort={sort} onSort={sortBy}>
-        Preis INT
+        Preis VPN
       </SortHeader>
     ),
     save: (
@@ -501,8 +501,9 @@ export default function Wishlist({
             </h1>
             <Help label="Hilfe zur Wunschliste">
               <span>
-                „Preis {targetCountry || 'Zielland'}“ ist der beste Preis eines im Zielland aktivierbaren Keys, „Preis INT“ die günstigste Region weltweit.
-                Verglichen werden alle Regionen, abgefragt werden alle gleich.
+                „Preis {targetCountry || 'Zielland'}“ ist der beste Preis eines Keys, den du ohne VPN aktivierst, etwa für dein Land, Europa oder Global; die
+                Flagge zeigt seine Region. „Preis VPN“ ist die günstigste Region weltweit, für die du beim Aktivieren meist eine VPN-Verbindung brauchst. Ist
+                ein Key ohne VPN am günstigsten, steht er dort grün hinterlegt. Verglichen werden alle Regionen, abgefragt werden alle gleich.
               </span>
               <span>
                 Der Pfeil vor einem Preis zeigt dessen letzte Änderung: grün günstiger, rot teurer, grau nach rechts unverändert in den letzten 14 Tagen.
@@ -524,7 +525,7 @@ export default function Wishlist({
       {/* PERF-05: while the list loads the tiles stand as placeholders, so the list below does not jump when they fill. */}
       {loading && !listError && (
         <div className="kpis" aria-hidden="true">
-          {['Wünsche', 'Ziel erreicht', 'Weltweit günstiger', 'Abrufe heute'].map(label => (
+          {['Wünsche', 'Ziel erreicht', 'Mit VPN günstiger', 'Abrufe heute'].map(label => (
             <Kpi key={label} label={label} value="–" unit={'\u00a0'} foot={emptyFoot} />
           ))}
         </div>
@@ -560,7 +561,7 @@ export default function Wishlist({
             }
           />
           <Kpi
-            label="Weltweit günstiger"
+            label="Mit VPN günstiger"
             value={count(cheaper.count)}
             unit="ab 20 %"
             ticks={cheaper.ticks}
@@ -675,7 +676,7 @@ export default function Wishlist({
               {shops.length > 0 && (
                 <p className="wl-shop-note" role="status">
                   {shops.map(id => shopLabels[id]).join(', ')}: Spiele, bei denen {shops.length === 1 ? 'dieser Shop' : 'einer dieser Shops'} den günstigsten
-                  Preis {code || 'im Zielland'} oder INT hat.
+                  Preis {code || 'im Zielland'} oder VPN hat.
                 </p>
               )}
               <table className="wl" aria-label="Vorgemerkte Spiele">

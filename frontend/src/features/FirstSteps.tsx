@@ -71,7 +71,7 @@ export default function FirstSteps({ state, onAdd }: { state: SetupState; onAdd:
         </span>
         <Help label="Hilfe zu den ersten Schritten">
           <span>Was KeyHunter zum Arbeiten braucht. Die Liste verschwindet, sobald alles erledigt ist.</span>
-          <span>Zielland: Für dieses Land zählt der beste aktivierbare Preis; daneben steht immer die günstigste Region weltweit.</span>
+          <span>Zielland: Für dieses Land zählt der beste aktivierbare Preis; daneben steht als „Preis VPN“ immer die günstigste Region weltweit.</span>
           <span>
             Spieleindex: Client-ID und Client Secret einer eigenen Twitch-Anwendung (dev.twitch.tv/console/apps). Ohne sie gibt es keine Spielesuche, keine
             Editionen und keine Cover.

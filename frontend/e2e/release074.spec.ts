@@ -46,7 +46,7 @@ test('the list filter also takes a shop name and keeps the games where that shop
   await expect(wishlistRows(page)).toHaveCount(1);
   await expect(wishlistRows(page).first()).toContainText('Forza Horizon 5');
   await expect(wishlistRows(page).first()).not.toContainText('Premium');
-  await expect(note).toHaveText(/^Eneba: Spiele, bei denen dieser Shop den günstigsten Preis DE oder INT hat\.$/);
+  await expect(note).toHaveText(/^Eneba: Spiele, bei denen dieser Shop den günstigsten Preis DE oder VPN hat\.$/);
 
   await filter.fill('drif');
   await expect(wishlistRows(page)).toHaveCount(2);
