@@ -7,6 +7,8 @@ Behebt, dass die Weboberfläche zeitweise nicht erreichbar war, und im Warenkorb
 ### Behoben
 - **Weboberfläche zeitweise nicht erreichbar:** Beim täglichen Einlesen neuer Shop-Produkte (bei Driffle bis zu 20.000 auf einmal) hat KeyHunter für jedes Produkt alle schon bekannten Produkte des Shops neu gezählt. Je mehr Produkte gespeichert waren, desto länger blieb die Datenbank gesperrt, mit vielen Produkten über eine halbe Minute. In dieser Zeit warteten die anderen Hintergrunddienste und belegten alle Datenbankverbindungen, sodass Seitenaufrufe hingen. Jetzt wird nur noch einmal gezählt, im Test dauert dasselbe Einlesen etwa eine Sekunde statt über 30 Sekunden. Außerdem stehen doppelt so viele Datenbankverbindungen bereit, das gibt der Weboberfläche mehr Reserve neben den Hintergrunddiensten.
 
+- **Sicherheit:** Die JSON-Bibliothek `serde_json` ist auf 1.0.157 aktualisiert. Sie behebt zwei heute veröffentlichte Lücken ([RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649), [RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650)), darunter einen möglichen Absturz durch sehr tief verschachteltes JSON. Außerdem ist das zurückgezogene `pin-project-lite` 0.2.17 durch 0.2.19 ersetzt.
+
 ### Neu
 - **Aus dem Warenkorb in die Bibliothek:** Neben dem Löschen-Button jedes Eintrags im Warenkorb steht jetzt „In die Bibliothek verschieben“, links davon, bei schmalerem Fenster darüber. Nach einer Rückfrage kommt das Spiel wie mit „Gekauft“ auf der Spieleseite in die Bibliothek, Preisabfragen und Preisalarm enden und der Eintrag verschwindet aus dem Warenkorb.
 
