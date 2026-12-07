@@ -27,7 +27,7 @@ ENV KEYHUNTER_BETA=$KEYHUNTER_BETA \
     KEYHUNTER_FRONTEND_DIR=/app/frontend \
     RUST_LOG=keyhunter=info
 USER 10001:10001
-LABEL org.opencontainers.image.version="1.2.3" \
+LABEL org.opencontainers.image.version="1.3.0" \
       org.opencontainers.image.source="https://github.com/Buffer379x/keyhunter" \
       org.opencontainers.image.title="KeyHunter"
 WORKDIR /app

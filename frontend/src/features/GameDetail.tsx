@@ -17,6 +17,8 @@ import { itemName, platformName } from './catalog-ui';
 import { countryData } from './regions';
 import { useOffersView } from './useOffersView';
 import { PAUSE_WEEKS, pauseEnd, pauseText, weeksText } from './wish-pause';
+import { PRIORITIES, priorityLabel, priorityText, priorityTitle } from './wish-priority';
+import TagEditor from './TagEditor';
 import type { TabId } from '../route';
 import type { OpenWish } from './useWishDetail';
 import type { TrendArrows } from './WishlistRow';
@@ -99,6 +101,9 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
     onCart,
     pausing,
     onPause,
+    prioritizing,
+    onPriority,
+    onTags,
     onCartOffer,
     onTab,
     onPurchase,
@@ -182,8 +187,14 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
                   {pauseText(item)}
                 </StatePill>
               )}
+              {priorityText(item) && (
+                <StatePill state="slow" title={priorityTitle(item)}>
+                  {priorityText(item)}
+                </StatePill>
+              )}
             </div>
             {editionError && <span className="hint">{editionError}</span>}
+            {!preview && <TagEditor tags={item.tags ?? []} onSave={onTags} />}
           </div>
           {!preview && (
             <div className="game-actions">
@@ -201,6 +212,45 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
                 {!carting && <Icon name={item.in_cart ? 'check' : 'cart'} />}
                 {item.in_cart ? 'Im Warenkorb' : 'In den Warenkorb'}
               </Button>
+              <Popover
+                align="end"
+                triggerLabel={`Priorität: ${priorityLabel(item)}`}
+                triggerClassName={`btn${(item.priority ?? 'normal') === 'normal' ? '' : ' slow-btn'}`}
+                panelClassName="priority-menu"
+                menu
+                trigger={
+                  <>
+                    <Icon name="gauge" />
+                    {(item.priority ?? 'normal') === 'normal' ? 'Priorität' : priorityLabel(item)}
+                  </>
+                }
+              >
+                {close => (
+                  <>
+                    <span className="label pause-menu-head">Wie oft prüfen?</span>
+                    {PRIORITIES.map(option => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={(item.priority ?? 'normal') === option.value}
+                        disabled={prioritizing}
+                        onClick={() => {
+                          close();
+                          onPriority(option.value);
+                        }}
+                      >
+                        <Icon name="check" className="menu-check" />
+                        <span>
+                          {option.label}
+                          <small>{option.hint}</small>
+                        </span>
+                      </button>
+                    ))}
+                    <p className="menu-note">Gilt für alle Angebote des Spiels. Das günstigste wird weiterhin am häufigsten geprüft.</p>
+                  </>
+                )}
+              </Popover>
               {item.paused ? (
                 <Button className="paused-btn" loading={pausing} onClick={() => onPause(false)} title={`${pauseText(item)}; klicken setzt sie fort`}>
                   {!pausing && <Icon name="play" />}Fortsetzen

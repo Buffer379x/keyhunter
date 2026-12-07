@@ -38,16 +38,18 @@ pub(super) fn pace_gap(t: i64, remaining: i64) -> i64 {
 ///
 /// Uses the scheduler's own rules: the [`queued`](super::queued) filter (no owned or rejected items, previews
 /// only while watched and viewed in the last 14 days, nothing without an active wish), the
-/// effective adaptive interval ([`effective_interval`], stored price-trend pace, [`dead_backoff`] of dead links) and the repeat delay of
+/// effective adaptive interval ([`effective_interval`], stored price-trend pace, [`dead_backoff`] of dead links), the priority of the
+/// wish ([`super::prioritized`], 1.3.0) and the repeat delay of
 /// each kind ([`Kind::repeat_after`](super::Kind::repeat_after)). One-off work (first searches, continuation pages, new links,
 /// retries) is not part of the steady state and therefore not counted.
 pub(super) async fn demand(pool: &SqlitePool, shop: Shop<'_>, t: i64) -> sqlx::Result<f64> {
-    type Group = (Option<i64>, Option<String>, bool, i64, f64, i64, i64);
+    type Group = (Option<i64>, Option<String>, bool, i64, f64, i64, i64, i64);
     let groups: Vec<Group> = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT MIN(j.link_id),MIN(j.wish_id),COALESCE(t.state,'wished')='preview',s.poll_interval_seconds,j.pace,MIN(j.dead_failures,{DEAD_AFTER}),COUNT(*)
+        "SELECT MIN(j.link_id),MIN(j.wish_id),COALESCE(t.state,'wished')='preview',s.poll_interval_seconds,j.pace,MIN(j.dead_failures,{DEAD_AFTER}),{},COUNT(*)
         FROM shop_job j JOIN source_settings s ON s.id=j.source LEFT JOIN offer_link l ON l.id=j.link_id {ITEM}
         WHERE j.source=?1 AND s.enabled AND s.configured AND {}
-        GROUP BY j.link_id IS NOT NULL,j.wish_id IS NOT NULL,3,4,5,6",
+        GROUP BY j.link_id IS NOT NULL,j.wish_id IS NOT NULL,3,4,5,6,7",
+        super::ITEM_PRIORITY,
         queued()
     )))
     .bind(shop.id())
@@ -56,22 +58,26 @@ pub(super) async fn demand(pool: &SqlitePool, shop: Shop<'_>, t: i64) -> sqlx::R
     .await?;
     Ok(groups
         .into_iter()
-        .map(|(link, wish, preview, interval, pace, dead, count)| {
-            let kind = Kind::of(link, wish.as_deref());
-            let pace = if kind == Kind::Product { pace } else { 1.0 };
-            let backoff = if kind == Kind::Product {
-                dead_backoff(dead)
-            } else {
-                1
-            };
-            let interval = effective_interval(interval, preview, pace) * backoff;
-            let period = if kind == Kind::Discovery {
-                shop.discovery_every(interval)
-            } else {
-                kind.repeat_after(interval)
-            };
-            count as f64 * DAY as f64 / period as f64
-        })
+        .map(
+            |(link, wish, preview, interval, pace, dead, priority, count)| {
+                let kind = Kind::of(link, wish.as_deref());
+                let pace = if kind == Kind::Product { pace } else { 1.0 };
+                let backoff = if kind == Kind::Product {
+                    dead_backoff(dead)
+                } else {
+                    1
+                };
+                let interval = effective_interval(interval, preview, pace) * backoff;
+                let period = if kind == Kind::Discovery {
+                    shop.discovery_every(interval)
+                } else {
+                    // A dead link waits by its backoff alone, like a retry: the priority stretches successful runs.
+                    let priority = if backoff > 1 { 0 } else { priority };
+                    super::prioritized(kind.repeat_after(interval), priority)
+                };
+                count as f64 * DAY as f64 / period as f64
+            },
+        )
         .sum())
 }
 

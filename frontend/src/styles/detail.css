@@ -27,7 +27,7 @@
 .popover-panel.end {
   right: 0;
 }
-.popover-panel [role='menuitem'] {
+.popover-panel [role^='menuitem'] {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -40,12 +40,12 @@
   text-align: left;
   white-space: nowrap;
 }
-.popover-panel [role='menuitem'] svg {
+.popover-panel [role^='menuitem'] svg {
   width: 15px;
   height: 15px;
   color: var(--muted);
 }
-.popover-panel [role='menuitem']:hover:not(:disabled) {
+.popover-panel [role^='menuitem']:hover:not(:disabled) {
   background: var(--panel-3);
 }
 .popover-panel [role='menuitem'].danger,
@@ -817,6 +817,80 @@ dialog.link-review[open] {
 }
 .pill.pause-pill {
   color: var(--warn);
+}
+/* (1.3.0) Check priority: the menu with the three levels (a tick at the chosen one), the button when it is lowered. */
+.game-actions .slow-btn {
+  border-color: var(--line-2);
+  color: var(--text-2);
+  background: var(--panel-3);
+}
+.priority-menu {
+  min-width: 240px;
+}
+.priority-menu [role='menuitemradio'] {
+  align-items: flex-start;
+}
+.priority-menu [role='menuitemradio'] small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+/* A tick before the chosen entry of a choice menu (priority, tag filter); the others keep its room. */
+.popover-panel .menu-check {
+  flex: none;
+  visibility: hidden;
+}
+.priority-menu .menu-check {
+  margin-top: 2px;
+}
+.popover-panel [aria-checked='true'] .menu-check {
+  visibility: visible;
+  color: var(--accent);
+}
+.priority-menu .menu-note {
+  max-width: 240px;
+  margin: 4px 8px 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--t-xs);
+  white-space: normal;
+}
+/* (1.3.0) Own tags under the edition line: the tags, then "Tag" that opens the field. */
+.tag-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+}
+.tag-editor .tag-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px dashed var(--line-2);
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  font-size: var(--t-xs);
+  cursor: pointer;
+}
+.tag-editor .tag-open:hover:not(:disabled) {
+  color: var(--text);
+  border-color: var(--muted);
+}
+.tag-editor .tag-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.tag-editor .tag-add input {
+  width: 180px;
+  height: 28px;
+  font-size: var(--t-sm);
 }
 
 /* (1.1.3) Price outlook: a box of its own with a small chart. The arrow is the one of the wishlist (wishlist.css, .price-change). */

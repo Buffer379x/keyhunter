@@ -81,3 +81,16 @@ test('stored sorts are validated, and 0.6.1 modes still work', () => {
   assert.deepEqual(parseSort('name:up'), DEFAULT_SORT);
   assert.deepEqual(parseSort(null), DEFAULT_SORT);
 });
+
+test('1.3.0: Bestpreis sorts current prices first in both directions, then only last known ones, then none', () => {
+  const stale = { ...badge(500), stale: true };
+  const own: Record<string, RowFacts> = {
+    a: rowFacts(badge(1000), undefined),
+    b: rowFacts(stale, undefined),
+    c: rowFacts(badge(null), undefined),
+    d: rowFacts(badge(2000, 1500), undefined),
+  };
+  const order = (dir: SortDir) => sortWishlist(rows, own, { key: 'best', dir }).map(row => row.id);
+  assert.deepEqual(order('asc'), ['a', 'd', 'b', 'c']);
+  assert.deepEqual(order('desc'), ['d', 'a', 'b', 'c']);
+});

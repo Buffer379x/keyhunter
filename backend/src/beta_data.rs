@@ -143,7 +143,10 @@ mod tests {
         .await
         .unwrap();
         migrator.run(&mut snapshot).await.unwrap();
-        assert_eq!(version(&mut snapshot).await, 33);
+        assert_eq!(
+            version(&mut snapshot).await,
+            migrator.iter().map(|m| m.version).max().unwrap()
+        );
         let title: String = sqlx::query_scalar("SELECT title FROM wish")
             .fetch_one(&mut snapshot)
             .await

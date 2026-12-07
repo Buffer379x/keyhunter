@@ -63,7 +63,27 @@ test('row facts: saving only when the cheapest region is really cheaper', () => 
   assert.equal(cheaper.reached, true);
   assert.equal(rowFacts(badge(1875, 1875), undefined).saving, null, 'same price is no saving');
   assert.equal(rowFacts(badge(null, 990), undefined).saving, null, 'no target price, no saving');
-  assert.deepEqual(rowFacts(badge(null, 990), undefined).world, { cents: 990, other: null, region: 'IN', source: null, activation: 'confirmed', change: null });
+  assert.deepEqual(rowFacts(badge(null, 990), undefined).world, {
+    cents: 990,
+    other: null,
+    region: 'IN',
+    source: null,
+    activation: 'confirmed',
+    fitsTarget: true,
+    change: null,
+  });
+});
+test('1.3.0 Bestpreis: the cheaper of both prices, the key without VPN on a tie, never a price that is only the last known one', () => {
+  const vpn = { cents: 1290, region: 'AR', observed_at: 1, fits_target: false, activation: 'blocked' as const, source: 'driffle' };
+  const cheaper = rowFacts(badge(2890, null, { region: 'Europe', source: 'eneba', world: vpn }), undefined).best;
+  assert.deepEqual(cheaper, { cents: 1290, other: null, region: 'AR', source: 'driffle', vpn: true, stale: false, change: null });
+  const tie = rowFacts(badge(1290, null, { region: 'Europe', source: 'eneba', world: vpn }), undefined).best;
+  assert.deepEqual([tie?.cents, tie?.region, tie?.source, tie?.vpn], [1290, 'Europe', 'eneba', false]);
+  const stale = rowFacts(badge(990, null, { region: 'Europe', stale: true, world: vpn }), undefined).best;
+  assert.deepEqual([stale?.cents, stale?.vpn], [1290, true]);
+  const onlyStale = rowFacts(badge(990, null, { region: 'Europe', stale: true }), undefined).best;
+  assert.deepEqual([onlyStale?.cents, onlyStale?.stale, onlyStale?.vpn], [990, true, false]);
+  assert.equal(rowFacts(badge(null), undefined).best, null);
 });
 test('FUNC-03: no saving against a price that is only the last known one', () => {
   assert.equal(rowFacts(badge(2890, 1290), undefined).saving, 1600);
@@ -105,7 +125,9 @@ test('row facts: "Mit Gebühren" shows the estimated totals, compares estimate r
   assert.equal(base.reached, true, 'base rule against the base price');
   const total = rowFacts(fees, rule(1050), 'estimate');
   assert.deepEqual([total.price, total.other, total.source, total.stale, total.basis], [1090, 1000, 'eneba', true, 'estimate']);
-  assert.deepEqual(total.world, { cents: 880, other: 800, region: 'IN', source: 'eneba', activation: 'confirmed', change: null });
+  assert.deepEqual(total.world, { cents: 880, other: 800, region: 'IN', source: 'eneba', activation: 'confirmed', fitsTarget: true, change: null });
+  // The total without VPN is only the last known one: the best price is the cheapest region (1.3.0).
+  assert.deepEqual([total.best?.cents, total.best?.region, total.best?.vpn], [880, 'IN', false]);
   assert.equal(total.saving, null, 'the total is only the last known one: no saving (FUNC-03)');
   assert.deepEqual(total.trend, [null, 1090]);
   assert.equal(total.reached, false, 'a base rule does not compare with a total');
@@ -114,7 +136,7 @@ test('row facts: "Mit Gebühren" shows the estimated totals, compares estimate r
   const unknown = rowFacts(badge(1000, 800), undefined, 'estimate');
   assert.deepEqual([unknown.price, unknown.world, unknown.trend], [null, null, null]);
 });
-test('1.1.2: the last price change of Preis DE and Preis INT, none for a price that is only the last known one', () => {
+test('1.1.2: the last price change of Preis DE and Preis VPN, none for a price that is only the last known one', () => {
   const cheaper = { previous_cents: 2290, changed_at: 5 };
   const world = {
     cents: 990,
@@ -294,7 +316,7 @@ test('fetch KPI reports a pause of the automatic checks', () => {
   assert.equal(fetchKpi({ paused_at: null, shops: [shop], errors_24h: 0, recent_runs: [] })?.paused, false);
 });
 
-test('list filter: titles, and shop names keep the rows where that shop is cheapest (Preis DE or INT)', () => {
+test('list filter: titles, and shop names keep the rows where that shop is cheapest (Preis DE or VPN)', () => {
   const names = { eneba: 'Eneba', driffle: 'Driffle' };
   assert.deepEqual(filterShops('eneba', names), ['eneba']);
   assert.deepEqual(filterShops(' DRIF ', names), ['driffle']);

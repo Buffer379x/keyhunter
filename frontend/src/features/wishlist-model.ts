@@ -37,6 +37,22 @@ export interface RowFacts {
     region: string | null;
     source: string | null;
     activation: 'confirmed' | 'blocked' | 'unknown' | null;
+    /** The offer can be bought for the target country (activation confirmed there, same market). */
+    fitsTarget: boolean;
+    change: PriceChange | null;
+  } | null;
+  /**
+   * "Bestpreis" (1.3.0): the cheaper of the target-country price and the cheapest region; on a tie the key without VPN.
+   * A target-country price that is only the last known one is no comparison: then the cheapest region, else that price.
+   * `vpn` tells whether activating it likely needs a VPN connection.
+   */
+  best: {
+    cents: number;
+    other: number | null;
+    region: string | null;
+    source: string | null;
+    vpn: boolean;
+    stale: boolean;
     change: PriceChange | null;
   } | null;
   /** Cents the cheapest region saves against `price` (only when it is really cheaper). */
@@ -76,6 +92,7 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
           region: best.region,
           source: best.source ?? null,
           activation: best.activation,
+          fitsTarget: !!best.fits_target,
           change: best.change ?? null,
         }
       : null;
@@ -87,20 +104,30 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
   const trend = days && days.some(value => value !== null) ? days : null;
   const change = (basis === 'estimate' ? fees?.change : badge?.change) ?? null;
   const reachable = price !== null && comparable(rule, basis);
+  const source = price === null ? null : ((basis === 'estimate' ? fees?.source : badge?.source) ?? null);
+  const region = price === null ? null : ((basis === 'estimate' ? fees?.region : badge?.region) ?? null);
+  const lastChange = price !== null && !stale ? change : null;
+  const bestPrice: RowFacts['best'] =
+    world && (price === null || stale || world.cents < price)
+      ? { cents: world.cents, other: world.other, region: world.region, source: world.source, vpn: !world.fitsTarget, stale: false, change: world.change }
+      : price !== null
+        ? { cents: price, other, region, source, vpn: false, stale, change: lastChange }
+        : null;
   return {
     price,
     other,
-    source: price === null ? null : ((basis === 'estimate' ? fees?.source : badge?.source) ?? null),
-    region: price === null ? null : ((basis === 'estimate' ? fees?.region : badge?.region) ?? null),
+    source,
+    region,
     stale,
     world,
+    best: bestPrice,
     saving,
     share: saving !== null ? saving / price! : null,
     target,
     reached: reachable && price <= rule!.target_cents!,
     over: reachable && price > rule!.target_cents! ? price - rule!.target_cents! : null,
     trend,
-    change: price !== null && !stale ? change : null,
+    change: lastChange,
     basis,
   };
 }

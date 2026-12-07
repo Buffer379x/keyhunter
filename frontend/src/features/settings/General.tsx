@@ -6,6 +6,7 @@ import { SettingsPanel } from './parts';
 import type { SettingsDraft } from './draft';
 import WishlistColumns from './WishlistColumns';
 import OffersColumns from './OffersColumns';
+import TagSettings from './TagSettings';
 
 /** The column settings of both tables in one panel (0.8.3), one tab each. */
 function TableColumns({ settings, edit }: { settings: Settings; edit: SettingsDraft['edit'] }) {
@@ -113,6 +114,7 @@ export default function General({
       </SettingsPanel>
 
       <TableColumns settings={settings} edit={edit} />
+      <TagSettings />
     </>
   );
 }

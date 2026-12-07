@@ -60,7 +60,7 @@ export default function Popover({
       if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
     };
     document.addEventListener('pointerdown', outside);
-    if (menu) root.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
+    if (menu) root.current?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)')?.focus();
     return () => document.removeEventListener('pointerdown', outside);
   }, [open, menu]);
   function keys(event: KeyboardEvent) {
@@ -70,7 +70,7 @@ export default function Popover({
       return;
     }
     if (!menu || !open || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
-    const items = [...(root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])];
+    const items = [...(root.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? [])];
     if (!items.length) return;
     event.preventDefault();
     const at = items.indexOf(document.activeElement as HTMLElement);

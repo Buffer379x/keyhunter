@@ -1,6 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { IMPORT_CHUNK, IMPORT_MAX_ENTRIES, importInChunks, importSummary, mergeReports, parseWishlistFile } from '../src/features/wishlist-import.ts';
+import {
+  IMPORT_CHUNK,
+  IMPORT_CHUNK_BYTES,
+  IMPORT_MAX_ENTRIES,
+  chunks,
+  importInChunks,
+  importSummary,
+  mergeReports,
+  parseWishlistFile,
+} from '../src/features/wishlist-import.ts';
 import type { ImportEntryResult, ImportReport } from '../src/features/wishlist-import.ts';
 
 const report = (counts: Partial<ImportReport['counts']>, title = 'x'): ImportReport => ({
@@ -13,6 +22,23 @@ test('the file the export writes is accepted as it is', () => {
   const item = { title: 'Forza Horizon 5', platform: 'Xbox Series X|S', igdb_id: 141503, kind: 'base_game', verification: 'catalog' };
   const file = JSON.stringify({ version: 1, exported_at: '2026-11-23T00:00:00.000Z', items: [item] });
   assert.deepEqual(parseWishlistFile(file), { items: [item] });
+});
+
+test('1.3.0: requests are split by entries and by size, so long titles with many tags stay under the server limit', () => {
+  const short = Array.from({ length: 250 }, (_, n) => ({ title: `Spiel ${n}`, platform: 'Xbox One' }));
+  assert.deepEqual(
+    chunks(short).map(chunk => chunk.length),
+    [IMPORT_CHUNK, IMPORT_CHUNK, 50],
+  );
+  const long = Array.from({ length: 100 }, (_, n) => ({
+    title: `${'語'.repeat(120)} ${n}`,
+    platform: 'Xbox One',
+    tags: Array.from({ length: 10 }, (_, k) => `${'標'.repeat(29)}${k}`),
+  }));
+  const split = chunks(long);
+  assert.ok(split.length > 1);
+  assert.equal(split.flat().length, 100);
+  for (const chunk of split) assert.ok(new TextEncoder().encode(JSON.stringify(chunk)).length <= IMPORT_CHUNK_BYTES + chunk.length);
 });
 
 test('other files are refused with a reason: no JSON, other format, other version, too many entries', () => {
