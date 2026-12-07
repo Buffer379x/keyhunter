@@ -183,8 +183,13 @@ pub async fn create_app_with_catalog(
     create_app_inner(config, catalog, false).await
 }
 
-/// Opens the database (owner-only file), backs it up before pending migrations and applies them.
-async fn open_database(config: &config::Config) -> Result<SqlitePool> {
+/// Connections of the background services (shop workers, notifications, edition preparation): their own pool, so
+/// writers waiting for the write lock can never take the connections page requests need (1.2.3).
+const BACKGROUND_CONNECTIONS: u32 = 4;
+
+/// Opens the database (owner-only file), backs it up before pending migrations and applies them. Returns the pool of
+/// the web requests and the options for further pools on the same file.
+async fn open_database(config: &config::Config) -> Result<(SqlitePool, SqliteConnectOptions)> {
     if !config.data_dir.exists() {
         fs::create_dir_all(&config.data_dir).context("Cannot create data directory")?;
         fs::set_permissions(&config.data_dir, fs::Permissions::from_mode(0o700))?;
@@ -203,12 +208,12 @@ async fn open_database(config: &config::Config) -> Result<SqlitePool> {
         .journal_mode(SqliteJournalMode::Wal)
         .synchronous(SqliteSynchronous::Normal)
         .busy_timeout(Duration::from_secs(5));
-    // WAL lets readers run next to the one writer. Background writers wait up to the busy timeout for the write
-    // lock and hold a connection meanwhile; with four connections they could take all of them and page requests
-    // waited for a free one (1.2.2). Eight leave room for the web UI.
+    // WAL lets readers run next to the one writer. A writer waits up to the busy timeout for the write lock and holds
+    // its connection meanwhile; up to 1.2.1 the background services shared four connections with the page requests
+    // and could take all of them. Since 1.2.3 they have their own pool ([`BACKGROUND_CONNECTIONS`]).
     let pool = SqlitePoolOptions::new()
         .max_connections(8)
-        .connect_with(options)
+        .connect_with(options.clone())
         .await?;
     let migrator = sqlx::migrate!("./migrations");
     let backup = backup_before_migration(&pool, &migrator, &config.data_dir).await?;
@@ -231,7 +236,7 @@ async fn open_database(config: &config::Config) -> Result<SqlitePool> {
         )
         .await;
     }
-    Ok(pool)
+    Ok((pool, options))
 }
 
 /// The setup code file: `KEYHUNTER_BOOTSTRAP_FILE`, or `bootstrap-token` in the data directory.
@@ -273,7 +278,7 @@ async fn create_app_inner(
     run_background: bool,
 ) -> Result<Router> {
     config.validate()?;
-    let pool = open_database(&config).await?;
+    let (pool, options) = open_database(&config).await?;
     // The start entry also prunes entries older than seven days.
     eventlog::record(
         &pool,
@@ -322,9 +327,26 @@ async fn create_app_inner(
         trend_cache: Default::default(),
     });
     if run_background {
-        jobs::start(&state.pool, Arc::clone(&state.heartbeat));
-        edition_tracking::start(&state);
-        alerts::start(&state.pool, notifier);
+        let background = SqlitePoolOptions::new()
+            .max_connections(BACKGROUND_CONNECTIONS)
+            .connect_lazy_with(options);
+        // Edition preparation runs on the same state as its request handler, with the background pool.
+        let editions = Arc::new(AppState {
+            config: config.clone(),
+            pool: background.clone(),
+            bootstrap_file: state.bootstrap_file.clone(),
+            password_slots: Arc::clone(&state.password_slots),
+            login_throttle: Default::default(),
+            catalog: Arc::clone(&state.catalog),
+            notifier: Arc::clone(&notifier),
+            heartbeat: Arc::clone(&state.heartbeat),
+            custom_tests: Default::default(),
+            background: true,
+            trend_cache: Default::default(),
+        });
+        jobs::start(&background, Arc::clone(&state.heartbeat));
+        edition_tracking::start(&editions);
+        alerts::start(&background, notifier);
     }
     let api = public_api()
         .merge(protected_api(&state))
@@ -501,7 +523,7 @@ pub async fn reset_owner(config: &config::Config) -> Result<OwnerReset> {
             "Run this as the owner of the data directory, like the service (Unraid: docker exec --user 10001:10001 …)"
         );
     }
-    let pool = open_database(config).await?;
+    let (pool, _) = open_database(config).await?;
     let setup_file = bootstrap_path(config);
     // The new code first: if it cannot be written, the owner stays.
     write_private(&setup_file, random_token()?.as_bytes())

@@ -35,7 +35,7 @@ test('columns can be hidden, and either the button, the title or the cover opens
 
   await navTo(page, 'Wunschliste');
   const head = wishlistTable(page).locator('thead th');
-  await expect(head).toHaveText(['Spiel', /^Preis [A-Z]{2}$/, 'Preis INT', 'Ersparnis', 'Status']);
+  await expect(head).toHaveText(['Spiel', /^Preis [A-Z]{2}$/, 'Preis VPN', 'Ersparnis', 'Status']);
   const row = wishlistRows(page).first();
   await expect(row.getByRole('button', { name: /^Details zu / })).toHaveCount(0);
   await expect(row.locator('.cover-open')).toHaveCount(0);
@@ -83,7 +83,7 @@ test('Preis DE and Preis INT show only the shop under the price', async ({ page 
   }));
   await backToList(page);
   const row = wishlistRows(page).first();
-  await expect(wishlistTable(page).locator('thead th').nth(2)).toHaveText('Preis INT');
+  await expect(wishlistTable(page).locator('thead th').nth(2)).toHaveText('Preis VPN');
   await expect(row.locator('.c-de .wl-sub')).toHaveText('Eneba');
   await expect(row.locator('.c-world .wl-sub')).toHaveText('Driffle');
   await expect(row.locator('.c-world')).toContainText('12,90');

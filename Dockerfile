@@ -8,7 +8,7 @@ RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-FROM rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea AS backend
+FROM rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS backend
 WORKDIR /build/backend
 COPY backend/ ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry cargo build --release --locked \
@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry cargo build --release --
 
 # Distroless (SEC-05): glibc, CA certificates and the binary, no shell and no package manager. The start logic of the
 # container (user checks, Unraid data preparation, privilege drop) is part of the binary: backend/src/container.rs.
-FROM gcr.io/distroless/cc-debian13:latest@sha256:dac90a25ffe03ebaace90cda886b081e61ab6cd77ac47eda51f7bcc15c320765 AS runtime
+FROM gcr.io/distroless/cc-debian13:latest@sha256:2ff50a5ca32d33e00b1889977ea63e1baec14ae20cc6e0d4eb7559cf788934a0 AS runtime
 COPY --from=backend --chown=10001:10001 /rootfs/ /
 COPY --from=backend /build/backend/target/release/keyhunter /app/keyhunter
 COPY --from=frontend /build/frontend/dist/ /app/frontend/
@@ -27,7 +27,7 @@ ENV KEYHUNTER_BETA=$KEYHUNTER_BETA \
     KEYHUNTER_FRONTEND_DIR=/app/frontend \
     RUST_LOG=keyhunter=info
 USER 10001:10001
-LABEL org.opencontainers.image.version="1.2.2" \
+LABEL org.opencontainers.image.version="1.2.3" \
       org.opencontainers.image.source="https://github.com/Buffer379x/keyhunter" \
       org.opencontainers.image.title="KeyHunter"
 WORKDIR /app

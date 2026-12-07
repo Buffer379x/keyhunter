@@ -562,7 +562,7 @@
     min-width: 44px;
     min-height: 44px;
   }
-  /* Short labels ("DE", "INT") stay pills instead of circles. */
+  /* Short labels ("DE", "VPN") stay pills instead of circles. */
   .seg button {
     min-width: 56px;
   }

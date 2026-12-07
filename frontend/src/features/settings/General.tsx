@@ -52,7 +52,10 @@ export default function General({
             <span className="with-help">
               <label htmlFor="target-country">Zielland</label>
               <Help label="Hilfe zum Zielland">
-                <span>Der beste Preis gilt für dieses Land. Die Wunschliste zeigt immer diesen Preis und daneben die günstigste Region weltweit.</span>
+                <span>
+                  Der beste Preis gilt für dieses Land. Die Wunschliste zeigt immer diesen Preis (ohne VPN) und daneben als „Preis VPN“ die günstigste Region
+                  weltweit.
+                </span>
                 <span>
                   Abgefragt werden alle Regionen gleich, das Zielland wird nicht bevorzugt. Ob ein Key im Zielland aktivierbar ist, prüft KeyHunter für jedes
                   Land einzeln anhand der Länderliste des Shops.
@@ -81,7 +84,7 @@ export default function General({
             <span className="with-help">
               <span id="trend-arrows-label">Preispfeile</span>
               <Help label="Hilfe zu den Preispfeilen">
-                <span>Der Pfeil vor „Preis {target ?? 'DE'}“ und „Preis INT“ in der Wunschliste zeigt die letzte Änderung des Preises.</span>
+                <span>Der Pfeil vor „Preis {target ?? 'DE'}“ und „Preis VPN“ in der Wunschliste zeigt die letzte Änderung des Preises.</span>
                 <span>
                   „Wie der Preis“: Der Pfeil zeigt in die Richtung des Preises, grün nach unten heißt günstiger. „Besser oder schlechter“: grün nach oben heißt
                   günstiger, rot nach unten teurer.

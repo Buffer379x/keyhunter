@@ -1,6 +1,6 @@
 /* Warenkorb (0.8.0): the games, then the totals by shop. Tokens only. */
 /* (0.9.1) The games on the left, the totals on the right again, once the page is wide enough for the whole table next to
- * them (DE/INT sits under the shop since 0.9.1, so the remove button never needs scrolling); below that one column. */
+ * them (DE/VPN sits under the shop since 0.9.1, so the remove button never needs scrolling); below that one column. */
 .cart-page {
   container-type: inline-size;
 }
@@ -58,7 +58,7 @@
     flex-direction: row;
   }
 }
-/* Per entry (0.8.1): the shop ("Günstigster" or a fixed one) with the region of the counted offer, and DE/INT. */
+/* Per entry (0.8.1): the shop ("Günstigster" or a fixed one) with the region of the counted offer, and DE/VPN. */
 .cart-page .cart-table td.c-shop select {
   width: auto;
   min-width: 150px;

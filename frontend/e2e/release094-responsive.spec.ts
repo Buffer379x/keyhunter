@@ -104,7 +104,7 @@ for (const vp of viewports) {
       expect(cards.title, 'the title keeps its room on the card').toBeGreaterThan(150);
       expect(cards.overlaps, 'overlapping texts on a card').toBe(0);
       // The prices carry their label on the card.
-      await expect(rows.first().locator('td.c-world')).toHaveAttribute('data-label', 'Preis INT');
+      await expect(rows.first().locator('td.c-world')).toHaveAttribute('data-label', 'Preis VPN');
     });
 
     test('RESP-02 / RESP-09: the offers fit their box with every "Zum Shop" and cart button in view', async ({ page }) => {

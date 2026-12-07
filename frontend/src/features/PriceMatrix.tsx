@@ -181,7 +181,7 @@ export default function PriceMatrix({
           </div>
           <div className="tip-r">
             <i className="w" />
-            INT{active.world?.region && <span className="tip-reg">{regionCode(active.world.region)}</span>}
+            VPN{active.world?.region && <span className="tip-reg">{regionCode(active.world.region)}</span>}
             <b className={active.world ? undefined : 'none'}>{active.world ? money(active.world.cents) : 'keine Messung'}</b>
           </div>
           <div className="tip-r">
@@ -200,7 +200,7 @@ export default function PriceMatrix({
             <tr>
               <th scope="col">Zeitraum</th>
               <th scope="col">{country}</th>
-              <th scope="col">Günstigste Region weltweit (INT)</th>
+              <th scope="col">Günstigste Region weltweit (VPN)</th>
             </tr>
           </thead>
           <tbody>

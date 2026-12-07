@@ -125,7 +125,7 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
 
   const sums = entries ? cartSums(entries) : null;
   const homeLabel = `Preis ${code || 'Zielland'}`;
-  /** An entry's shop and scope (0.8.1). DE/INT keeps the shop it shows, so a cheapest-shop entry then keeps that shop. */
+  /** An entry's shop and scope (0.8.1). DE/VPN keeps the shop it shows, so a cheapest-shop entry then keeps that shop. */
   const choose = (line: CartLine, next: { source?: string | null; scope?: CartScope }) => {
     const source = next.source !== undefined ? next.source : (line.item.source ?? entryShop(line.item));
     // "Günstigster Shop" is the cheapest variant of any region, like the button on the game page.
@@ -148,8 +148,8 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
           <>
             <span>Die Preise kommen aus den letzten Shop-Abfragen und aktualisieren sich von selbst.</span>
             <span>
-              „Günstigster“ nimmt je Spiel das günstigste Angebot nach Key-Preis, egal welcher Shop und welche Region. {code || 'Zielland'} zählt nur im
-              Zielland aktivierbare Keys des gewählten Shops, INT die günstigste Region dieses Shops.
+              „Günstigster“ nimmt je Spiel das günstigste Angebot nach Key-Preis, egal welcher Shop und welche Region. {code || 'Zielland'} zählt nur im ohne
+              VPN aktivierbare Keys des gewählten Shops, VPN die günstigste Region dieses Shops, für die du meist eine VPN-Verbindung brauchst.
             </span>
           </>
         }
@@ -238,7 +238,7 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                               </option>
                             ))}
                           </select>
-                          {/* 0.9.1: DE/INT under the shop, one column less, so the table fits next to the totals. */}
+                          {/* 0.9.1: DE/VPN (INT until 1.2.2) under the shop, one column less, so the table fits next to the totals. */}
                           <span className="cart-scope">
                             <Seg
                               label={`Preisgrundlage für ${name}`}
@@ -246,7 +246,7 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                               onChange={scope => choose(line, { scope })}
                               options={[
                                 { value: 'home', label: code || 'Ziel', disabled: busy },
-                                { value: 'world', label: 'INT', disabled: busy },
+                                { value: 'world', label: 'VPN', disabled: busy },
                               ]}
                             />
                             {line.base !== null && reg && (

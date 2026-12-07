@@ -141,6 +141,14 @@ export default function PriceTab({ view, rows, summary, basis, onBasis, hasEstim
                   </span>
                 )}
                 <div className="chips">
+                  {/* 1.2.3: the region of the best key without VPN (the target country, Europe, Global …). */}
+                  {targetCents !== null && targetRow && (
+                    <Reg
+                      code={regionCode(targetRow.link.product?.region)}
+                      home={regionCode(targetRow.link.product?.region) === code}
+                      title={regionName(targetRow)}
+                    />
+                  )}
                   {targetCents !== null && <StatePill state="valid">in {code} aktivierbar</StatePill>}
                   {targetCents !== null && reached && <StatePill state="reached" />}
                   {targetCents === null && view?.last_known && <StatePill state="stale">Veraltet · {relativeTime(view.last_known.observed_at)}</StatePill>}
@@ -182,7 +190,7 @@ export default function PriceTab({ view, rows, summary, basis, onBasis, hasEstim
                 )}
               </div>
               <div className="compare-side world">
-                <Label>Günstigste Region · INT</Label>
+                <Label>Günstigste Region · VPN</Label>
                 {world ? (
                   <>
                     <BigPrice cents={world.price} world />
@@ -429,7 +437,7 @@ export function Legend({ code, target, targetLabel }: { code: string; target: nu
       </span>
       <span>
         <i className="w" />
-        INT
+        VPN
       </span>
       {target !== null && (
         <span>

@@ -6,7 +6,7 @@ import type { AlertEvent, FetchStatusResponse, PriceBadgeData, PriceChange, Wish
  * a value that cannot be derived is `null` (or an empty tick list) and the page leaves it out.
  */
 
-/** Share below the target-country price from which the cheapest region counts as "Weltweit günstiger". */
+/** Share below the target-country price from which the cheapest region counts as "Mit VPN günstiger" ("Weltweit günstiger" until 1.2.2). */
 export const WORLD_SHARE = 0.2;
 
 /** The part of an alarm rule the list needs (see PriceAlerts.Rule). */
@@ -27,6 +27,8 @@ export interface RowFacts {
   other: number | null;
   /** Shop of `price`, and whether it is only the last known one. */
   source: string | null;
+  /** Region of `price` (the target country, Europe, Global …), shown as a flag since 1.2.3. */
+  region: string | null;
   stale: boolean;
   /** Cheapest current offer of any region; `other` as above. */
   world: {
@@ -89,6 +91,7 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
     price,
     other,
     source: price === null ? null : ((basis === 'estimate' ? fees?.source : badge?.source) ?? null),
+    region: price === null ? null : ((basis === 'estimate' ? fees?.region : badge?.region) ?? null),
     stale,
     world,
     saving,
@@ -104,7 +107,7 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
 
 /**
  * Shops named by the filter text (0.7.4): every shop whose name starts with it, from three letters on ("eneb", "Driffle").
- * The list then also shows the rows where such a shop has the cheapest price, in Preis DE or Preis INT.
+ * The list then also shows the rows where such a shop has the cheapest price, in Preis DE or Preis VPN.
  */
 export function filterShops(text: string, names: Record<string, string>): string[] {
   const query = text.trim().toLocaleLowerCase('de-DE');
@@ -187,7 +190,7 @@ interface CheaperKpi {
   best: Row | null;
   ticks: number[];
 }
-/** "Weltweit günstiger": rows whose cheapest region is at least 20 % below the target-country price, the biggest saving and the sorted savings. */
+/** "Mit VPN günstiger": rows whose cheapest region is at least 20 % below the target-country price, the biggest saving and the sorted savings. */
 export function cheaperKpi(rows: Row[]): CheaperKpi {
   const cheaper = rows.filter(row => isWorldCheaper(row.facts));
   const best = rows.reduce<Row | null>((top, row) => (row.facts.saving !== null && (top === null || row.facts.saving > top.facts.saving!) ? row : top), null);

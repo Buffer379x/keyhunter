@@ -6,7 +6,7 @@ export type WishlistColumn = (typeof WISHLIST_COLUMNS)[number];
 export const columnNames: Record<WishlistColumn, string> = {
   game: 'Spiel (Cover und Titel)',
   price: 'Preis im Zielland',
-  world: 'Preis INT',
+  world: 'Preis VPN',
   save: 'Ersparnis',
   target: 'Ziel',
   status: 'Status',

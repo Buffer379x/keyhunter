@@ -203,7 +203,7 @@ test('another EU target country follows the same rules and every label names it'
   await expect(page.getByRole('columnheader', { name: /Preis AT/ })).toBeVisible();
   await expect(page.getByRole('columnheader', { name: /Preis DE/ })).toHaveCount(0);
   await page.goto('/?view=cart');
-  await expect(page.getByRole('radiogroup', { name: /^Preisgrundlage für / }).getByRole('radio')).toHaveText(['AT', 'INT']);
+  await expect(page.getByRole('radiogroup', { name: /^Preisgrundlage für / }).getByRole('radio')).toHaveText(['AT', 'VPN']);
   await expect(page.getByRole('main')).not.toContainText(/\bDE\b/);
 });
 
