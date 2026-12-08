@@ -172,7 +172,7 @@ test('KPI tiles, filter chips, row details and row → game → back keep filter
   await expect(row(forza).locator('.c-world')).toHaveText('12,90 €');
   await expect(row(forza).locator('.c-world .reg.flag img')).toBeVisible();
   await expect(row(forza).locator('.c-world .reg')).toHaveAttribute('aria-label', 'Indien');
-  await expect(row(forza).locator('.c-save .save.big')).toHaveText('−16,00 €');
+  await expect(row(forza).locator('.c-save .save.gain')).toHaveText('−16,00 €');
   await expect(row(forza).locator('.c-save')).toContainText('−55 %');
   await expect(row(forza).locator('.c-target')).toHaveText('29,00 €');
   await expect(row(forza).locator('.c-status')).toHaveText('Ziel erreicht');

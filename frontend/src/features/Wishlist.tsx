@@ -616,7 +616,7 @@ export default function Wishlist({
               ) : (
                 <>
                   <span>bis</span>
-                  <span className="hot">
+                  <span className="gain">
                     −{formatPrice(best.facts.saving!)} · {shortTitle(itemName(best.item))}
                   </span>
                 </>

@@ -97,7 +97,7 @@ test('FUNC-03 / FUNC-12: stale, failed and unknown offers show no saving and no 
   await expect(row(/Indien/)).toContainText('veraltet');
   await expect(row(/Türkei/)).toContainText('Abruffehler');
   await expect(row(/Brasilien/)).toContainText('Verfügbarkeit unbekannt');
-  await expect(row(/Peru/).locator('.save.big')).toContainText('−');
+  await expect(row(/Peru/).locator('.save.gain')).toContainText('−');
   await expect(page.getByText('nicht in DE gültig')).toHaveCount(0);
 });
 

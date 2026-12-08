@@ -347,7 +347,7 @@ export default function WishlistRow({
       <td key="save" className="c-save r">
         {facts.saving !== null ? (
           <>
-            <span className={`save${facts.share! >= WORLD_SHARE - 1e-9 ? ' big' : ''}`}>−{formatPrice(facts.saving)}</span>
+            <span className={`save${facts.share! >= WORLD_SHARE - 1e-9 ? ' gain' : ''}`}>−{formatPrice(facts.saving)}</span>
             <div className="save-pct muted mono">−{Math.round(facts.share! * 100)} %</div>
           </>
         ) : facts.surcharge !== null ? (

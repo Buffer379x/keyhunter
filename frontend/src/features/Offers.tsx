@@ -238,7 +238,7 @@ export default function OffersTab({
                       ) : Math.abs(diff) < 1 ? (
                         <span className="save none">bester</span>
                       ) : (
-                        <span className={diff < 0 ? 'save big' : 'save none'}>
+                        <span className={diff < 0 ? 'save gain' : 'save none'}>
                           {diff < 0 ? '−' : '+'}
                           {money(Math.abs(diff))}
                         </span>
