@@ -59,6 +59,12 @@ export interface RowFacts {
   saving: number | null;
   /** `saving` as a share of `price` (0..1). */
   share: number | null;
+  /**
+   * 1.3.1: when the target-country price is the cheapest, the cents the cheapest offer with VPN costs more ("Aufpreis");
+   * null when there is a saving, no current price to compare or the setting `surcharge` is off. `surchargeShare` against `price`.
+   */
+  surcharge: number | null;
+  surchargeShare: number | null;
   /** Alarm target in cents (target rules only, enabled or not). */
   target: number | null;
   /** Enabled base-price target met by the current price. */
@@ -78,7 +84,7 @@ const positive = (cents: number | null | undefined) => (typeof cents === 'number
 const comparable = (rule: TargetRule | null | undefined, basis: PriceBasis) =>
   !!rule && rule.enabled && rule.mode === 'target' && rule.basis === basis && rule.target_cents !== null;
 
-export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | null | undefined, basis: PriceBasis = 'base'): RowFacts {
+export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | null | undefined, basis: PriceBasis = 'base', showSurcharge = true): RowFacts {
   const fees = basis === 'estimate' ? badge?.with_fees : undefined;
   const priced = !!badge && badge.state === 'price';
   const price = !priced ? null : basis === 'estimate' ? positive(fees?.cents) : positive(badge!.cents);
@@ -99,6 +105,8 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
   // A saving against a price that is only the last known one would be invented (FUNC-03).
   const stale = price !== null && !!(basis === 'estimate' ? fees?.stale : badge?.stale);
   const saving = price !== null && !stale && world !== null && world.cents < price ? price - world.cents : null;
+  const vpn = positive(basis === 'estimate' ? fees?.vpn_cents : badge?.vpn_cents);
+  const surcharge = showSurcharge && price !== null && !stale && saving === null && vpn !== null && vpn > price ? vpn - price : null;
   const target = rule && rule.mode === 'target' ? rule.target_cents : null;
   const days = basis === 'estimate' ? fees?.trend : badge?.trend;
   const trend = days && days.some(value => value !== null) ? days : null;
@@ -123,6 +131,8 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
     best: bestPrice,
     saving,
     share: saving !== null ? saving / price! : null,
+    surcharge,
+    surchargeShare: surcharge !== null ? surcharge / price! : null,
     target,
     reached: reachable && price <= rule!.target_cents!,
     over: reachable && price > rule!.target_cents! ? price - rule!.target_cents! : null,

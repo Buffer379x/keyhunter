@@ -357,6 +357,12 @@
                         "kind": "array"
                       }
                     },
+                    "vpn_cents": {
+                      "required": true,
+                      "shape": {
+                        "nullable": true
+                      }
+                    },
                     "with_fees": {
                       "required": true,
                       "shape": {
@@ -452,6 +458,12 @@
                                 ]
                               },
                               "kind": "array"
+                            }
+                          },
+                          "vpn_cents": {
+                            "required": true,
+                            "shape": {
+                              "nullable": true
                             }
                           },
                           "world": {

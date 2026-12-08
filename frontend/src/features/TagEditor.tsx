@@ -1,112 +1,149 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, TAGS_CHANGED } from '../api';
 import type { Tag, TagRef } from '../api';
 import { Button, Icon, TagChip } from '../components';
+import Popover from './Popover';
 
 /** Tags of one game at most (the server refuses more). */
 const TAGS_PER_WISH = 10;
 
+/** A change of a game's tags: new names, existing tags by id, tags to take off by id. */
+export type TagChange = { add?: string[]; add_ids?: number[]; remove?: number[] };
+
 /**
- * The own tags of a game on its page (1.3.0): each with a × to take it off, and "Tag" opens a field with the existing
- * tags as suggestions; a new name becomes a new tag (its colour comes from the palette, the settings change it).
+ * "Tags" among the actions of the game page (1.3.1, next to the priority): a box with every existing tag to tick or untick,
+ * and a field whose name becomes a new tag (its colour comes from the palette, the settings change it). The head of the page
+ * shows the game's tags in the size of the pills. One change at a time, also across closing and opening the box, so an
+ * older answer never overwrites a newer one.
  */
-export default function TagEditor({ tags, onSave }: { tags: TagRef[]; onSave: (change: { add?: string[]; remove?: number[] }) => Promise<boolean> }) {
-  const [adding, setAdding] = useState(false);
-  const [name, setName] = useState('');
+export default function TagEditor({ tags, onSave }: { tags: TagRef[]; onSave: (change: TagChange) => Promise<boolean> }) {
   const [busy, setBusy] = useState(false);
-  const [known, setKnown] = useState<Tag[]>([]);
+  // The tick the owner just set, shown until the server answers (taken back when it refuses).
+  const [ticking, setTicking] = useState<{ id: number; on: boolean } | null>(null);
+  const saving = useRef(false);
+  async function save(change: TagChange) {
+    if (saving.current) return false;
+    saving.current = true;
+    setBusy(true);
+    try {
+      return await onSave(change);
+    } finally {
+      saving.current = false;
+      setBusy(false);
+      setTicking(null);
+    }
+  }
+  function tick(tag: TagRef, on: boolean) {
+    if (saving.current) return;
+    setTicking({ id: tag.id, on });
+    void save(on ? { add_ids: [tag.id] } : { remove: [tag.id] });
+  }
+  return (
+    <Popover
+      align="end"
+      triggerLabel={tags.length ? `Tags, ${tags.length} vergeben` : 'Tags'}
+      triggerClassName="btn"
+      panelClassName="tag-menu"
+      trigger={
+        <>
+          <Icon name="tag" />
+          Tags
+        </>
+      }
+    >
+      {() => <TagMenu tags={tags} busy={busy} ticking={ticking} onTick={tick} onSave={save} />}
+    </Popover>
+  );
+}
+
+function TagMenu({
+  tags,
+  busy,
+  ticking,
+  onTick,
+  onSave,
+}: {
+  tags: TagRef[];
+  busy: boolean;
+  ticking: { id: number; on: boolean } | null;
+  onTick: (tag: TagRef, on: boolean) => void;
+  onSave: (change: TagChange) => Promise<boolean>;
+}) {
+  const [known, setKnown] = useState<Tag[] | null>(null);
+  const [name, setName] = useState('');
   const input = useRef<HTMLInputElement>(null);
-  const opener = useRef<HTMLButtonElement>(null);
-  const listId = useId();
   useEffect(() => {
-    if (!adding) return;
     let alive = true;
-    api<Tag[]>('/tags')
-      .then(all => alive && setKnown(all))
-      .catch(() => {
-        /* Suggestions only; a new name still works. */
-      });
-    input.current?.focus();
+    const load = () =>
+      api<Tag[]>('/tags').then(
+        all => alive && setKnown(all),
+        () => alive && setKnown(current => current ?? []),
+      );
+    void load();
+    window.addEventListener(TAGS_CHANGED, load);
     return () => {
       alive = false;
+      window.removeEventListener(TAGS_CHANGED, load);
     };
-  }, [adding]);
+  }, []);
   useEffect(() => {
-    const reload = () => adding && api<Tag[]>('/tags').then(setKnown, () => undefined);
-    window.addEventListener(TAGS_CHANGED, reload);
-    return () => window.removeEventListener(TAGS_CHANGED, reload);
-  }, [adding]);
+    if (known && known.length === 0) input.current?.focus();
+  }, [known]);
 
-  async function save(change: { add?: string[]; remove?: number[] }) {
-    setBusy(true);
-    const ok = await onSave(change);
-    setBusy(false);
-    return ok;
-  }
-  async function add(event: FormEvent) {
+  async function create(event: FormEvent) {
     event.preventDefault();
     const clean = name.split(/\s+/).filter(Boolean).join(' ');
-    if (!clean) return;
+    if (!clean || busy) return;
     if (tags.some(tag => tag.name.toLowerCase() === clean.toLowerCase())) {
       setName('');
       return;
     }
-    if (await save({ add: [clean] })) {
-      setName('');
-      input.current?.focus();
-    }
-  }
-  function close() {
-    setAdding(false);
-    setName('');
-    window.setTimeout(() => opener.current?.focus());
+    if (await onSave({ add: [clean] })) setName('');
   }
   const full = tags.length >= TAGS_PER_WISH;
-  const suggestions = known.filter(tag => !tags.some(own => own.id === tag.id));
+  // Every tag that exists, plus the game's own ones the list has not loaded yet; by name.
+  const all = [...(known ?? []), ...tags.filter(own => !known?.some(tag => tag.id === own.id))].sort((a, b) =>
+    a.name.localeCompare(b.name, 'de', { sensitivity: 'base' }),
+  );
 
+  // While a change is saved the boxes and the field stay focusable (a disabled control would drop the focus and with it
+  // Escape); a further change waits until the answer is there.
   return (
-    <div className="tag-editor" role="group" aria-label="Tags">
-      {tags.map(tag => (
-        <TagChip key={tag.id} tag={tag} disabled={busy} onRemove={() => void save({ remove: [tag.id] })} />
-      ))}
-      {adding ? (
-        <form className="tag-add" onSubmit={event => void add(event)}>
-          <input
-            ref={input}
-            type="text"
-            aria-label="Tag hinzufügen"
-            placeholder={full ? 'Höchstens 10 Tags' : 'Tag eingeben …'}
-            list={listId}
-            maxLength={30}
-            value={name}
-            disabled={busy || full}
-            onChange={event => setName(event.target.value)}
-            onKeyDown={event => {
-              if (event.key === 'Escape') {
-                event.stopPropagation();
-                close();
-              }
-            }}
-          />
-          <datalist id={listId}>
-            {suggestions.map(tag => (
-              <option key={tag.id} value={tag.name} />
-            ))}
-          </datalist>
-          <Button type="submit" size="sm" disabled={busy || full || !name.trim()}>
-            Hinzufügen
-          </Button>
-          <Button size="sm" variant="ghost" onClick={close}>
-            Fertig
-          </Button>
-        </form>
-      ) : (
-        <button ref={opener} type="button" className="tag-open" disabled={full} onClick={() => setAdding(true)} title={full ? 'Höchstens 10 Tags' : undefined}>
-          <Icon name="tag" size={13} />
-          {tags.length ? 'Tag' : 'Tag hinzufügen'}
-        </button>
+    <>
+      <span className="label pause-menu-head">Tags dieses Spiels</span>
+      {all.length > 0 && (
+        <div className="tag-menu-list" aria-busy={busy}>
+          {all.map(tag => {
+            const own = tags.some(mine => mine.id === tag.id);
+            const on = ticking?.id === tag.id ? ticking.on : own;
+            return (
+              <label key={tag.id} className="tag-menu-item">
+                <input type="checkbox" checked={on} disabled={!on && full} onChange={() => onTick(tag, !own)} />
+                <TagChip tag={tag} />
+              </label>
+            );
+          })}
+        </div>
       )}
-    </div>
+      <form className="tag-menu-new" onSubmit={event => void create(event)}>
+        <input
+          ref={input}
+          type="text"
+          aria-label="Neuer Tag"
+          placeholder={full ? 'Höchstens 10 Tags' : 'Neuer Tag …'}
+          maxLength={30}
+          value={name}
+          readOnly={busy || full}
+          aria-disabled={full || undefined}
+          onChange={event => setName(event.target.value)}
+        />
+        <Button type="submit" size="sm" disabled={full || !name.trim()}>
+          <Icon name="plus" />
+          Anlegen
+        </Button>
+      </form>
+      {full && <p className="menu-note">Ein Spiel hat höchstens 10 Tags.</p>}
+    </>
   );
 }

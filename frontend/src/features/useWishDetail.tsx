@@ -10,6 +10,7 @@ import { itemName } from './catalog-ui';
 import { shopNames } from './shop-names';
 import { pauseText } from './wish-pause';
 import { PRIORITIES, priorityText } from './wish-priority';
+import type { TagChange } from './TagEditor';
 
 /** What the open game shares with the wishlist it belongs to. */
 interface WishList {
@@ -148,7 +149,7 @@ export function useWishDetail(selected: WishlistItem | undefined, { targetCountr
   }
   /** The own tags of the wish (1.3.0); new names become tags. Resolves false when the server refused them. */
   /** Tags of the game: added by name, taken off by id (changes, so a rename elsewhere is never undone). */
-  async function saveTags(change: { add?: string[]; remove?: number[] }): Promise<boolean> {
+  async function saveTags(change: TagChange): Promise<boolean> {
     if (!selected || preview) return false;
     try {
       const next = await api<WishlistItem>(`/wishlist/${encodeURIComponent(selected.id)}/tags`, 'PATCH', change);

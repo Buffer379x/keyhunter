@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CatalogGame } from '../api';
-import { Button, Cover, Icon, Notice, Panel, Pill, StatePill, TabPanel, Tabs } from '../components';
+import { Button, Cover, Icon, Notice, Panel, Pill, StatePill, TabPanel, TagChip, Tabs } from '../components';
 import AlarmTab from './AlarmTab';
 import EditionComparison, { editionName } from './EditionComparison';
 import HistoryTab from './HistoryTab';
@@ -192,9 +192,10 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
                   {priorityText(item)}
                 </StatePill>
               )}
+              {/* 1.3.1: the game's tags in the size of the pills; "Tags" among the actions gives and takes them. */}
+              {!preview && item.tags?.map(tag => <TagChip key={tag.id} tag={tag} />)}
             </div>
             {editionError && <span className="hint">{editionError}</span>}
-            {!preview && <TagEditor tags={item.tags ?? []} onSave={onTags} />}
           </div>
           {!preview && (
             <div className="game-actions">
@@ -212,6 +213,7 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
                 {!carting && <Icon name={item.in_cart ? 'check' : 'cart'} />}
                 {item.in_cart ? 'Im Warenkorb' : 'In den Warenkorb'}
               </Button>
+              <TagEditor tags={item.tags ?? []} onSave={onTags} />
               <Popover
                 align="end"
                 triggerLabel={`Priorität: ${priorityLabel(item)}`}

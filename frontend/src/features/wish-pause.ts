@@ -34,19 +34,29 @@ export function reviewAction(item: ReviewFacts, title: string): string {
 }
 
 interface WishFlag {
-  kind: 'cart' | 'paused' | 'review';
+  kind: 'cart' | 'low' | 'lowest' | 'paused' | 'review';
   /** Accessible name. */
   label: string;
   /** Tooltip. */
   title: string;
 }
+/** A lowered check priority (1.3.1): the gauge behind the title, orange for "Niedrig", red for "Sehr niedrig". */
+const PRIORITY_FLAGS = {
+  low: { kind: 'low', label: 'Priorität niedrig', title: 'Priorität niedrig: dreimal so lange Prüfabstände. Die Spieleseite ändert sie.' },
+  lowest: { kind: 'lowest', label: 'Priorität sehr niedrig', title: 'Priorität sehr niedrig: achtmal so lange Prüfabstände. Die Spieleseite ändert sie.' },
+} as const;
 /**
  * The symbols behind a wish's title (1.0.1, one list for the wishlist row and the cart): the basket when it lies in the cart
- * (`showCart`; the cart itself leaves it out), the pause with its end, the warning for mappings to review.
+ * (`showCart`; the cart itself leaves it out), the gauge of a lowered priority (1.3.1), the pause with its end, the warning
+ * for mappings to review.
  */
-export function wishFlags(item: Pick<WishlistItem, 'in_cart' | 'paused' | 'paused_until' | 'review_count' | 'verification'>, showCart: boolean): WishFlag[] {
+export function wishFlags(
+  item: Pick<WishlistItem, 'in_cart' | 'paused' | 'paused_until' | 'review_count' | 'verification' | 'priority'>,
+  showCart: boolean,
+): WishFlag[] {
   const flags: WishFlag[] = [];
   if (showCart && item.in_cart) flags.push({ kind: 'cart', label: 'im Warenkorb', title: 'Liegt im Warenkorb' });
+  if (item.priority === 'low' || item.priority === 'lowest') flags.push({ ...PRIORITY_FLAGS[item.priority] });
   if (item.paused) flags.push({ kind: 'paused', label: pauseText(item), title: pauseText(item) });
   const review = reviewText(item);
   if (review) flags.push({ kind: 'review', label: review, title: `${review} · unter Zuordnungen` });

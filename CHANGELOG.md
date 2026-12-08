@@ -1,5 +1,18 @@
 # Änderungen
 
+## 1.3.1 – 2026-12-08
+
+Feinschliff an Tags und Priorität, dazu der Aufpreis mit VPN in der Spalte „Ersparnis“ und alle anstehenden Abhängigkeits-Updates. Eine kleine Migration ergänzt die neue Einstellung, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Neu
+- **Aufpreis mit VPN:** Ist der Key ohne VPN am günstigsten, zeigt die Spalte „Ersparnis“ jetzt in Rot, wie viel das günstigste Angebot mit VPN mehr kostet, etwa „+3,50 €“ und „+12 %“. Bisher stand dort nur „–“. Sortiert nach der größten Ersparnis stehen diese Spiele hinter allen mit echter Ersparnis. Unter **Einstellungen → Allgemein → Aufpreis mit VPN** lässt sich die Anzeige abschalten.
+
+### Geändert
+- **Priorität in der Wunschliste:** Eine niedrigere Priorität zeigt jetzt ein Tacho-Symbol direkt hinter dem Titel, wie der Warenkorb: orange bei „Niedrig“, rot bei „Sehr niedrig“. Die Pill in der Statusspalte entfällt dafür.
+- **Tags auf der Spieleseite:** Tags setzt du jetzt über den Knopf **Tags** neben „Priorität“. Er öffnet eine Liste aller Tags zum Anhaken und ein Feld für einen neuen Tag. Ein Haken vergibt den Tag über seine ID; wurde er inzwischen in einem anderen Tab umbenannt oder gelöscht, entsteht kein Tag mit dem alten Namen mehr. Unter dem Titel stehen die Tags des Spiels in derselben Größe wie die Prioritäts-Pill.
+- **Tag-Einstellungen:** Die Liste hat Abstand zum Rand, jeder Tag steht in einer eigenen, abgegrenzten Zeile. Auf dem Handy stehen Name und Löschen oben, Farben und Anzahl der Spiele darunter.
+- **Abhängigkeiten aktualisiert:** Node 26.14.0 im Build und in der CI, actions/setup-node 7.2.0, lettre 0.11.25, sha2 0.11.3, prettier 3.10.2, globals 17.15.0, @vitejs/plugin-react 6.3.1.
+
 ## 1.3.0 – 2026-12-07
 
 Eigene Tags für Spiele, eine neue Spalte „Bestpreis“ und eine Priorität, mit der ein Spiel seltener geprüft wird. Eine kleine Migration ergänzt Priorität und Tags, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.

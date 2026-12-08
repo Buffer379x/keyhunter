@@ -2,7 +2,6 @@ import { shopNames } from './shop-names';
 import type { ReactNode, Ref } from 'react';
 import type { PriceBadgeData, PriceChange, WishlistItem } from '../api';
 import { Cover, Icon, IconButton, Pill, Price, Reg, StatePill, TagChip, formatPrice } from '../components';
-import { priorityText, priorityTitle } from './wish-priority';
 import { relativeTime } from '../time';
 import { DlcTag, itemName, kindName, platformName } from './catalog-ui';
 import { countryData } from './regions';
@@ -100,13 +99,6 @@ function StatusPills({ item, badge, facts }: { item: WishlistItem; badge?: Price
     pills.push(
       <StatePill key="review" state="review">
         {item.game ? 'Prüfen' : 'Ungeprüft'}
-      </StatePill>,
-    );
-  // 1.3.0: a lowered check priority; the normal one shows nothing.
-  if (priorityText(item))
-    pills.push(
-      <StatePill key="priority" state="slow" title={priorityTitle(item)}>
-        {priorityText(item)}
       </StatePill>,
     );
   return pills.length ? <div className="wl-status">{pills}</div> : null;
@@ -357,6 +349,13 @@ export default function WishlistRow({
           <>
             <span className={`save${facts.share! >= WORLD_SHARE - 1e-9 ? ' big' : ''}`}>−{formatPrice(facts.saving)}</span>
             <div className="save-pct muted mono">−{Math.round(facts.share! * 100)} %</div>
+          </>
+        ) : facts.surcharge !== null ? (
+          <>
+            <span className="save more" title={`Ohne VPN am günstigsten: Das günstigste Angebot mit VPN kostet ${formatPrice(facts.surcharge)} mehr.`}>
+              <span className="sr-only">Aufpreis mit VPN: </span>+{formatPrice(facts.surcharge)}
+            </span>
+            <div className="save-pct muted mono">+{Math.round(facts.surchargeShare! * 100)} %</div>
           </>
         ) : (
           <span className="save none">–</span>

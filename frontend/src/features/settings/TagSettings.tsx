@@ -135,7 +135,9 @@ export default function TagSettings() {
       titleId="general-tags-title"
       aside={
         <Help label="Hilfe zu Tags">
-          <span>Eigene Tags vergibst du auf der Spieleseite unter dem Titel. Die Wunschliste zeigt sie unter jedem Spiel und filtert danach.</span>
+          <span>
+            Eigene Tags vergibst du auf der Spieleseite über „Tags“ neben „Priorität“. Die Wunschliste zeigt sie unter jedem Spiel und filtert danach.
+          </span>
           <span>Hier benennst du Tags um, gibst ihnen eine Farbe oder löschst sie. Das gilt sofort, ohne Speichern.</span>
         </Help>
       }
