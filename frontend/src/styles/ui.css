@@ -604,8 +604,8 @@
 .kpi-foot .good {
   color: var(--ok);
 }
-.kpi-foot .hot {
-  color: var(--accent-2);
+.kpi-foot .gain {
+  color: var(--ok);
 }
 .ticks {
   display: flex;

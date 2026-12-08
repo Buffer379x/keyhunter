@@ -1,5 +1,14 @@
 # Änderungen
 
+## 1.3.2 – 2026-12-08
+
+Klarere Farben: Rot, Orange und Grün lassen sich besser auseinanderhalten. Keine Migration, an der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Geändert
+- **Himbeerrot statt Lachsrot:** Das Rot war hell und blass und kaum vom Orange zu unterscheiden. Es ist jetzt ein kräftiges Himbeerrot, überall dort, wo Rot „schlecht“ bedeutet: Priorität „Sehr niedrig“, Aufpreis mit VPN, Preispfeil „teurer“, Fehlermeldungen und Löschen.
+- **Priorität „Niedrig“ in Gelb-Orange:** Das Tacho-Symbol hinter dem Titel hat jetzt die Farbe des Warndreiecks statt des Orange des Warenkorbs.
+- **Ersparnis in Grün:** Eine Ersparnis ist grün wie „Ziel erreicht“ statt orange: in der Spalte „Ersparnis“ (wie bisher ab 20 %), in der Kennzahl „Mit VPN günstiger“, als Differenz auf der Spieleseite und in der Spalte „Differenz“ der Angebote. „… über Ziel“ bleibt orange, weil es ein Mehrpreis ist.
+
 ## 1.3.1 – 2026-12-08
 
 Feinschliff an Tags und Priorität, dazu der Aufpreis mit VPN in der Spalte „Ersparnis“ und alle anstehenden Abhängigkeits-Updates. Eine kleine Migration ergänzt die neue Einstellung, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
