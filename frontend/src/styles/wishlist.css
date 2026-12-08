@@ -454,6 +454,15 @@ table.wl .row-open:hover:not(:disabled) {
   flex: none;
   color: var(--accent);
 }
+/* (1.3.1) A lowered check priority: the gauge after the title, orange for "Niedrig", red for "Sehr niedrig". */
+.game-cell .wish-priority {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent);
+}
+.game-cell .wish-priority.lowest {
+  color: var(--danger);
+}
 /* (0.9.0) A wish paused on its own: the yellow pause symbol after the title, like the basket of the cart. */
 .game-cell .wish-paused {
   display: inline-flex;

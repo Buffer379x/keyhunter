@@ -36,6 +36,8 @@ interface Props {
   opener?: string;
   /** Direction of the price-change arrows (1.1.3). */
   arrows?: 'price' | 'rating';
+  /** "Ersparnis" also shows the surcharge with VPN when the target country is cheapest (1.3.1, on unless switched off). */
+  surcharge?: boolean;
   /** Order and hidden columns of the offers table on the game page (0.8.2). */
   offersColumns?: string[];
   offersHidden?: string[];
@@ -116,6 +118,7 @@ export default function Wishlist({
   hidden,
   opener,
   arrows,
+  surcharge = true,
   offersColumns,
   offersHidden,
   addOpen,
@@ -382,8 +385,12 @@ export default function Wishlist({
 
   // Derived list data: facts per row (price, cheapest region, saving, target), chips, sorting and KPI tiles.
   const facts = useMemo(
-    () => Object.fromEntries(items.map(item => [item.id, rowFacts(badges[item.id] ?? item.price_badge, alerts[item.id], basis)])) as Record<string, RowFacts>,
-    [items, badges, alerts, basis],
+    () =>
+      Object.fromEntries(items.map(item => [item.id, rowFacts(badges[item.id] ?? item.price_badge, alerts[item.id], basis, surcharge)])) as Record<
+        string,
+        RowFacts
+      >,
+    [items, badges, alerts, basis, surcharge],
   );
   const all: Row[] = useMemo(() => items.map(item => ({ item, facts: facts[item.id] })), [items, facts]);
   // The filter matches titles, and shop names: "Eneba" keeps the games where Eneba has the cheapest price (0.7.4).

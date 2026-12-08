@@ -61,7 +61,8 @@ export function sortWishlist(items: WishlistItem[], facts: Record<string, RowFac
       case 'best':
         return row.best?.cents ?? null;
       case 'save':
-        return row.saving;
+        // 1.3.1: a surcharge with VPN counts as a negative saving, so it sorts after every real saving.
+        return row.saving ?? (row.surcharge !== null ? -row.surcharge : null);
       case 'target':
         return row.target;
       case 'status':

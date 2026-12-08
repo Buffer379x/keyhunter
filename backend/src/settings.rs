@@ -128,6 +128,10 @@ pub(crate) struct Settings {
     /// up = cheaper). Absent on PUT keeps it.
     #[serde(default)]
     trend_arrows: Option<String>,
+    /// "Ersparnis" also shows the surcharge of the cheapest offer with VPN when the target country is cheapest (1.3.1).
+    /// Absent on PUT keeps it.
+    #[serde(default)]
+    vpn_surcharge: Option<bool>,
     /// Order and hidden columns of the offers table (0.8.2). Absent on PUT keeps the stored ones.
     #[serde(default)]
     offers_columns: Option<Vec<String>>,
@@ -142,7 +146,7 @@ pub(crate) struct Settings {
 
 async fn load(state: &Shared) -> ApiResult<Settings> {
     let row = sqlx::query(
-        "SELECT target_country, currency, wishlist_columns, wishlist_hidden, wishlist_open, trend_arrows, offers_columns, offers_hidden FROM app_settings WHERE id = 1",
+        "SELECT target_country, currency, wishlist_columns, wishlist_hidden, wishlist_open, trend_arrows, vpn_surcharge, offers_columns, offers_hidden FROM app_settings WHERE id = 1",
     )
     .fetch_one(&state.pool)
     .await?;
@@ -161,6 +165,7 @@ async fn load(state: &Shared) -> ApiResult<Settings> {
         ),
         wishlist_open: Some(row.get("wishlist_open")),
         trend_arrows: Some(row.get("trend_arrows")),
+        vpn_surcharge: Some(row.get::<i64, _>("vpn_surcharge") != 0),
         offers_columns: Some(offers_order(row.get("offers_columns"))),
         offers_hidden: Some(
             row.get::<String, _>("offers_hidden")
@@ -311,6 +316,12 @@ pub(crate) async fn put_settings(
     if let Some(hidden) = &input.offers_hidden {
         sqlx::query("UPDATE app_settings SET offers_hidden = ? WHERE id = 1")
             .bind(hidden.join(","))
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(surcharge) = input.vpn_surcharge {
+        sqlx::query("UPDATE app_settings SET vpn_surcharge = ? WHERE id = 1")
+            .bind(surcharge)
             .execute(&mut *tx)
             .await?;
     }

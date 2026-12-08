@@ -307,12 +307,13 @@ async fn preferred_and_global_history_follow_the_actual_lowest_country_and_withd
         }
     }
     // Current badge scope remains independent from the selected history scope.
-    assert_eq!(
-        f.call("GET", "/api/v1/wishlist/price-badges", Value::Null)
-            .await
-            .1[id]["cents"],
-        900
-    );
+    let (_, badges) = f
+        .call("GET", "/api/v1/wishlist/price-badges", Value::Null)
+        .await;
+    assert_eq!(badges[id]["cents"], 900);
+    // 1.3.1: the target country is cheapest, the cheapest offer with VPN (India) costs 1,00 € more.
+    assert_eq!(badges[id]["world"]["cents"], 900);
+    assert_eq!(badges[id]["vpn_cents"], 1000);
     sqlx::query("UPDATE offer_link SET latest=json_set(latest,'$.offers[0].cents',500) WHERE json_extract(latest,'$.region')='India'").execute(&pool).await.unwrap();
     let (_, mut settings) = f.call("GET", "/api/v1/settings", Value::Null).await;
     // The target-country price stays, the cheaper region appears as the world comparison (0.6.1). A cached older
@@ -327,6 +328,7 @@ async fn preferred_and_global_history_follow_the_actual_lowest_country_and_withd
         .await;
     assert_eq!(badges[id]["cents"], 900);
     assert_eq!(badges[id]["world"]["cents"], 500);
+    assert_eq!(badges[id]["vpn_cents"], 500);
     sqlx::query("UPDATE offer_link SET latest=json_set(latest,'$.offers[0].cents',1000) WHERE json_extract(latest,'$.region')='India'").execute(&pool).await.unwrap();
     let path = format!("/api/v1/wishlist/{id}/offers");
     let (_, view) = f.call("GET", &path, Value::Null).await;
@@ -1378,6 +1380,26 @@ async fn the_direction_of_the_price_arrows_is_a_setting() {
     settings.as_object_mut().unwrap().remove("trend_arrows");
     let (_, kept) = f.call("PUT", "/api/v1/settings", settings).await;
     assert_eq!(kept["trend_arrows"], "rating");
+}
+
+#[tokio::test]
+async fn the_vpn_surcharge_in_the_saving_column_is_a_setting() {
+    let f = Fixture::new().await;
+    let (_, mut settings) = f.call("GET", "/api/v1/settings", Value::Null).await;
+    assert_eq!(settings["vpn_surcharge"], true, "1.3.1 default: shown");
+    settings["vpn_surcharge"] = json!(false);
+    let (code, saved) = f.call("PUT", "/api/v1/settings", settings.clone()).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(saved["vpn_surcharge"], false);
+    settings["vpn_surcharge"] = json!("ja");
+    assert_eq!(
+        f.call("PUT", "/api/v1/settings", settings.clone()).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    // A client that does not send it (an older page) keeps it.
+    settings.as_object_mut().unwrap().remove("vpn_surcharge");
+    let (_, kept) = f.call("PUT", "/api/v1/settings", settings).await;
+    assert_eq!(kept["vpn_surcharge"], false);
 }
 
 #[tokio::test]
@@ -4050,6 +4072,18 @@ async fn wishes_carry_own_tags_and_a_priority_that_the_import_restores() {
         3,
         "no „Koop spiel“ again: {all_now}"
     );
+    // 1.3.1: existing tags are given by id; an id that is gone (deleted elsewhere) is ignored and creates nothing.
+    let (code, item) = f
+        .call("PATCH", &tags, json!({"add_ids":[created["id"], 999_999]}))
+        .await;
+    assert_eq!(code, StatusCode::OK, "{item}");
+    assert_eq!(item["tags"].as_array().unwrap().len(), 3, "{item}");
+    let (_, all_now) = f.call("GET", "/api/v1/tags", Value::Null).await;
+    assert_eq!(all_now.as_array().unwrap().len(), 3, "{all_now}");
+    let (_, item) = f
+        .call("PATCH", &tags, json!({"remove":[created["id"]]}))
+        .await;
+    assert_eq!(item["tags"].as_array().unwrap().len(), 2, "{item}");
 
     // Priority: unknown values refused, the change is logged and shown.
     let priority = format!("/api/v1/wishlist/{id}/priority");

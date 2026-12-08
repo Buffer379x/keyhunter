@@ -125,17 +125,12 @@ export function Reg({ code, home = false, title, decorative = false }: { code: s
 }
 
 /**
- * An own tag (1.3.0): its name with the dot of its colour. With `onRemove` it carries a small × that takes it off.
+ * An own tag (1.3.0): its name with the dot of its colour.
  */
-export function TagChip({ tag, onRemove, disabled = false }: { tag: TagRef; onRemove?: () => void; disabled?: boolean }) {
+export function TagChip({ tag }: { tag: TagRef }) {
   return (
     <span className={`tag tag-${tag.color}`} title={tag.name}>
       <span className="tag-name">{tag.name}</span>
-      {onRemove && (
-        <button type="button" className="tag-remove" aria-label={`Tag ${tag.name} entfernen`} disabled={disabled} onClick={onRemove}>
-          <Icon name="x" />
-        </button>
-      )}
     </span>
   );
 }

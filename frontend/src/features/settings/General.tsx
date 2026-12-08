@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Settings } from '../../api';
-import { Help, Icon, Seg, TabPanel } from '../../components';
+import { Help, Icon, Seg, Switch, TabPanel } from '../../components';
 import { SettingsPanel } from './parts';
 import type { SettingsDraft } from './draft';
 import WishlistColumns from './WishlistColumns';
@@ -101,6 +101,20 @@ export default function General({
                 { value: 'rating', label: 'Besser oder schlechter' },
               ]}
             />
+          </div>
+          <div className="form-row">
+            <span className="with-help">
+              <span id="vpn-surcharge-label">Aufpreis mit VPN</span>
+              <Help label="Hilfe zum Aufpreis mit VPN">
+                <span>
+                  Die Spalte „Ersparnis“ zeigt, wie viel ein Key mit VPN günstiger ist als „Preis {target ?? 'DE'}“. Ist der Key ohne VPN am günstigsten, zeigt
+                  sie mit dieser Option in Rot, wie viel das günstigste Angebot mit VPN mehr kostet, etwa „+3,50 €“.
+                </span>
+              </Help>
+            </span>
+            <Switch checked={settings.vpn_surcharge !== false} onChange={on => edit(current => ({ ...current, vpn_surcharge: on }))}>
+              Aufpreis in „Ersparnis“ anzeigen
+            </Switch>
           </div>
           {unconfirmed && (
             <div className="note warn" role="note" data-testid="activation-note">

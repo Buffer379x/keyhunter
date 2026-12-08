@@ -84,7 +84,7 @@ export default function Popover({
         type="button"
         className={triggerClassName}
         aria-label={triggerLabel}
-        aria-haspopup={menu ? 'menu' : 'true'}
+        aria-haspopup={menu ? 'menu' : undefined}
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen(value => !value)}

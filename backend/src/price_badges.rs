@@ -27,6 +27,9 @@ pub(crate) struct PriceBadge {
     /// Cheapest current offer of any region, always reported for the comparison with the
     /// target country (the core use case), independent of the badge setting.
     pub world: Option<WorldBest>,
+    /// Cheapest current offer that needs a VPN, i.e. is not valid in the target country (1.3.1). The wishlist shows how
+    /// much more it costs when the target-country price is the cheapest ("Aufpreis mit VPN").
+    pub vpn_cents: Option<i64>,
     /// Shop and region of `cents` (the target-country price, or the scope's best).
     pub source: Option<String>,
     pub region: Option<String>,
@@ -58,6 +61,8 @@ pub(crate) struct FeeView {
     pub source: Option<String>,
     pub region: Option<String>,
     pub world: Option<WorldBest>,
+    /// Like [`PriceBadge::vpn_cents`], by estimated total.
+    pub vpn_cents: Option<i64>,
     /// Like [`PriceBadge::trend`], with each link's fee added; links without a fee estimate left out.
     pub trend: Vec<Option<i64>>,
     pub change: Option<PriceChange>,
@@ -436,6 +441,7 @@ fn compute(
         pending: job.is_some_and(|j| j.pending),
         refreshing: job.is_some_and(|j| j.refreshing),
         world: None,
+        vpn_cents: None,
         source: None,
         region: None,
         trend: vec![],
@@ -525,10 +531,20 @@ fn compute(
             .current
             .map(|best| (best, false))
             .or(prices.last_known.map(|best| (best, true)));
-        (world, shown)
+        let vpn = pricing::best(
+            candidates
+                .iter()
+                .filter(|(_, _, verdict, _)| !verdict.fits_target())
+                .map(|(link, product, _, anywhere)| (*link, product, anywhere)),
+            amount,
+        )
+        .current
+        .map(|best| best.cents);
+        (world, shown, vpn)
     };
-    let (world, shown) = pick(pricing::base);
+    let (world, shown, vpn) = pick(pricing::base);
     result.world = world;
+    result.vpn_cents = vpn;
     if let Some((best, stale)) = shown {
         result.cents = Some(best.cents);
         result.observed_at = Some(best.observed_at);
@@ -539,8 +555,9 @@ fn compute(
             result.region = region;
         }
     }
-    let (world, shown) = pick(pricing::estimate);
+    let (world, shown, vpn) = pick(pricing::estimate);
     result.with_fees.world = world;
+    result.with_fees.vpn_cents = vpn;
     if let Some((best, stale)) = shown {
         result.with_fees.cents = Some(best.cents);
         result.with_fees.observed_at = Some(best.observed_at);

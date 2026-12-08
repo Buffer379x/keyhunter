@@ -94,3 +94,15 @@ test('1.3.0: Bestpreis sorts current prices first in both directions, then only 
   assert.deepEqual(order('asc'), ['a', 'd', 'b', 'c']);
   assert.deepEqual(order('desc'), ['d', 'a', 'b', 'c']);
 });
+
+test('1.3.1: a surcharge with VPN sorts as a negative saving, after every real saving, before no comparison', () => {
+  const own: Record<string, RowFacts> = {
+    a: rowFacts({ ...badge(1000, 1000), vpn_cents: 1500 }, undefined), // surcharge 500
+    b: rowFacts(badge(2000, 1500), undefined), // saving 500
+    c: rowFacts(badge(null), undefined),
+    d: rowFacts({ ...badge(1000, 1000), vpn_cents: 1100 }, undefined), // surcharge 100
+  };
+  const order = (dir: SortDir) => sortWishlist(rows, own, { key: 'save', dir }).map(row => row.id);
+  assert.deepEqual(order('desc'), ['b', 'd', 'a', 'c']);
+  assert.deepEqual(order('asc'), ['a', 'd', 'b', 'c']);
+});

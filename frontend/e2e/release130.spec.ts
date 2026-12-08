@@ -31,25 +31,33 @@ test('1.3.0: tags are given on the game page, shown and filtered in the list, an
   const first = await addManual(page, 'Tagtest Eins');
   const second = await addManual(page, 'Tagtest Zwei');
   try {
+    // 1.3.1: "Tags" among the actions opens a box with every tag to tick and a field for a new one; the head shows them.
     await page.goto(`/?item=${first}`);
-    const tags = page.getByRole('group', { name: 'Tags', exact: true });
-    await tags.getByRole('button', { name: 'Tag hinzufügen', exact: true }).click();
-    const field = tags.getByRole('combobox', { name: 'Tag hinzufügen', exact: true });
+    const headTags = page.locator('.game-meta .row .tag');
+    await page.getByRole('button', { name: 'Tags', exact: true }).click();
+    const field = page.getByRole('textbox', { name: 'Neuer Tag', exact: true });
+    await expect(field).toBeFocused();
     await field.fill('Koop');
     await field.press('Enter');
-    await expect(tags.locator('.tag')).toHaveText(['Koop']);
+    await expect(headTags).toHaveText(['Koop']);
     await field.fill('Später');
     await field.press('Enter');
-    await expect(tags.locator('.tag')).toHaveText(['Koop', 'Später']);
-    await tags.getByRole('button', { name: 'Fertig', exact: true }).click();
-    await expect(tags.getByRole('button', { name: 'Tag', exact: true })).toBeFocused();
+    await expect(headTags).toHaveText(['Koop', 'Später']);
+    await expect(page.getByRole('checkbox', { name: 'Später', exact: true })).toBeChecked();
+    await field.press('Escape');
+    await expect(page.getByRole('button', { name: 'Tags, 2 vergeben', exact: true })).toBeFocused();
 
-    // The second game gets "Koop" from the suggestions; the same name in another case is the same tag.
+    // The second game: the same name in another case is the same tag; a tick takes a tag off and gives it again.
     await page.goto(`/?item=${second}`);
-    await tags.getByRole('button', { name: 'Tag hinzufügen', exact: true }).click();
+    await page.getByRole('button', { name: 'Tags', exact: true }).click();
+    await expect(page.getByRole('checkbox', { name: 'Koop', exact: true })).not.toBeChecked();
     await field.fill('koop');
     await field.press('Enter');
-    await expect(tags.locator('.tag')).toHaveText(['Koop']);
+    await expect(headTags).toHaveText(['Koop']);
+    await page.getByRole('checkbox', { name: 'Koop', exact: true }).uncheck();
+    await expect(headTags).toHaveCount(0);
+    await page.getByRole('checkbox', { name: 'Koop', exact: true }).check();
+    await expect(headTags).toHaveText(['Koop']);
 
     // The list shows them under each game; the filter keeps the games with all chosen tags.
     await page.goto('/');
@@ -122,7 +130,11 @@ test('1.3.0: a lower priority is chosen on the game page and shows in the list',
     await expect(page.locator('.game-meta .pill').filter({ hasText: 'Priorität sehr niedrig' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Priorität: Sehr niedrig', exact: true })).toHaveText('Sehr niedrig');
     await page.goto('/');
-    await expect(rowOf(page, 'Prioritätstest').locator('td.c-status')).toContainText('Priorität sehr niedrig');
+    // 1.3.1: the red gauge after the title, no pill in the status column.
+    const gauge = rowOf(page, 'Prioritätstest').locator('.game-cell .wish-priority');
+    await expect(gauge).toHaveAttribute('aria-label', 'Priorität sehr niedrig');
+    await expect(gauge).toHaveClass(/lowest/);
+    await expect(rowOf(page, 'Prioritätstest').locator('td.c-status')).not.toContainText('Priorität');
     // Back to normal: nothing shows any more.
     await page.goto(`/?item=${id}`);
     await page.getByRole('button', { name: 'Priorität: Sehr niedrig', exact: true }).click();
@@ -140,7 +152,7 @@ test('1.3.0: "Bestpreis" shows the cheaper of both prices, with or without VPN, 
   const vpn = await addManual(page, 'Bestpreis Argentinien');
   const home = await addManual(page, 'Bestpreis Global');
   const now = Math.floor(Date.now() / 1000);
-  const badge = (cents: number, region: string, world: { cents: number; region: string; fits_target: boolean; source: string }) => ({
+  const badge = (cents: number, region: string, world: { cents: number; region: string; fits_target: boolean; source: string }, vpn: number | null = null) => ({
     state: 'price',
     cents,
     source: 'eneba',
@@ -151,10 +163,11 @@ test('1.3.0: "Bestpreis" shows the cheaper of both prices, with or without VPN, 
     pending: false,
     trend: [],
     world: { observed_at: now - 3600, activation: world.fits_target ? 'confirmed' : 'unknown', ...world },
+    vpn_cents: vpn,
   });
   await mockPriceBadges(page, () => ({
     [vpn]: badge(2490, 'Europe', { cents: 1290, region: 'Argentina', fits_target: false, source: 'driffle' }),
-    [home]: badge(1100, 'Global', { cents: 1100, region: 'Global', fits_target: true, source: 'eneba' }),
+    [home]: badge(1100, 'Global', { cents: 1100, region: 'Global', fits_target: true, source: 'eneba' }, 1490),
   }));
   try {
     await page.goto('/');
@@ -167,6 +180,11 @@ test('1.3.0: "Bestpreis" shows the cheaper of both prices, with or without VPN, 
     const global = rowOf(page, 'Bestpreis Global').locator('td.c-best');
     await expect(global.locator('.reg')).toHaveAttribute('data-code', 'GL');
     await expect(global.locator('.wl-sub')).toHaveText('ohne VPN · Eneba');
+    // 1.3.1: without VPN is cheapest, so "Ersparnis" shows in red what the cheapest offer with VPN costs more.
+    const surcharge = rowOf(page, 'Bestpreis Global').locator('td.c-save');
+    await expect(surcharge.locator('.save.more')).toHaveText(/^Aufpreis mit VPN: \+3,90\s€$/);
+    await expect(surcharge).toContainText('+35 %');
+    await expect(rowOf(page, 'Bestpreis Argentinien').locator('td.c-save .save')).toHaveText('−12,00 €');
     await head.getByRole('button', { name: 'Bestpreis', exact: true }).click();
     await expect(head.filter({ hasText: 'Bestpreis' })).toHaveAttribute('aria-sort', 'ascending');
     const titles = wishlistRows(page).locator('.game-cell b');
@@ -180,6 +198,16 @@ test('1.3.0: "Bestpreis" shows the cheaper of both prices, with or without VPN, 
     await expect(head.filter({ hasText: 'Bestpreis' })).toHaveCount(0);
     await navTo(page, 'Allgemein');
     await columns.getByRole('switch', { name: 'Bestpreis anzeigen', exact: true }).click();
+    // The surcharge is an option of its own.
+    const option = page.getByRole('switch', { name: 'Aufpreis in „Ersparnis“ anzeigen', exact: true });
+    await expect(option).toBeChecked();
+    await option.click();
+    await saveSettings(page);
+    await navTo(page, 'Wunschliste');
+    await expect(surcharge.locator('.save.more')).toHaveCount(0);
+    await expect(surcharge).toHaveText('–');
+    await navTo(page, 'Allgemein');
+    await option.click();
     await saveSettings(page);
   } finally {
     await page.unrouteAll({ behavior: 'ignoreErrors' });

@@ -26,6 +26,8 @@ export interface Settings {
   wishlist_open?: string;
   /** Price-change arrows (1.1.3): "price" follows the price (green down = cheaper), "rating" says better or worse (green up). */
   trend_arrows?: 'price' | 'rating';
+  /** "Ersparnis" also shows in red how much more the cheapest offer with VPN costs when the target country is cheapest (1.3.1). */
+  vpn_surcharge?: boolean;
   /** Order and hidden columns of the offers table on the game page (0.8.2). */
   offers_columns: string[];
   offers_hidden: string[];
@@ -72,6 +74,8 @@ export interface PriceBadgeData {
   refreshing?: boolean;
   /** Cheapest current offer of any region (valid in the target country or not). */
   world?: WorldBest | null;
+  /** Cheapest current offer that needs a VPN, i.e. is not valid in the target country (1.3.1). */
+  vpn_cents?: number | null;
   /**
    * Best price valid in the target country at the end of each of the last 14 UTC days (cents, oldest → newest, today = now);
    * null for a day without a valid price.
@@ -111,6 +115,7 @@ interface FeeView {
   source: string | null;
   region: string | null;
   world: WorldBest | null;
+  vpn_cents?: number | null;
   trend: (number | null)[];
   change?: PriceChange | null;
 }

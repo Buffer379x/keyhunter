@@ -85,6 +85,23 @@ test('1.3.0 Bestpreis: the cheaper of both prices, the key without VPN on a tie,
   assert.deepEqual([onlyStale?.cents, onlyStale?.stale, onlyStale?.vpn], [990, true, false]);
   assert.equal(rowFacts(badge(null), undefined).best, null);
 });
+test('1.3.1: when the target country is cheapest, the surcharge of the cheapest offer with VPN, unless switched off', () => {
+  const home = { cents: 1990, region: 'Europe', observed_at: 1, fits_target: true, activation: 'confirmed' as const };
+  const facts = rowFacts(badge(1990, null, { world: home, vpn_cents: 2490 }), undefined);
+  assert.deepEqual([facts.saving, facts.surcharge, facts.surchargeShare], [null, 500, 500 / 1990]);
+  assert.equal(rowFacts(badge(1990, null, { world: home, vpn_cents: 2490 }), undefined, 'base', false).surcharge, null);
+  // A real saving wins; an equal price, a price that is only the last known one or no offer with VPN show nothing.
+  assert.equal(rowFacts(badge(2890, 1290, { vpn_cents: 1290 }), undefined).surcharge, null);
+  assert.equal(rowFacts(badge(1990, null, { world: home, vpn_cents: 1990 }), undefined).surcharge, null);
+  assert.equal(rowFacts(badge(1990, null, { world: home, vpn_cents: 2490, stale: true }), undefined).surcharge, null);
+  assert.equal(rowFacts(badge(1990, null, { world: home }), undefined).surcharge, null);
+  // "Mit Gebühren" compares the totals: the fee view's own offer with VPN, never the base one.
+  const fees = { cents: 2090, base_cents: 1990, observed_at: 1, stale: false, source: 'eneba', region: 'Europe', world: { ...home, cents: 2090 }, trend: [] };
+  const both = badge(1990, null, { world: home, vpn_cents: 2490, with_fees: { ...fees, vpn_cents: 2190 } });
+  assert.equal(rowFacts(both, undefined, 'estimate').surcharge, 100);
+  assert.equal(rowFacts({ ...both, with_fees: { ...fees, vpn_cents: null } }, undefined, 'estimate').surcharge, null);
+  assert.equal(rowFacts({ ...both, with_fees: { ...fees, stale: true, vpn_cents: 2190 } }, undefined, 'estimate').surcharge, null);
+});
 test('FUNC-03: no saving against a price that is only the last known one', () => {
   assert.equal(rowFacts(badge(2890, 1290), undefined).saving, 1600);
   const stale = rowFacts(badge(2890, 1290, { stale: true }), undefined);

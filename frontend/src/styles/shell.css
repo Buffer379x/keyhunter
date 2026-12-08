@@ -589,14 +589,8 @@
   .form-row > .with-help .help-btn {
     margin: -12px;
   }
-  /* (1.3.0) Tags that can be taken off, and the button that adds one, are finger-sized; the × fills the chip's end. */
-  .tag-editor .tag-open,
-  .tag:has(.tag-remove) {
-    height: 44px;
-  }
-  .tag .tag-remove {
-    width: 44px;
-    height: 44px;
-    margin-right: -7px;
+  /* (1.3.1) The tag boxes of the game page's "Tags" are finger-sized rows. */
+  .tag-menu-item {
+    min-height: 44px;
   }
 }

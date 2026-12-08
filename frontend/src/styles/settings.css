@@ -487,30 +487,43 @@
   }
 }
 
-/* (1.3.0) Own tags: one row per tag (preview, name, colour, games, delete), then the field for a new one. */
+/* (1.3.0) Own tags: one row per tag (preview, name, colour, games, delete), then the field for a new one. 1.3.1: inset like
+ * the other boxes, each tag a row of its own between lines, so on the phone the colours clearly belong to their name. */
 .tag-settings {
   display: grid;
-  gap: 12px;
+  gap: 4px;
+  padding: 8px 16px 16px;
+  /* The row layout follows the box's own width, not the window: with the sidebar a 920 px window leaves too little. */
+  container: tag-settings / inline-size;
+}
+.tag-settings > p {
+  margin: 8px 0;
 }
 .tag-rows {
   display: grid;
-  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 .tag-row {
   display: grid;
-  grid-template-columns: minmax(90px, 160px) minmax(120px, 220px) auto 1fr auto;
+  grid-template-columns: 140px minmax(140px, 220px) auto auto 1fr auto;
   align-items: center;
-  gap: 12px;
+  gap: 16px;
+  padding: 8px 0;
+}
+.tag-row + .tag-row {
+  border-top: 1px solid var(--line);
 }
 .tag-row > .tag {
   justify-self: start;
 }
+.tag-row > .icon-btn {
+  grid-column: 6;
+}
 .tag-row input,
 .tag-create input {
-  height: 30px;
+  height: 32px;
   font-size: var(--t-sm);
 }
 .tag-colors {
@@ -542,20 +555,39 @@
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
 .tag-create input {
   width: 220px;
 }
-@media (max-width: 720px) {
+@container tag-settings (width < 720px) {
+  /* Narrow box: name and delete on the first line, the colours and the count of games under it. */
   .tag-row {
-    grid-template-columns: minmax(0, 1fr) auto;
+    /* A fixed second column, so delete and the count line up in every row whatever the count says. */
+    grid-template-columns: minmax(0, 1fr) 72px;
+    gap: 8px 12px;
+    padding: 12px 0;
   }
-  .tag-row > .tag,
-  .tag-row .tag-games {
+  .tag-row > .tag {
     display: none;
   }
+  .tag-row > .icon-btn {
+    grid-column: 2;
+    grid-row: 1;
+    justify-self: end;
+  }
   .tag-row .tag-colors {
-    grid-column: 1 / -1;
-    order: 3;
+    grid-column: 1;
+    flex-wrap: wrap;
+  }
+  .tag-row .tag-games {
+    grid-column: 2;
+    justify-self: end;
+  }
+  .tag-create input {
+    flex: 1 1 140px;
+    width: auto;
+    min-width: 0;
   }
 }

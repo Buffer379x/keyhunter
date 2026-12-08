@@ -246,6 +246,10 @@ pub(crate) struct WishTagsInput {
     /// Tags to give the wish, by name; unknown names become new tags.
     #[serde(default)]
     add: Vec<String>,
+    /// Existing tags to give the wish, by id (1.3.1, the boxes of the game page); an id that is gone is ignored, so a page
+    /// with an older list never brings back a deleted tag or the old name of a renamed one.
+    #[serde(default)]
+    add_ids: Vec<i64>,
     /// Tags to take off, by id (an id that is gone is ignored).
     #[serde(default)]
     remove: Vec<i64>,
@@ -288,14 +292,14 @@ pub(crate) async fn add_names(
     Ok(())
 }
 
-/// `PATCH /wishlist/{id}/tags` (1.3.0): add tags by name and take tags off by id. Changes, not the whole list, so a page
+/// `PATCH /wishlist/{id}/tags` (1.3.0): add tags by name (1.3.1: or existing ones by id) and take tags off by id. Changes, not the whole list, so a page
 /// that shows an older state (a tag renamed or deleted elsewhere) never brings back an old name or drops a new one.
 pub(crate) async fn change_for_wish(
     State(state): State<Shared>,
     ApiPath(id): ApiPath<String>,
     ApiJson(input): ApiJson<WishTagsInput>,
 ) -> ApiResult<Json<wishlist::WishlistItem>> {
-    if input.remove.len() > TOTAL as usize {
+    if input.remove.len() > TOTAL as usize || input.add_ids.len() > TOTAL as usize {
         return Err(ApiError(StatusCode::BAD_REQUEST, "Zu viele Tags."));
     }
     let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
@@ -318,6 +322,14 @@ pub(crate) async fn change_for_wish(
     .bind(serde_json::to_string(&input.remove).map_err(|_| crate::internal())?)
     .execute(&mut *tx)
     .await?;
+    sqlx::query(
+        "INSERT OR IGNORE INTO wish_tag(wish_id,tag_id) SELECT ?, id FROM tag WHERE id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(&id)
+    .bind(serde_json::to_string(&input.add_ids).map_err(|_| crate::internal())?)
+    .execute(&mut *tx)
+    .await?;
+    // Counts the tags given by id too, and refuses more than ten in all.
     add_names(&mut tx, &id, &input.add).await?;
     let item = wishlist::item(&mut *tx, &id).await?;
     tx.commit().await?;

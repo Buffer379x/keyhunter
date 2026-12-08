@@ -15,6 +15,17 @@ test('1.0.1: the wishlist shows basket, pause and warning, the cart the pause an
   );
   assert.deepEqual(wishFlags({ ...item, in_cart: false, paused: false, review_count: 0 }, true), []);
 });
+test('1.3.1: a lowered priority shows the gauge after the basket, the normal one nothing', () => {
+  assert.deepEqual(
+    wishFlags({ ...item, priority: 'low' }, true).map(flag => flag.kind),
+    ['cart', 'low', 'paused', 'review'],
+  );
+  const [lowest] = wishFlags({ ...item, in_cart: false, paused: false, review_count: 0, priority: 'lowest' }, true);
+  assert.equal(lowest.kind, 'lowest');
+  assert.equal(lowest.label, 'Priorität sehr niedrig');
+  assert.match(lowest.title, /achtmal/);
+  assert.deepEqual(wishFlags({ ...item, in_cart: false, paused: false, review_count: 0, priority: 'normal' }, true), []);
+});
 test('1.0.1: the flags carry the pause end and the review reason', () => {
   const flags = wishFlags({ ...item, review_count: 1, verification: 'needs_review' }, false);
   assert.equal(flags[0].label, 'Abfragen pausiert, bis du sie fortsetzt');

@@ -150,11 +150,12 @@ const shapes = {
     </>
   ),
   minus: <path d="M6 12h12" />,
-  /** 1.3.0: check priority (a gauge with the needle low). */
+  /** 1.3.0: check priority (a gauge with the needle low). 1.3.1: the full dial, so it reads at 14 px behind a title. */
   gauge: (
     <>
-      <path d="M4 17a8 8 0 1 1 16 0" />
-      <path d="M12 17l-4.5-3.5" />
+      <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+      <path d="M12 14l-5.5-2.5" />
+      <circle cx="12" cy="14" r="1" />
     </>
   ),
   /** 1.3.0: own tags. */
