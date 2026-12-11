@@ -46,7 +46,7 @@ test.describe('desktop, 1366 px', () => {
         ? route.fulfill({ json: { rule: { mode: 'target', basis: 'base', target_cents: 3000, enabled: true }, configured: true } })
         : route.continue(),
     );
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     await expect(page.locator('table.wl tbody tr')).toHaveCount(WISHES);
     const stale = row(page, 'Hogwarts Legacy').locator('.c-status .pill', { hasText: /^Veraltet/ });
     await expect(stale).toHaveClass(/\bdim\b/);
@@ -70,7 +70,7 @@ test.describe('desktop, 1366 px', () => {
   test('DS-09: one cover component with one fallback everywhere', async ({ page }) => {
     const id = await prepareLayout(page);
     await write(page, 'POST', '/api/v1/cart', { wish_id: id });
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     await expect(page.locator('table.wl tbody tr')).toHaveCount(WISHES);
     expect(await page.locator('.gcover, .game-cover, .cover-initials, .cover-fallback').count()).toBe(0);
     const cover = row(page, 'Forza Horizon 5').locator('.cover');
@@ -93,33 +93,25 @@ test.describe('desktop, 1366 px', () => {
     await expect(page.getByRole('region', { name: 'Suchergebnisse' }).locator('.catalog-result .cover').first()).toHaveText('FH');
   });
 
-  test('PERF-05: the KPI tiles keep their room while the list loads, the list does not jump', async ({ page }) => {
+  test('PERF-05: the KPI tiles keep their room while the list loads, the radar below does not jump (1.4.0: on the Preisradar)', async ({ page }) => {
     await prepareLayout(page);
     await page.route('**/api/v1/wishlist', async route => {
       if (route.request().method() === 'GET') await new Promise(done => setTimeout(done, 800));
       await route.fallback();
     });
     await page.goto('/');
-    const panel = page.getByRole('region', { name: 'Spiele', exact: true });
+    await expect(page.getByRole('heading', { name: 'Preisradar', level: 1 })).toBeVisible();
     await expect(page.locator('.kpis[aria-hidden="true"] .kpi')).toHaveCount(4);
-    const before = (await panel.boundingBox())!.y;
-    await expect(page.locator('table.wl tbody tr')).toHaveCount(WISHES);
+    const top = async () => (await page.locator('.kpis').first().boundingBox())!;
+    const before = await top();
     await expect(page.locator('.kpis[aria-hidden="true"]')).toHaveCount(0);
-    expect((await panel.boundingBox())!.y, `panel top while loading: ${before}`).toBe(before);
-    // No layout shift entry moves the list panel's top edge (the tiles were the cause, CLS 0.42 in the audit).
-    const moved = await page.evaluate(
-      () =>
-        new Promise<number>(done => {
-          let count = 0;
-          const panel = document.querySelector('section[aria-label="Spiele"]');
-          new PerformanceObserver(list => {
-            for (const entry of list.getEntries() as (PerformanceEntry & { sources: { node?: Node; previousRect: DOMRect; currentRect: DOMRect }[] })[])
-              count += entry.sources.filter(s => s.node === panel && s.previousRect.y !== s.currentRect.y).length;
-          }).observe({ type: 'layout-shift', buffered: true });
-          setTimeout(() => done(count), 200);
-        }),
-    );
-    expect(moved, 'shifts of the list panel').toBe(0);
+    await expect(page.locator('.kpis .kpi')).toHaveCount(4);
+    const after = await top();
+    expect([after.y, after.height], 'the tiles keep their place and height').toEqual([before.y, before.height]);
+    // The wishlist itself has no tiles any more.
+    await page.goto('/?view=wishlist');
+    await expect(page.locator('table.wl tbody tr')).toHaveCount(WISHES);
+    await expect(page.locator('.kpis')).toHaveCount(0);
   });
 
   test('PROD-02: the first steps show what is missing, lead there, can be hidden and go away when all is done', async ({ page }) => {
@@ -159,7 +151,7 @@ test.describe('desktop, 1366 px', () => {
     await page.route('**/api/v1/alerts', route =>
       route.request().method() === 'GET' ? route.fulfill({ json: { configured: true, channels: ['ntfy'], rules: [], events: [] } }) : route.continue(),
     );
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     await expect(page.locator('table.wl tbody tr')).toHaveCount(WISHES);
     await settle(page);
     await expect(page.getByRole('region', { name: 'Erste Schritte', exact: true })).toHaveCount(0);
@@ -177,7 +169,7 @@ test.describe('desktop, 1366 px', () => {
       .click();
     await tab.click();
     await expect(page).toHaveURL(/tab=zuordnungen/);
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     await expect(row(page, 'Forza Horizon 5').locator('.wish-review')).toHaveAttribute('title', /unter Zuordnungen$/);
   });
 
@@ -209,7 +201,7 @@ test.describe('desktop, 1366 px', () => {
   test("RESP-10: list, game page, cart and alarms name the wish's own platform", async ({ page }) => {
     const id = await prepareLayout(page);
     await write(page, 'POST', '/api/v1/cart', { wish_id: id });
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     await expect(row(page, 'Hogwarts Legacy').locator('.game-cell small')).toHaveText('Standard Edition · Xbox One (6 Angebote)');
     await expect(row(page, 'Forza Horizon 5').locator('.game-cell small')).toContainText('Xbox Series X|S');
     await page.goto(`/?item=${id}`);
@@ -237,7 +229,7 @@ test.describe('desktop, 1366 px', () => {
 
   test('RESP-20: toaster region, focusable scroll tables, help and search popups wait for an explicit action', async ({ page }) => {
     await prepareLayout(page);
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     await expect(page.getByRole('region', { name: 'Meldungen', exact: true })).toHaveCount(1);
     // A Tab stop on "?" only describes it; the popup waits for a click.
     const help = page.getByRole('button', { name: 'Hilfe zur Wunschliste', exact: true });

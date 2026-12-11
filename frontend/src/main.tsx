@@ -17,6 +17,7 @@ import './styles/shell.css';
 import './styles/cart.css';
 import './styles/library.css';
 import './styles/settings.css';
+import './styles/radar.css';
 
 const root = createRoot(document.getElementById('root')!);
 if (import.meta.env.DEV && window.location.pathname === '/_ui') {

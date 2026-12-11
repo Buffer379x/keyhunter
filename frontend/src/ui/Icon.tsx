@@ -199,6 +199,14 @@ const shapes = {
       <path d="M14 3v5h5M9 12h7M9 15.5h7M9 19h4" />
     </>
   ),
+  // 1.4.0: Preisradar, a scope with its sweep.
+  radar: (
+    <>
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="12" r="4.5" />
+      <path d="M12 12l5.5-5.5" />
+    </>
+  ),
   // 0.9.1: to the first and the last page, a chevron against a bar ("|<", ">|").
   first: <path d="M7 6v12M17 6l-6 6 6 6" />,
   last: <path d="M17 6v12M7 6l6 6-6 6" />,

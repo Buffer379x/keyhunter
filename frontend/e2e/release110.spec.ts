@@ -23,7 +23,7 @@ test.describe('desktop, 1366 px', () => {
 
   test('PROD-03: a click on the warning triangle opens the Zuordnungen tab, back returns to the list', async ({ page }) => {
     const id = await prepareLayout(page);
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     const triangle = forzaRow(page).getByRole('button', { name: REVIEW, exact: true });
     await expect(triangle).toHaveAttribute('title', /unter Zuordnungen$/);
     await triangle.click();
@@ -65,7 +65,7 @@ test.describe('phone, 375 px', () => {
 
   test('PROD-03: a tap on the triangle of a card opens the Zuordnungen tab, not the plain card, and keeps the card layout', async ({ page }) => {
     const id = await prepareLayout(page);
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     const card = forzaRow(page);
     await card.scrollIntoViewIfNeeded();
     await settle(page);

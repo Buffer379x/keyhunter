@@ -178,6 +178,37 @@ const runPage = {
   per_page: 50,
 };
 
+/** Price shapes of the Preisradar: a running discount, a price at its low, a falling and a rising one, a flat one, too few days. */
+const RADAR_SHAPES: ((back: number) => number | null)[] = [
+  back => (back <= 2 || (back >= 40 && back <= 44) || (back >= 70 && back <= 74) ? 2599 : 3499),
+  back => (back > 60 ? 3999 : back > 3 ? 3499 : 3299),
+  back => (back > 20 ? 3999 : Math.round(3299 + (700 * back) / 20)),
+  back => (back > 20 ? 2999 : Math.round(3599 - (600 * back) / 20)),
+  () => 1999,
+  back => (back < 9 ? 4499 : null),
+];
+/** GET /radar for the given wishes: one span per day of the last 90 days, the shapes in turn, today's price as current. */
+const radarOf = (ids: string[]) => ({
+  now,
+  days: 90,
+  target_country: 'DE',
+  items: Object.fromEntries(
+    ids.map((id, i) => {
+      const price = (back: number) => {
+        const cents = RADAR_SHAPES[i % RADAR_SHAPES.length](back);
+        return cents === null ? null : cents + i * 100;
+      };
+      const spans = Array.from({ length: 90 }, (_, k) => 89 - k).flatMap(back => {
+        const cents = price(back);
+        return cents === null ? [] : [[now - back * D - 2 * H, back === 0 ? now : now - (back - 1) * D - 2 * H, cents]];
+      });
+      const world = spans.map(([start, end, cents]) => [start, end, Math.round(cents * 0.8)]);
+      const today = price(0);
+      return [id, { home: spans, world, current: { home: today, world: today === null ? null : Math.round(today * 0.8) } }];
+    }),
+  ),
+});
+
 async function freeze(page: Page) {
   await page.clock.install({ time: NOW_MS });
   await page.clock.setFixedTime(NOW_MS); // Date.now() never advances, timers keep running: "vor 2 Std.", "Stand 12:00:00" and chart windows stay put
@@ -394,7 +425,7 @@ test('setup screen', async ({ page }) => {
   await freeze(page);
   for (const vp of viewports) {
     await page.setViewportSize({ width: vp.width, height: vp.height });
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     await expect(page.getByRole('button', { name: 'Privaten Bereich einrichten', exact: true })).toBeVisible();
     await settle(page);
     await expect(page).toHaveScreenshot(`setup-${vp.name}.png`);
@@ -414,7 +445,7 @@ for (const vp of viewports) {
       });
     test('wishlist list', async ({ page }) => {
       await prepare(page);
-      await page.goto('/');
+      await page.goto('/?view=wishlist');
       await expect(page.getByRole('main').getByRole('heading', { name: 'Wunschliste', level: 1 })).toBeVisible();
       await expect(page.locator('table.wl tbody tr')).toHaveCount(1);
       await settle(page);
@@ -470,10 +501,22 @@ for (const vp of viewports) {
     settings('status', 'settings-abrufstatus', 'Abrufstatus', 'Nächste Abfragen');
     settings('system', 'settings-system', 'System', 'Passphrase ändern');
 
+    // 1.4.0: the Preisradar, the start page, with ten games in every recommendation (synthetic price spans).
+    test('preisradar', async ({ page }) => {
+      await prepare(page);
+      const games = wishRows.slice(0, 10);
+      await page.route('**/api/v1/wishlist', r => (r.request().method() === 'GET' ? r.fulfill({ json: games }) : r.continue()));
+      await page.route('**/api/v1/radar', r => r.fulfill({ json: radarOf(games.map(game => game.id)) }));
+      await page.goto('/');
+      await expect(page.getByRole('main').getByRole('heading', { name: 'Preisradar', level: 1 })).toBeVisible();
+      await expect(page.locator('.rd-row').first()).toBeVisible();
+      await settle(page);
+      await expect(page).toHaveScreenshot(`preisradar-${vp.name}.png`, { mask: masks(page) });
+    });
     test('wishlist many long titles', async ({ page }) => {
       await prepare(page);
       await page.route('**/api/v1/wishlist', r => (r.request().method() === 'GET' ? r.fulfill({ json: wishRows }) : r.continue()));
-      await page.goto('/');
+      await page.goto('/?view=wishlist');
       await expect(page.getByRole('main').getByRole('heading', { name: 'Wunschliste', level: 1 })).toBeVisible();
       await expect(page.locator('table.wl tbody tr')).toHaveCount(25); // the first page at the default size of 25 (1.0.2)
       await settle(page);
@@ -504,7 +547,7 @@ for (const vp of viewports) {
       await page.route('**/api/v1/alerts', r =>
         r.request().method() === 'GET' ? r.fulfill({ json: { configured: false, channels: [], rules: [], events: [] } }) : r.continue(),
       );
-      await page.goto('/');
+      await page.goto('/?view=wishlist');
       await expect(page.getByRole('region', { name: 'Erste Schritte', exact: true })).toBeVisible();
       await settle(page);
       await expect(page).toHaveScreenshot(`wishlist-first-steps-${vp.name}.png`, { mask: masks(page) });

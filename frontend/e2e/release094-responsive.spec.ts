@@ -77,7 +77,7 @@ for (const vp of viewports) {
 
     test('RESP-01 / RESP-03 / RESP-09: the wishlist fits its box, every row opens, touch targets are 44 px', async ({ page }) => {
       await prepareLayout(page);
-      await page.goto('/');
+      await page.goto('/?view=wishlist');
       const rows = page.locator('table.wl tbody tr');
       await expect(rows).toHaveCount(WISHES);
       await settle(page);
@@ -188,7 +188,7 @@ test.describe('phone, 375 px', () => {
 
   test('RESP-01: a tap anywhere on a wishlist card opens the game, keyboard focus rings the whole card', async ({ page }) => {
     await prepareLayout(page);
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     const card = page.locator('table.wl tbody tr').first();
     await card.scrollIntoViewIfNeeded();
     const price = (await card.locator('td.c-world').boundingBox())!;
@@ -223,7 +223,7 @@ test.describe('desktop, 1366 px', () => {
 
   test('RESP-01: on the desktop table only the opener opens the game, not the row', async ({ page }) => {
     await prepareLayout(page);
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     const row = page.locator('table.wl tbody tr').first();
     await row.locator('td.c-world').click();
     await expect(page).not.toHaveURL(/[?&]item=/);
@@ -233,7 +233,7 @@ test.describe('desktop, 1366 px', () => {
 
   test('DS-02 / DS-03: contrast tokens, table heads in --muted and the focus ring of text fields', async ({ page }) => {
     await prepareLayout(page);
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     const tokens = await page.evaluate(() => {
       const style = getComputedStyle(document.documentElement);
       return { muted: style.getPropertyValue('--muted').trim(), faint: style.getPropertyValue('--faint').trim() };
@@ -264,7 +264,7 @@ test('DS-01: the favicon links name the ICO and the optical 16 and 32 px PNGs, n
     url => !['127.0.0.1', 'localhost'].includes(url.hostname),
     route => route.abort(),
   );
-  await page.goto('/');
+  await page.goto('/?view=wishlist');
   const links = await page.locator('link[rel="icon"]').evaluateAll(list => list.map(link => `${link.getAttribute('href')} ${link.getAttribute('sizes')}`));
   expect(links).toEqual(['/favicon.ico 16x16 32x32', '/favicon-16.png 16x16', '/favicon-32.png 32x32']);
   for (const [path, type] of [

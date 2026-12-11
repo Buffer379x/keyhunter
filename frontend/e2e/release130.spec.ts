@@ -60,7 +60,7 @@ test('1.3.0: tags are given on the game page, shown and filtered in the list, an
     await expect(headTags).toHaveText(['Koop']);
 
     // The list shows them under each game; the filter keeps the games with all chosen tags.
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     await expect(rowOf(page, 'Tagtest Eins').locator('.wl-tags .tag')).toHaveText(['Koop', 'Später']);
     await expect(rowOf(page, 'Tagtest Zwei').locator('.wl-tags .tag')).toHaveText(['Koop']);
     await page.getByRole('button', { name: 'Nach Tags filtern', exact: true }).click();
@@ -129,7 +129,7 @@ test('1.3.0: a lower priority is chosen on the game page and shows in the list',
     await page.getByRole('menuitemradio', { name: /^Sehr niedrig/ }).click();
     await expect(page.locator('.game-meta .pill').filter({ hasText: 'Priorität sehr niedrig' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Priorität: Sehr niedrig', exact: true })).toHaveText('Sehr niedrig');
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     // 1.3.1: the red gauge after the title, no pill in the status column.
     const gauge = rowOf(page, 'Prioritätstest').locator('.game-cell .wish-priority');
     await expect(gauge).toHaveAttribute('aria-label', 'Priorität sehr niedrig');
@@ -170,7 +170,7 @@ test('1.3.0: "Bestpreis" shows the cheaper of both prices, with or without VPN, 
     [home]: badge(1100, 'Global', { cents: 1100, region: 'Global', fits_target: true, source: 'eneba' }, 1490),
   }));
   try {
-    await page.goto('/');
+    await page.goto('/?view=wishlist');
     const head = wishlistTable(page).locator('thead th');
     await expect(head.getByRole('button')).toHaveText(['Spiel', /^Preis [A-Z]{2}$/, 'Preis VPN', 'Bestpreis', 'Ersparnis', 'Ziel', 'Status']);
     const argentina = rowOf(page, 'Bestpreis Argentinien').locator('td.c-best');

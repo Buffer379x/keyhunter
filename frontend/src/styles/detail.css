@@ -977,3 +977,28 @@ dialog.link-review[open] {
   margin: 0;
   font-size: var(--t-xs);
 }
+/* 1.4.0: the Preisradar's recommendation for this price, next to the confidence. */
+.outlook-advice {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: var(--t-xs);
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--text-2);
+  background: var(--panel-3);
+}
+.outlook-advice.v-buy {
+  color: var(--ok);
+  background: var(--ok-bg);
+}
+.outlook-advice.v-wait {
+  color: var(--wait);
+  background: var(--wait-bg);
+}
+.outlook-advice.v-up {
+  color: var(--danger);
+  background: var(--danger-bg);
+}

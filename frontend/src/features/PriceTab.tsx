@@ -1,7 +1,7 @@
 import { BigPrice, Button, Help, Icon, Inset, Label, Panel, PanelHead, Pill, Reg, Seg, StatePill } from '../components';
 import { relativeTime } from '../time';
 import { countryData, regionCode } from './regions';
-import { columns, dailyStats } from './history-model';
+import { dailyStats } from './history-model';
 import { fetchFailed, nextAttempt, trendLeader, validity, verdict, verdictText } from './offers-model';
 import type { Basis, OfferRow, OffersView, Summary } from './offers-model';
 import PriceMatrix from './PriceMatrix';
@@ -9,7 +9,8 @@ import { ruleTarget, targetReached } from './PriceAlerts';
 import type { Rule } from './PriceAlerts';
 import { dateTime, money } from './price-format';
 import { shopNames } from './shop-names';
-import { OUTLOOK_DAYS, priceOutlook } from './price-outlook';
+import { radarFacts } from './radar-model';
+import type { TrendSpans } from './radar-model';
 import { OutlookPanel } from './PriceOutlook';
 import type { TrendArrows } from './WishlistRow';
 
@@ -49,11 +50,27 @@ type Props = {
   searching: boolean;
   /** Direction of the price arrows (settings, 1.1.3), for the price outlook. */
   arrows?: TrendArrows;
+  /** The 90 days of the Preisradar for the price outlook (1.4.0); null while loading. */
+  trend?: { spans: TrendSpans; now: number } | null;
   onTab: (tab: string) => void;
 };
 
 /** Preis: the best price in the target country against the cheapest region worldwide, the verdict, 30 days of history, the gauge, the facts and the price outlook (1.1.3). */
-export default function PriceTab({ view, rows, summary, basis, onBasis, hasEstimates, code, land, rule, searching, arrows = 'price', onTab }: Props) {
+export default function PriceTab({
+  view,
+  rows,
+  summary,
+  basis,
+  onBasis,
+  hasEstimates,
+  code,
+  land,
+  rule,
+  searching,
+  arrows = 'price',
+  trend = null,
+  onTab,
+}: Props) {
   const now = Date.now() / 1000;
   const { targetCents, targetRow, world, saving } = summary;
   const same = !!world && targetCents !== null && saving <= 0;
@@ -88,12 +105,8 @@ export default function PriceTab({ view, rows, summary, basis, onBasis, hasEstim
   const cheaper = rows.filter(r => r.current && r.price !== null && !r.eligible && (targetCents === null || r.price < targetCents));
   // Region that has been the cheapest most steadily (price trend of the scheduler, which checks it more often).
   const leader = view ? trendLeader(view.links) : null;
-  const outlook = view
-    ? priceOutlook(
-        columns(preferred, [], OUTLOOK_DAYS, OUTLOOK_DAYS, now).map(column => column.home?.cents ?? null),
-        view.best_base,
-      )
-    : null;
+  // The outlook of the target-country price, with the same data and rules as the Preisradar's "Preis DE" (1.4.0).
+  const facts = trend ? radarFacts(trend.spans, 'home', trend.now, money) : null;
 
   return (
     <div className="grid-2">
@@ -421,7 +434,7 @@ export default function PriceTab({ view, rows, summary, basis, onBasis, hasEstim
             </ul>
           </Inset>
         </Panel>
-        <OutlookPanel result={outlook} money={money} land={land} arrows={arrows} />
+        <OutlookPanel result={facts?.result ?? null} judgement={facts?.judgement ?? null} money={money} land={land} arrows={arrows} />
       </div>
     </div>
   );

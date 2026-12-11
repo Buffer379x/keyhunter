@@ -21,6 +21,7 @@ test('the settings are tabs behind the symbol button below the fetch status; bot
   const sidebar = page.getByRole('complementary', { name: 'Seitenleiste' });
   // The main navigation keeps only the pages; Einstellungen and Abmelden are symbol buttons in the footer.
   await expect(page.getByRole('navigation', { name: 'Hauptnavigation' }).getByRole('button')).toHaveText([
+    /Preisradar/,
     /Wunschliste/,
     /Warenkorb/,
     /Bibliothek/,

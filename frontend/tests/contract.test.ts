@@ -32,6 +32,8 @@ const SNAPSHOTS: Record<string, Source[]> = {
   cart: [{ call: '/cart' }],
   settings: [{ call: '/settings' }],
   editions: [{ type: ['src/api.ts', 'EditionsView'] }],
+  // The Preisradar (1.4.0): the page, the navigation count and the game page read it.
+  radar: [{ type: ['src/features/radar-model.ts', 'RadarView'] }],
 };
 /** Optional fields of a type the server never sends for this response ("snapshot:path"): the library has no badges, the editions no offer count. */
 const NOT_SENT = new Set<string>(['library:[].price_badge', 'library:[].offer_count', 'editions:.items[].offer_count']);
@@ -114,6 +116,11 @@ function compare(name: string, type: ts.Type, shape: Shape, path: string, proble
   }
   const [member] = rest;
   if (shape.kind === 'array') {
+    // A tuple (the Preisradar's `[start, end, cents]`, 1.4.0): every element type must accept the items the server sends.
+    if (checker.isTupleType(member)) {
+      for (const element of checker.getTypeArguments(member as ts.TypeReference)) compare(name, element, shape.items!, `${path}[]`, problems);
+      return;
+    }
     if (!checker.isArrayType(member)) return void problems.push(`${path}: the server sends an array, the type is ${checker.typeToString(type)}`);
     compare(name, checker.getTypeArguments(member as ts.TypeReference)[0], shape.items!, `${path}[]`, problems);
     return;

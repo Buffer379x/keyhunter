@@ -16,6 +16,8 @@ import { money } from './price-format';
 import { itemName, platformName } from './catalog-ui';
 import { countryData } from './regions';
 import { useOffersView } from './useOffersView';
+import { usePolled } from '../usePolled';
+import type { RadarView } from './radar-model';
 import { PAUSE_WEEKS, pauseEnd, pauseText, weeksText } from './wish-pause';
 import { PRIORITIES, priorityLabel, priorityText, priorityTitle } from './wish-priority';
 import TagEditor from './TagEditor';
@@ -114,6 +116,17 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
   } = wish;
   const state = useOffersView(viewed.id, onBadge);
   const { view } = state;
+  // 1.4.0: the price outlook reads the same 90 days as the Preisradar, again after every new observation.
+  const lastObserved = view ? Math.max(0, ...view.links.map(link => link.observed_at ?? 0)) : 0;
+  // Read again with every new price, a changed best price (an offer ran out or a mapping was rejected) and the target
+  // country, and every few minutes, so the outlook never outlives the offers it judges.
+  // Only once the offers are there: their first answer would otherwise start a second read at once.
+  const radar = usePolled<RadarView>(view ? `/radar?id=${encodeURIComponent(viewed.id)}` : null, {
+    every: 5 * 60_000,
+    retry: 60_000,
+    restart: [lastObserved, view?.best_base ?? null, view?.target_country ?? null],
+  });
+  const trend = radar?.items[viewed.id] ? { spans: radar.items[viewed.id], now: radar.now } : null;
   const [basis, setBasis] = useState<Basis>('base');
   const code = (targetCountry ?? view?.target_country ?? '').toUpperCase();
   // Country name for sentences ("Deutschland ist gerade weltweit am günstigsten"), also while the setting is still loading.
@@ -390,6 +403,7 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
             rule={rule}
             searching={searching}
             arrows={arrows}
+            trend={trend}
             onTab={go}
           />
         )}

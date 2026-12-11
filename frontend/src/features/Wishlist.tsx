@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { AlertEvent, PriceBadgeData, WishlistItem } from '../api';
+import type { PriceBadgeData, WishlistItem } from '../api';
 import { api, CART_CHANGED } from '../api';
-import { useFetchStatus } from '../fetch-status';
-import { Button, EmptyState, Field, Help, Icon, Inset, Kpi, Notice, Panel, PanelHead, Seg, formatPrice } from '../components';
+import { Button, EmptyState, Field, Help, Icon, Inset, Notice, Panel, PanelHead, Seg } from '../components';
 import CatalogSearch from './CatalogSearch';
 import FirstSteps from './FirstSteps';
-import { fromList, listDepth, navigate, onRouteChange, openSection, returnToList, useRoute } from '../route';
+import { fromList, listDepth, navigate, onRouteChange, returnToList, useRoute } from '../route';
 import type { TabId } from '../route';
 import GameDetail from './GameDetail';
 import { useWishDetail, WishDialogs } from './useWishDetail';
@@ -15,7 +14,7 @@ import { mergeBadges } from './price-badges';
 import type { Rule } from './PriceAlerts';
 import { nextSort, parseSort, serializeSort, sortWishlist } from './wishlist-sort';
 import type { SortKey, WishlistSort } from './wishlist-sort';
-import { addedTicks, alarmSentToday, cheaperKpi, fetchKpi, filterShops, matchesChip, matchesText, reachedTrend, rowFacts, shortTitle } from './wishlist-model';
+import { filterShops, matchesChip, matchesText, rowFacts } from './wishlist-model';
 import { shopNames } from './shop-names';
 import { PageSize, Pager, pageCount, useListView } from './list-view';
 import type { ChipFilter, PriceBasis, Row, RowFacts } from './wishlist-model';
@@ -104,11 +103,9 @@ const chipLabels: [ChipFilter, string][] = [
   ['pause', 'Pausiert'],
 ];
 const count = (value: number) => value.toLocaleString('de-DE');
-/** A tile without a footer value keeps an empty footer row, so all four tiles stay the same height. */
-const emptyFoot = <span aria-hidden="true">{'\u00a0'}</span>;
 
 /**
- * Wishlist page: the list (KPI tiles, filter chips, table) or, with `?item=`, the game detail as its own full-width page.
+ * Wishlist page: the list (filter chips, table; the KPI tiles moved to the Preisradar in 1.4.0) or, with `?item=`, the game detail as its own full-width page.
  * The list state (filter, sort, scroll position) survives a visit to a game; browser back returns to the same place.
  */
 export default function Wishlist({
@@ -195,11 +192,8 @@ export default function Wishlist({
   });
   const [badges, setBadges] = useState<Record<string, PriceBadgeData>>({});
   const [alerts, setAlerts] = useState<AlertRules>({});
-  const [events, setEvents] = useState<AlertEvent[] | null>(null);
   /** An active notification channel exists (GET /alerts); null until read. */
   const [channel, setChannel] = useState<boolean | null>(null);
-  // Request budget for the "Abrufe heute" tile, from the app's one fetch-status poller (shared with the sidebar card).
-  const { data: fetchStatus } = useFetchStatus();
   const listScroll = useRef(0);
   const showingDetail = useRef(false);
   const returnFocus = useRef<string | null>(null);
@@ -250,10 +244,9 @@ export default function Wishlist({
     onData: updateBadges,
   });
   // Alarm targets ("Ziel" column, "Ziel erreicht") and the delivery log ("Alarm gesendet"), read once; the open detail keeps the rules current.
-  usePolled<{ rules: (Rule & { wish_id: string })[]; events?: AlertEvent[]; configured?: boolean }>('/alerts', {
+  usePolled<{ rules: (Rule & { wish_id: string })[]; configured?: boolean }>('/alerts', {
     onData: data => {
       setAlerts(Object.fromEntries(data.rules.map(rule => [rule.wish_id, rule])));
-      setEvents(data.events ?? null);
       setChannel(data.configured ?? null);
     },
   });
@@ -354,13 +347,14 @@ export default function Wishlist({
   }
   /** Back to the list: a game opened from the list goes back in history (filter, sort and scroll are kept); a deep link pushes the list. */
   function closeDetail() {
-    if (!returnToList()) navigate({ item: null, tab: null });
+    if (!returnToList()) navigate({ view: 'wishlist', item: null, tab: null });
   }
   function filterList(value: string) {
     setFilter(value);
     view.setText(value);
     view.setPage(1);
-    navigate({ filter: value || null }, { replace: true });
+    // `view` too: without a filter, a link from before 1.4.0 (`/?filter=`) would otherwise become the Preisradar.
+    navigate({ view: 'wishlist', filter: value || null }, { replace: true });
   }
   function sortBy(key: SortKey) {
     const value = nextSort(sort, key);
@@ -432,10 +426,6 @@ export default function Wishlist({
       /* Kept for this visit. */
     }
   }, [loading, listError, hasPaused]);
-  const reached = useMemo(() => reachedTrend(all, alerts), [all, alerts]);
-  const cheaper = useMemo(() => cheaperKpi(all), [all]);
-  const budget = useMemo(() => fetchKpi(fetchStatus), [fetchStatus]);
-  const sentToday = alarmSentToday(events);
 
   const title = selected ? itemName(selected) : null;
   useEffect(() => {
@@ -534,7 +524,6 @@ export default function Wishlist({
     ? 'Wird geladen …'
     : `${count(items.length)} ${items.length === 1 ? 'Spiel' : 'Spiele'} · ${targetCountry ? `Zielland ${targetLabel}` : 'Kein Zielland gewählt'}`;
   const ready = !loading && !listError;
-  const best = cheaper.best;
   return (
     <div className="page wishlist-page">
       <header className="page-head">
@@ -566,98 +555,6 @@ export default function Wishlist({
           {listError}
           <Button onClick={() => void load()}>Liste erneut laden</Button>
         </Notice>
-      )}
-      {/* PERF-05: while the list loads the tiles stand as placeholders, so the list below does not jump when they fill. */}
-      {loading && !listError && (
-        <div className="kpis" aria-hidden="true">
-          {['Wünsche', 'Ziel erreicht', 'Mit VPN günstiger', 'Abrufe heute'].map(label => (
-            <Kpi key={label} label={label} value="–" unit={'\u00a0'} foot={emptyFoot} />
-          ))}
-        </div>
-      )}
-      {ready && items.length > 0 && (
-        <div className="kpis">
-          <Kpi
-            label="Wünsche"
-            value={count(items.length)}
-            unit={items.length === 1 ? 'Spiel' : 'Spiele'}
-            ticks={addedTicks(items)}
-            foot={
-              <>
-                <span>{count(priced)} mit Preis</span>
-                <span>{count(items.length - priced)} offen</span>
-              </>
-            }
-          />
-          <Kpi
-            label="Ziel erreicht"
-            value={count(reachedCount)}
-            unit={reachedCount === 1 ? 'Spiel' : 'Spiele'}
-            ticks={reached.ticks}
-            foot={
-              !reached.since && !sentToday ? (
-                emptyFoot
-              ) : (
-                <>
-                  <span className="good">{reached.since ? `+${count(reached.since)} seit gestern` : ''}</span>
-                  {sentToday && <span>Alarm gesendet</span>}
-                </>
-              )
-            }
-          />
-          <Kpi
-            label="Mit VPN günstiger"
-            value={count(cheaper.count)}
-            unit="ab 20 %"
-            ticks={cheaper.ticks}
-            foot={
-              !best ? (
-                emptyFoot
-              ) : (
-                <>
-                  <span>bis</span>
-                  <span className="gain">
-                    −{formatPrice(best.facts.saving!)} · {shortTitle(itemName(best.item))}
-                  </span>
-                </>
-              )
-            }
-          />
-          <Kpi
-            label="Abrufe heute"
-            className={budget?.short.length && !budget.paused ? 'short' : undefined}
-            value={budget ? count(budget.used) : '–'}
-            unit={budget ? `/ ${count(budget.limit)}` : undefined}
-            ticks={budget?.ticks}
-            foot={
-              budget?.paused ? (
-                <>
-                  <span>Automatische Abfragen</span>
-                  <span className="warn">pausiert</span>
-                </>
-              ) : !budget ? (
-                emptyFoot
-              ) : (
-                <>
-                  <span>Bedarf ≈ {count(budget.demand)} pro Tag</span>
-                  {budget.short.length ? (
-                    // PROD-14: a shop needs more checks a day than it may make; its limit is set under Key-Shops.
-                    <button
-                      type="button"
-                      className="text-button warn"
-                      title="Mehr Abrufe nötig, als das Tageslimit erlaubt: Preise bleiben länger alt. Das Limit stellst du unter Einstellungen › Key-Shops ein."
-                      onClick={() => openSection('shops')}
-                    >
-                      zu knapp: {budget.short.map(id => shopNames[id] ?? id).join(', ')}
-                    </button>
-                  ) : (
-                    <span className="good">reicht</span>
-                  )}
-                </>
-              )
-            }
-          />
-        </div>
       )}
       <Panel aria-label="Spiele">
         <PanelHead>

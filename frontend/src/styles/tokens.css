@@ -40,6 +40,9 @@
   --warn-bg: rgb(242 193 78 / 0.12);
   --danger: #ff638e; /* 1.3.2: raspberry red, clearly apart from the orange (was #ff7b7b); 4.5:1 also on tinted rows */
   --danger-bg: rgb(255 99 142 / 0.12);
+  /* Preisradar (1.4.0): "Abwarten", a calm blue apart from the status colours (7 : 1 on the panels). */
+  --wait: #6ea8fe;
+  --wait-bg: rgb(110 168 254 / 0.12);
   --scrim: rgb(10 9 8 / 0.6);
   /* Own tags (1.3.0): the dot of a tag; muted so they never read as a status colour. */
   --tag-blue: #6ea8fe;
