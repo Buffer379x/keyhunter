@@ -16,6 +16,7 @@ Neue Startseite **Preisradar**: eine Übersicht über alle Wünsche, ohne Tabell
 - **Kennzahlen auf dem Preisradar:** Die vier Kacheln „Wünsche“, „Ziel erreicht“, „Mit VPN günstiger“ und „Abrufe heute“ stehen jetzt auf dem Preisradar statt über der Wunschliste. Die Wunschliste beginnt direkt mit der Tabelle.
 - **Dauerhafte Preissenkung:** Läuft ein „Rabatt“ länger als drei Wochen, gilt der neue Preis als Normalpreis. Die Preistendenz auf der Spieleseite meldet dann „Dauerhaft gesenkt“ statt eines endlosen Rabatts und rechnet mit dem neuen Preis weiter.
 - **Preistendenz auf der Spieleseite:** Sie nutzt jetzt dieselben 90 Tage und Regeln wie der Preisradar und zeigt dessen Empfehlung, etwa „Jetzt zuschlagen“, neben der Sicherheit.
+- **Sicherheitsupdate:** lettre 0.11.26 (E-Mail-Versand) behebt fünf neue Sicherheitshinweise vom 9. Dezember (RUSTSEC-2026-0665 bis -0669). KeyHunter gibt keine fremden Kopfzeilen, SMTP-Befehle oder Datei-IDs an lettre weiter, war also nach unserer Prüfung nicht angreifbar; das Update schließt die Lücken trotzdem. Dazu serde 1.0.230 statt der zurückgezogenen 1.0.229.
 
 ## 1.3.2 – 2026-12-08
 
