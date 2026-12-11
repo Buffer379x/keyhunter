@@ -1,5 +1,22 @@
 # Änderungen
 
+## 1.4.0 – 2026-12-11
+
+Neue Startseite **Preisradar**: eine Übersicht über alle Wünsche, ohne Tabelle. Keine Migration, an der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Neu
+- **Preisradar als Startseite:** Der neue erste Eintrag im Menü zeigt für alle Spiele der Wunschliste, ob du jetzt kaufen oder warten solltest. Die Zahl im Menü nennt die Spiele, bei denen du jetzt zuschlagen solltest. Ein Klick auf das Logo führt ebenfalls zum Preisradar, die Wunschliste erreichst du wie gewohnt über das Menü.
+- **Jetzt zuschlagen:** Eine Kachel pro Spiel, das gerade im Rabatt ist oder auf dem Tiefstwert der letzten 90 Tage steht, mit Preis DE, Preis VPN, dem Verlauf der letzten 90 Tage und einem Satz, warum.
+- **Preislage · 90 Tage:** Pro Spiel eine Linie vom Tiefst- bis zum Höchstpreis der letzten 90 Tage, darauf der übliche Preis und der heutige Preis. Die Form der Markierung zeigt die Empfehlung (Kreis: jetzt zuschlagen, Raute: abwarten, Dreieck: wird teurer, Quadrat: stabil, Ring: zu wenig Verlauf), dazu die Abweichung vom üblichen Preis und ein Trendpfeil. Ein Klick auf den Namen öffnet das Spiel.
+- **Empfehlungen:** Ein Balken mit der Verteilung aller Spiele auf die fünf Empfehlungen. Ein Klick auf eine Empfehlung zeigt in der Preislage nur diese Spiele.
+- **Größte Veränderungen:** Die Spiele mit der stärksten Preisänderung in den letzten 7, 30 oder 90 Tagen, günstiger in Grün, teurer in Rot.
+- **Filter:** Oben rechts wählst du die Preisbasis (**Bestpreis**, also der günstigere aus Preis DE und Preis VPN, oder nur **Preis DE**), Tags und Priorität. Die Auswahl bleibt erhalten.
+
+### Geändert
+- **Kennzahlen auf dem Preisradar:** Die vier Kacheln „Wünsche“, „Ziel erreicht“, „Mit VPN günstiger“ und „Abrufe heute“ stehen jetzt auf dem Preisradar statt über der Wunschliste. Die Wunschliste beginnt direkt mit der Tabelle.
+- **Dauerhafte Preissenkung:** Läuft ein „Rabatt“ länger als drei Wochen, gilt der neue Preis als Normalpreis. Die Preistendenz auf der Spieleseite meldet dann „Dauerhaft gesenkt“ statt eines endlosen Rabatts und rechnet mit dem neuen Preis weiter.
+- **Preistendenz auf der Spieleseite:** Sie nutzt jetzt dieselben 90 Tage und Regeln wie der Preisradar und zeigt dessen Empfehlung, etwa „Jetzt zuschlagen“, neben der Sicherheit.
+
 ## 1.3.2 – 2026-12-08
 
 Klarere Farben: Rot, Orange und Grün lassen sich besser auseinanderhalten. Keine Migration, an der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.

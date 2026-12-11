@@ -358,6 +358,46 @@ async fn preferred_and_global_history_follow_the_actual_lowest_country_and_withd
             .unwrap()["base_cents"]
             .is_null()
     );
+    // 1.4.0, Preisradar: the same history as spans. The target price (Global) held until it sold out; any region
+    // started with India and had Global's lower price in between.
+    let (status, radar) = f
+        .call("GET", &format!("/api/v1/radar?id={id}"), Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(radar["days"], 90);
+    assert_eq!(radar["target_country"], "DE");
+    let spans = |scope: &str| {
+        radar["items"][id][scope]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                (
+                    s[0].as_i64().unwrap(),
+                    s[1].as_i64().unwrap(),
+                    s[2].as_i64().unwrap(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(spans("home"), vec![(t - 300, t, 900)]);
+    assert_eq!(
+        spans("world")[..2],
+        [(t - 600, t - 300, 1000), (t - 300, t, 900)]
+    );
+    // The current prices are the badge's (review of 1.4.0: the same offers as the wishlist and the game page), whatever
+    // the spans say; here the links' latest prices, which this test leaves unchanged.
+    let (_, badges) = f
+        .call("GET", "/api/v1/wishlist/price-badges", Value::Null)
+        .await;
+    assert_eq!(radar["items"][id]["current"]["home"], badges[id]["cents"]);
+    assert_eq!(
+        radar["items"][id]["current"]["world"],
+        badges[id]["world"]["cents"]
+    );
+    // Without an id every wished game, and nothing that is not on the wishlist.
+    let (_, all) = f.call("GET", "/api/v1/radar", Value::Null).await;
+    assert_eq!(all["items"].as_object().unwrap().len(), 1);
 }
 
 #[tokio::test]

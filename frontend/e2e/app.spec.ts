@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 import { saveSettings, signInToFixture, navTo, signOut, settingsCountry } from './helpers';
-import { wishlistHeading } from './detail-helpers';
 
 test('owner can set up, save service fees, use keyboard dialog, and log in again', async ({ page }) => {
   const errors: string[] = [];
@@ -59,7 +58,8 @@ test('owner can set up, save service fees, use keyboard dialog, and log in again
   await expect(page.getByRole('button', { name: 'Anmelden', exact: true })).toBeVisible();
   await page.getByLabel('Passphrase', { exact: true }).fill('browser test passphrase only');
   await page.getByLabel('Passphrase', { exact: true }).press('Enter');
-  await expect(wishlistHeading(page)).toBeVisible();
+  // 1.4.0: after signing out, the start page is the Preisradar.
+  await expect(page.getByRole('heading', { name: 'Preisradar', level: 1, exact: true })).toBeVisible();
   expect(errors).toEqual([]);
 });
 

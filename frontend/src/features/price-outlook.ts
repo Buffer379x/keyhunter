@@ -8,6 +8,8 @@
 // Rules, in this order: a discount running now will most likely end ("eher steigend"), a clear trend continues, a discount
 // that is due by the past rhythm makes a fall likely, otherwise the price stays. The confidence grows with the days of history
 // and with the number of past discounts a rule relies on.
+// 1.4.0: a "discount" that has run for more than three weeks is a new normal price (a lasting price cut). The outlook then
+// reads only the days since the cut, so the old price no longer makes the new one look like a sale.
 
 export const OUTLOOK_DAYS = 90;
 /** Days of history before any outlook. */
@@ -20,6 +22,10 @@ const TREND_SHARE = 0.015;
 const DISCOUNT_SHARE = 0.1;
 /** Drop from one priced day to the next, as a share of the usual price, that starts a discount. */
 const DROP_SHARE = 0.05;
+/** Days after which a running discount counts as the new normal price (1.4.0). */
+export const LEVEL_DAYS = 21;
+/** Share of the days since a lasting cut that must have a price; scattered discount days are no new level (1.4.0). */
+const LEVEL_COVERAGE = 0.7;
 
 type Confidence = 'gering' | 'mittel' | 'hoch';
 type Direction = 'falling' | 'rising' | 'stable';
@@ -47,6 +53,8 @@ export interface Outlook {
   /** Mean length of the finished discounts and mean distance between discount starts, in days; null without enough of them. */
   meanLength: number | null;
   meanGap: number | null;
+  /** A lasting price cut (1.4.0): days since the cut and the usual price before it; the figures above cover only the days since. */
+  levelShift: { since: number; before: number } | null;
 }
 export type OutlookResult = { kind: 'outlook'; outlook: Outlook } | { kind: 'too_little'; days: number };
 
@@ -101,7 +109,7 @@ const lower = (confidence: Confidence): Confidence => (confidence === 'hoch' ? '
  * The outlook from the daily lowest target-country price of the last `OUTLOOK_DAYS` days (oldest first, today last; the price
  * tab takes them from `history-model.columns`) and the current best price; null without a current price.
  */
-export function priceOutlook(daily: (number | null)[], current: number | null): OutlookResult | null {
+export function priceOutlook(daily: (number | null)[], current: number | null, window = daily.length): OutlookResult | null {
   if (current === null) return null;
   const priced = daily.filter((cents): cents is number => cents !== null);
   if (priced.length < MIN_DAYS) return { kind: 'too_little', days: priced.length };
@@ -112,12 +120,23 @@ export function priceOutlook(daily: (number | null)[], current: number | null): 
   const perWeek = perDay === null ? null : (perDay * 7) / usual;
   const discounts = discountRuns(daily, usual);
   const running = discounts.length > 0 && discounts[discounts.length - 1].to === 0 && current <= usual * (1 - DISCOUNT_SHARE);
+  const last = discounts[discounts.length - 1];
+  // A discount longer than three weeks is the new normal price: judge only the days since the cut. Again for a second cut
+  // inside the first (the window shrinks every time), but only with enough priced days, not from scattered discount days.
+  const pricedSince = last ? daily.filter((cents, index) => cents !== null && daily.length - 1 - index <= last.from).length : 0;
+  if (running && last.from + 1 > LEVEL_DAYS && last.from + 1 < window && pricedSince >= Math.max(MIN_DAYS, (last.from + 1) * LEVEL_COVERAGE)) {
+    const since = daily.map((cents, index) => (daily.length - 1 - index > last.from ? null : cents));
+    const again = priceOutlook(since, current, last.from + 1);
+    if (again?.kind === 'outlook')
+      // The innermost cut names the level; the low stays the low of the whole window ("Tiefstwert der letzten 90 Tage").
+      return { kind: 'outlook', outlook: { ...again.outlook, daily, low, levelShift: again.outlook.levelShift ?? { since: last.from + 1, before: usual } } };
+  }
   const past = running ? discounts.slice(0, -1) : discounts;
   const meanLength = mean(past.map(run => run.from - run.to + 1));
   const starts = discounts.map(run => run.from);
   const meanGap = starts.length >= 2 ? mean(starts.slice(1).map((start, i) => starts[i] - start)) : null;
   const base: Confidence = priced.length >= 60 ? 'hoch' : priced.length >= 30 ? 'mittel' : 'gering';
-  const shape = { daily, days: priced.length, usual, low, now: current, perWeek, discounts, meanLength, meanGap };
+  const shape = { daily, days: priced.length, usual, low, now: current, perWeek, discounts, meanLength, meanGap, levelShift: null };
 
   let decided: Pick<Outlook, 'direction' | 'confidence' | 'rule'>;
   if (running) decided = { direction: 'rising', rule: 'discount_now', confidence: past.length >= 2 ? base : lower(base) };
@@ -159,8 +178,9 @@ export function outlookText(outlook: Outlook, money: (cents: number) => string):
     case 'steady':
       return {
         lead,
-        reason:
-          outlook.perWeek !== null
+        reason: outlook.levelShift
+          ? `Dauerhaft gesenkt: neuer Normalpreis seit ${daysAgo(outlook.levelShift.since)}, vorher üblich ${money(outlook.levelShift.before)}.`
+          : outlook.perWeek !== null
             ? `Der Preis bewegt sich seit drei Wochen kaum (unter ${(TREND_SHARE * 100).toLocaleString('de-DE')} % pro Woche).`
             : 'Zu wenige Preise der letzten drei Wochen für einen Trend.',
       };

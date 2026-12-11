@@ -62,7 +62,7 @@ for (const vp of [
 
     test('wishlist, first steps and the game page with every tab', async ({ page }) => {
       const id = await prepareLayout(page);
-      await page.goto('/');
+      await page.goto('/?view=wishlist');
       await expect(page.locator('table.wl tbody tr')).toHaveCount(WISHES);
       expect(await scan(page, 'wishlist'), 'wishlist').toEqual([]);
       for (const tab of DETAIL_TABS) {

@@ -1,0 +1,104 @@
+{
+  "endpoint": "GET /radar",
+  "shape": {
+    "fields": {
+      "days": {
+        "required": true,
+        "shape": {
+          "kind": "scalar",
+          "types": [
+            "number"
+          ]
+        }
+      },
+      "items": {
+        "required": true,
+        "shape": {
+          "kind": "map",
+          "values": {
+            "fields": {
+              "current": {
+                "required": true,
+                "shape": {
+                  "fields": {
+                    "home": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "nullable": true,
+                        "types": [
+                          "number"
+                        ]
+                      }
+                    },
+                    "world": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "nullable": true,
+                        "types": [
+                          "number"
+                        ]
+                      }
+                    }
+                  },
+                  "kind": "object"
+                }
+              },
+              "home": {
+                "required": true,
+                "shape": {
+                  "items": {
+                    "items": {
+                      "kind": "scalar",
+                      "types": [
+                        "number"
+                      ]
+                    },
+                    "kind": "array"
+                  },
+                  "kind": "array"
+                }
+              },
+              "world": {
+                "required": true,
+                "shape": {
+                  "items": {
+                    "items": {
+                      "kind": "scalar",
+                      "types": [
+                        "number"
+                      ]
+                    },
+                    "kind": "array"
+                  },
+                  "kind": "array"
+                }
+              }
+            },
+            "kind": "object"
+          }
+        }
+      },
+      "now": {
+        "required": true,
+        "shape": {
+          "kind": "scalar",
+          "types": [
+            "number"
+          ]
+        }
+      },
+      "target_country": {
+        "required": true,
+        "shape": {
+          "kind": "scalar",
+          "types": [
+            "string"
+          ]
+        }
+      }
+    },
+    "kind": "object"
+  }
+}

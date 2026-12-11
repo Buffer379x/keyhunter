@@ -8,7 +8,7 @@ Selbst gehostete Xbox-Wunschliste für Docker und Unraid. KeyHunter sucht über 
 2. Starte den Container mit `ghcr.io/buffer379x/keyhunter:latest`. Unraid lädt das Image direkt aus der GitHub Container Registry.
 3. Wähle das Datenverzeichnis und öffne die WebUI über die LAN-IP. Das aktuelle Template bereitet die Ordnerrechte beim Start vor. HTTPS über einen Reverse Proxy ist optional ([Beispiele für Caddy, Nginx Proxy Manager und Traefik](docs/reverse-proxy.md)). [Unraid und Betrieb](docs/operations.md)
 
-Das [GitHub-Package](https://github.com/users/Buffer379x/packages/container/package/keyhunter) liefert auch feste Versions-Tags wie `1.3.1` und `1.3.2`. Die [Releases](https://github.com/Buffer379x/keyhunter/releases) enthalten zusätzlich Archive für die Offline-Installation.
+Das [GitHub-Package](https://github.com/users/Buffer379x/packages/container/package/keyhunter) liefert auch feste Versions-Tags wie `1.3.2` und `1.4.0`. Die [Releases](https://github.com/Buffer379x/keyhunter/releases) enthalten zusätzlich Archive für die Offline-Installation.
 
 ## Lokal mit Compose
 
@@ -22,7 +22,7 @@ Setze in `.env` die lokale UID und GID für die Datenverzeichnisse. Öffne `http
 
 ## Angebote und Alarme
 
-Wähle bei der Einrichtung dein Zielland und speichere dein Spiel mit der gewünschten Edition und Xbox-Plattform. KeyHunter sucht automatisch nach Eneba-Produkten und gibt eindeutige Treffer frei. Wunschliste und Spieldetail zeigen immer den besten in deinem Zielland gültigen Preis neben der günstigsten Region weltweit, damit du siehst, ob sich ein Key aus einem anderen Land lohnt. Im Spieldetail findest du Angebote, Preisverlauf, Editionsvergleich, Preisalarm und offene Zuordnungen in eigenen Tabs. Die App zeigt beobachtete Grundpreise und optionale Schätzpreise getrennt. Nur aktuelle Angebote mit bestätigter Aktivierung und passendem Kaufkontext zählen zum Vergleich. Die Preisalarme verwenden dieselben Regeln. [Datenquellen](docs/data-sources.md)
+Wähle bei der Einrichtung dein Zielland und speichere dein Spiel mit der gewünschten Edition und Xbox-Plattform. KeyHunter sucht automatisch nach Eneba-Produkten und gibt eindeutige Treffer frei. Wunschliste und Spieldetail zeigen immer den besten in deinem Zielland gültigen Preis neben der günstigsten Region weltweit, damit du siehst, ob sich ein Key aus einem anderen Land lohnt. Die Startseite **Preisradar** fasst alle Wünsche zusammen: wo du jetzt zuschlagen solltest, wo Warten lohnt, wo der Preis steigt und welche Spiele sich zuletzt am stärksten verändert haben. Im Spieldetail findest du Angebote, Preisverlauf, Editionsvergleich, Preisalarm und offene Zuordnungen in eigenen Tabs. Die App zeigt beobachtete Grundpreise und optionale Schätzpreise getrennt. Nur aktuelle Angebote mit bestätigter Aktivierung und passendem Kaufkontext zählen zum Vergleich. Die Preisalarme verwenden dieselben Regeln. [Datenquellen](docs/data-sources.md)
 
 ## Entwicklung
 

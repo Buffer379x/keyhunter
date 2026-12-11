@@ -17,6 +17,7 @@ mod notify;
 mod offers;
 mod price_badges;
 mod pricing;
+mod radar;
 mod settings;
 mod shops;
 mod tags;
@@ -80,6 +81,8 @@ pub(crate) struct AppState {
     custom_tests: shops::custom_api::Tests,
     background: bool,
     trend_cache: price_badges::TrendCache,
+    /// Trend samples of the Preisradar (90 days), apart from the badges' 14 days so neither evicts the other.
+    radar_cache: price_badges::TrendCache,
 }
 type Shared = Arc<AppState>;
 type ApiResult<T> = std::result::Result<T, ApiError>;
@@ -326,6 +329,7 @@ async fn create_app_inner(
         custom_tests: Default::default(),
         background: run_background,
         trend_cache: Default::default(),
+        radar_cache: Default::default(),
     });
     if run_background {
         let background = SqlitePoolOptions::new()
@@ -344,6 +348,7 @@ async fn create_app_inner(
             custom_tests: Default::default(),
             background: true,
             trend_cache: Default::default(),
+            radar_cache: Default::default(),
         });
         jobs::start(&background, Arc::clone(&state.heartbeat));
         edition_tracking::start(&editions);
@@ -416,6 +421,7 @@ fn protected_api(state: &Shared) -> Router<Shared> {
         .route("/wishlist/{id}/purchase", post(wishlist::purchase))
         .route("/library/{id}/restore", post(wishlist::restore))
         .route("/wishlist/price-badges", get(price_badges::list))
+        .route("/radar", get(radar::list))
         .route(
             "/wishlist/{id}/editions",
             get(edition_tracking::get).post(edition_tracking::prepare),

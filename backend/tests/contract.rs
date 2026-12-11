@@ -516,6 +516,18 @@ async fn the_main_responses_keep_the_shapes_the_frontend_types_are_checked_again
         "GET /wishlist/price-badges",
         as_map(shape(&badges)),
     );
+    // 1.4.0: the Preisradar's price spans of every wish (a map by wish id).
+    let radar = get(&api, "/radar").await;
+    assert!(
+        radar["items"][&priced]["home"]
+            .as_array()
+            .is_some_and(|spans| !spans.is_empty()),
+        "{radar}"
+    );
+    let mut radar_shape = shape(&radar);
+    radar_shape["fields"]["items"]["shape"] =
+        as_map(radar_shape["fields"]["items"]["shape"].clone());
+    check("radar", "GET /radar", radar_shape);
     // The price tab and the history tab read the same response.
     let offers = merge(
         shape(&get(&api, &format!("/wishlist/{priced}/offers")).await),

@@ -13,8 +13,9 @@ export async function saveSettings(page: Page) {
   await expect(page.locator('.set-save')).not.toContainText('Nicht gespeichert');
 }
 
+/** Signs in and lands on the wishlist (since 1.4.0 the start page is the Preisradar, so the URL names the list). */
 export async function signInToFixture(page: Page) {
-  await page.goto('/');
+  await page.goto('/?view=wishlist');
   await expect(page.getByRole('button', { name: /^(Privaten Bereich einrichten|Anmelden)$/ })).toBeVisible();
   const setup = page.getByRole('button', { name: 'Privaten Bereich einrichten', exact: true });
   if (await setup.isVisible()) {

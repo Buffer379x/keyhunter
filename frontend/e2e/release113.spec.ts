@@ -26,7 +26,7 @@ const mark = (page: Page, title: string, cell: 'c-de' | 'c-world') =>
 test('the arrows follow the price by default and say better or worse after switching the setting', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await prepareLayout(page);
-  await page.goto('/');
+  await page.goto('/?view=wishlist');
   await expect(mark(page, 'Starfield', 'c-de')).toHaveClass(/\bbetter\b.*\bdown\b/);
   await expect(mark(page, 'Lies of P', 'c-de')).toHaveClass(/\bworse\b.*\bup\b/);
   await expect(mark(page, 'Indiana Jones', 'c-de')).toHaveClass(/\bsame\b.*\bright\b/);
@@ -39,7 +39,7 @@ test('the arrows follow the price by default and say better or worse after switc
   await page.getByRole('button', { name: 'Speichern', exact: true }).click();
   expect((await (await saved).json()).trend_arrows).toBe('rating');
 
-  await page.goto('/');
+  await page.goto('/?view=wishlist');
   await expect(mark(page, 'Starfield', 'c-de')).toHaveClass(/\bbetter\b.*\bup\b/);
   await expect(mark(page, 'Starfield', 'c-world')).toHaveClass(/\bbetter\b.*\bup\b/);
   await expect(mark(page, 'Lies of P', 'c-de')).toHaveClass(/\bworse\b.*\bdown\b/);
@@ -59,6 +59,15 @@ const history = (price: (back: number) => number | null) =>
     fresh_until: NOW - back * D + D,
   }));
 
+/** 1.4.0: the outlook reads `GET /radar?id=`: the same days as spans, today's price as the current one. */
+const radar = (id: string, price: (back: number) => number | null) => {
+  const spans = Array.from({ length: 91 }, (_, i) => 90 - i).flatMap(back => {
+    const cents = price(back);
+    return cents === null ? [] : [[NOW - back * D - 3600, back === 0 ? NOW : NOW - (back - 1) * D - 3600, cents]];
+  });
+  return { now: NOW, days: 90, target_country: 'DE', items: { [id]: { home: spans, world: spans, current: { home: price(0), world: price(0) } } } };
+};
+
 test('the price tab shows the price outlook in a box of its own', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1500 });
   const id = await prepareLayout(page);
@@ -68,6 +77,7 @@ test('the price tab shows the price outlook in a box of its own', async ({ page 
       ? route.fulfill({ json: { ...offers, best_base: 3499, histories: { preferred: history(due), all: history(due) } } })
       : route.continue(),
   );
+  await page.route('**/api/v1/radar?*', route => route.fulfill({ json: radar(id, due) }));
   await page.goto(`/?item=${id}`);
   const box = page.getByRole('region', { name: 'Preistendenz', exact: true });
   await expect(box).toBeVisible();
@@ -88,6 +98,8 @@ test('the price tab shows the price outlook in a box of its own', async ({ page 
       ? route.fulfill({ json: { ...offers, best_base: 3499, histories: { preferred: history(back => (back > 8 ? null : 3499)), all: [] } } })
       : route.continue(),
   );
+  await page.unroute('**/api/v1/radar?*');
+  await page.route('**/api/v1/radar?*', route => route.fulfill({ json: radar(id, back => (back > 8 ? null : 3499)) }));
   await page.reload();
   await expect(box).toContainText('Für eine Tendenz braucht KeyHunter mindestens 14 Tage Preisverlauf in Deutschland, bisher 9 Tage.');
 });

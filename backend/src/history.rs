@@ -22,10 +22,17 @@ pub(crate) struct Point {
     pub fresh_until: Option<i64>,
 }
 pub(crate) fn minimum_series(samples: &[Sample]) -> Vec<Point> {
+    minimum_series_until(samples, None)
+}
+
+/// [`minimum_series`] that also follows expiries up to `until` (1.4.0, Preisradar): when the cheapest price runs out after
+/// the last observation, a still-fresh dearer one takes over instead of leaving a gap until the next observation.
+pub(crate) fn minimum_series_until(samples: &[Sample], until: Option<i64>) -> Vec<Point> {
     use std::collections::{BTreeMap, BTreeSet};
-    let Some(end) = samples.iter().map(|s| s.observed_at).max() else {
+    let Some(last) = samples.iter().map(|s| s.observed_at).max() else {
         return vec![];
     };
+    let end = until.map_or(last, |until| until.max(last));
     let mut events: BTreeMap<i64, Vec<&Sample>> = BTreeMap::new();
     for sample in samples {
         events.entry(sample.observed_at).or_default().push(sample);
@@ -67,9 +74,90 @@ pub(crate) fn minimum_series(samples: &[Sample]) -> Vec<Point> {
     output
 }
 
+/// A price and the time it held: `(start, end, cents)`, serialized as a three-number array.
+pub(crate) type Span = (i64, i64, i64);
+
+/// The time each price of a minimum series was valid (1.4.0, Preisradar), the same rule as the game page's history
+/// (`intervals` in history-model.ts): a point holds until the next one, at most until its freshness limit (never less
+/// than a day) and never after `now`. Neighbouring spans of the same price are merged, so the list only grows with real
+/// changes and gaps, not with every observation.
+pub(crate) fn spans(points: &[Point], now: i64) -> Vec<Span> {
+    let mut out: Vec<Span> = Vec::new();
+    for (i, point) in points.iter().enumerate() {
+        let Some(cents) = point.base_cents.filter(|cents| *cents > 0) else {
+            continue;
+        };
+        let next = points.get(i + 1).map_or(i64::MAX, |p| p.observed_at);
+        let limit = point
+            .fresh_until
+            .unwrap_or(0)
+            .max(point.observed_at.saturating_add(crate::DAY));
+        let end = next.min(limit).min(now);
+        if end <= point.observed_at {
+            continue;
+        }
+        match out.last_mut() {
+            Some(last) if last.2 == cents && last.1 >= point.observed_at => {
+                last.1 = last.1.max(end)
+            }
+            _ => out.push((point.observed_at, end, cents)),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn point(at: i64, cents: Option<i64>, fresh_until: Option<i64>) -> Point {
+        Point {
+            observed_at: at,
+            base_cents: cents,
+            link_id: Some(1),
+            region: None,
+            source: None,
+            fresh_until,
+        }
+    }
+    #[test]
+    fn spans_merge_equal_neighbours_and_stop_at_freshness_and_now() {
+        let day = crate::DAY;
+        let points = [
+            point(0, Some(1000), Some(2 * day)),
+            point(day, Some(1000), Some(3 * day)),
+            point(2 * day, Some(900), Some(4 * day)),
+            // Expires after a day without a newer observation: a gap until the next price.
+            point(10 * day, Some(800), Some(10 * day + 3600)),
+            point(20 * day, None, None),
+            point(30 * day, Some(700), Some(40 * day)),
+        ];
+        assert_eq!(
+            spans(&points, 35 * day),
+            vec![
+                (0, 2 * day, 1000),
+                (2 * day, 4 * day, 900),
+                (10 * day, 11 * day, 800),
+                (30 * day, 35 * day, 700),
+            ]
+        );
+        assert!(spans(&[], 0).is_empty());
+    }
+    #[test]
+    fn a_fresh_dearer_price_takes_over_when_the_cheapest_runs_out_after_the_last_observation() {
+        let day = crate::DAY;
+        let mut cheap = sample(1, 0, Some(2000), "Europe");
+        cheap.fresh_for = day;
+        let mut dear = sample(2, 0, Some(3000), "Europe");
+        dear.fresh_for = 7 * day;
+        let samples = [cheap, dear];
+        // Without `until` the series ends with the last observation; the cheap price would hold until it runs out.
+        assert_eq!(minimum_series(&samples).len(), 1);
+        let points = minimum_series_until(&samples, Some(3 * day));
+        assert_eq!(
+            spans(&points, 3 * day),
+            vec![(0, day, 2000), (day, 3 * day, 3000)]
+        );
+    }
     fn sample(id: i64, time: i64, cents: Option<i64>, region: &str) -> Sample {
         Sample {
             link_id: id,

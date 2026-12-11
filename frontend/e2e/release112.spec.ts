@@ -29,7 +29,7 @@ async function arrow(cell: Locator) {
 test('the last price change shows as an arrow after Preis DE and Preis INT', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await prepareLayout(page);
-  await page.goto('/');
+  await page.goto('/?view=wishlist');
   await expect(row(page, 'Starfield', 'Standard Edition')).toBeVisible();
   await settle(page);
   const cells = async (title: string, subline: string) => {

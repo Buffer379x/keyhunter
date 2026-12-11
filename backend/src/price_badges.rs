@@ -192,6 +192,11 @@ impl TrendCache {
             cache.clear();
         }
         for (link, key) in links {
+            // A key that names an observation after `t` was read before the query saw it (a fetch finished in between):
+            // serve the series once, but do not keep it under that key.
+            if key.observed_at.is_some_and(|at| at > t) {
+                continue;
+            }
             if let (Some(target), Some(world)) = (fetched.target.get(link), fetched.world.get(link))
             {
                 cache.insert(*link, (key.clone(), target.clone(), world.clone()));
@@ -421,6 +426,139 @@ pub(crate) async fn load_many(
     Ok(badges
         .into_iter()
         .map(|(id, badge, _)| (id, badge))
+        .collect())
+}
+
+/// Price spans of a wish for the Preisradar (1.4.0): the best price valid in the target country (`home`) and the cheapest
+/// in-stock price of any region (`world`), each as [`crate::history::spans`].
+#[derive(Serialize)]
+pub(crate) struct TrendSpans {
+    pub home: Vec<crate::history::Span>,
+    pub world: Vec<crate::history::Span>,
+    /// The current prices by the rules of the badge (the same offers as the wishlist and the game page): the best price
+    /// valid in the target country unless it is only the last known one, and the cheapest current price of any region.
+    pub current: CurrentPrices,
+}
+
+#[derive(Serialize)]
+pub(crate) struct CurrentPrices {
+    pub home: Option<i64>,
+    pub world: Option<i64>,
+}
+
+/// Days read at least before the radar window; more when a link's observations count longer (see [`spans_many`]).
+const RADAR_LEAD_DAYS: i64 = 14;
+
+/// The price history of many wishes over the last `days` days (plus the day before, so the client can cut local days),
+/// with the links and the market rule of the badges (FUNC-02): two queries plus one for links with new observations
+/// ([`TrendCache`], its own instance so the 14-day badge entries stay cached). Each observation holds for its link's
+/// freshness limit, as on the game page (FUNC-05). The current prices come from the badge rules, not from the spans.
+pub(crate) async fn spans_many(
+    state: &AppState,
+    ids: &[String],
+    target: &str,
+    days: i64,
+    t: i64,
+) -> ApiResult<BTreeMap<String, TrendSpans>> {
+    let pool = &state.pool;
+    let ids_json = serde_json::to_string(ids).map_err(|_| crate::internal())?;
+    let wishes = offers::wishes(pool, &ids_json).await?;
+    let mut links = offers::links_of_items(pool, &ids_json).await?;
+    let start = t - t.rem_euclid(DAY) - days * DAY;
+    let mut shown = vec![];
+    // Per wish: its shown links with their freshness, and its current prices.
+    #[allow(clippy::type_complexity)]
+    let mut wished: Vec<(String, Vec<(i64, i64)>, CurrentPrices)> = vec![];
+    for (id, wish) in wishes {
+        let item_links = links.remove(&id).unwrap_or_default();
+        let (badge, links_shown) = compute(&wish, &item_links, None, target, t);
+        let current = CurrentPrices {
+            home: badge.cents.filter(|_| !badge.stale),
+            world: badge.world.as_ref().map(|world| world.cents),
+        };
+        let fresh: HashMap<i64, i64> = item_links
+            .iter()
+            .map(|link| (link.id, link.fresh_for()))
+            .collect();
+        wished.push((
+            id,
+            links_shown
+                .iter()
+                .map(|(link, ..)| {
+                    (
+                        *link,
+                        fresh.get(link).copied().unwrap_or(crate::pricing::FRESH),
+                    )
+                })
+                .collect(),
+            current,
+        ));
+        shown.extend(
+            links_shown
+                .into_iter()
+                .map(|(link, observed_at, fingerprint, _, active)| {
+                    (
+                        link,
+                        TrendKey {
+                            start, // replaced below by the start of the read
+                            target: target.to_string(),
+                            observed_at,
+                            fingerprint,
+                            active,
+                        },
+                    )
+                }),
+        );
+    }
+    // A price observed before the window still fills its first days while it is fresh: read back as far as the longest
+    // freshness of these links (a slow shop on a low priority counts for weeks), never less than two weeks. The carried
+    // sample before the read has no real time and is dropped.
+    let lead = wished
+        .iter()
+        .flat_map(|(_, links, _)| links.iter().map(|(_, fresh_for)| *fresh_for))
+        .max()
+        .map_or(0, |fresh_for| (fresh_for + DAY - 1) / DAY)
+        .max(RADAR_LEAD_DAYS);
+    let read_from = start - lead * DAY;
+    for (_, key) in &mut shown {
+        key.start = read_from;
+    }
+    let samples = state.radar_cache.samples(pool, &shown, t).await?;
+    let series = |links: &[(i64, i64)], set: &Samples| {
+        let observed: Vec<crate::history::Sample> = links
+            .iter()
+            .flat_map(|(link, fresh_for)| {
+                set.get(link)
+                    .into_iter()
+                    .flatten()
+                    .filter(|(at, _)| *at >= read_from)
+                    .map(move |(at, cents)| crate::history::Sample {
+                        link_id: *link,
+                        observed_at: *at,
+                        fresh_for: *fresh_for,
+                        base_cents: *cents,
+                        availability: if cents.is_some() { "in_stock" } else { "none" }.into(),
+                        region: None,
+                        source: String::new(),
+                    })
+            })
+            .collect();
+        crate::history::spans(&crate::history::minimum_series_until(&observed, Some(t)), t)
+            .into_iter()
+            .filter(|(_, end, _)| *end > start)
+            .map(|(from, end, cents)| (from.max(start), end, cents))
+            .collect::<Vec<_>>()
+    };
+    Ok(wished
+        .into_iter()
+        .map(|(id, links, current)| {
+            let spans = TrendSpans {
+                home: series(&links, &samples.target),
+                world: series(&links, &samples.world),
+                current,
+            };
+            (id, spans)
+        })
         .collect())
 }
 

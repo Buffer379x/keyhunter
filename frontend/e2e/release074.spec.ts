@@ -36,7 +36,7 @@ test('the list filter also takes a shop name and keeps the games where that shop
   });
   // Base game: cheapest in Germany at Eneba, worldwide at Driffle. Premium: Driffle for both.
   await mockPriceBadges(page, () => ({ [base]: badge('eneba', 'driffle'), [premium]: badge('driffle', 'driffle') }));
-  await page.goto('/');
+  await page.goto('/?view=wishlist');
   const filter = page.getByLabel('Liste filtern');
   await expect(filter).toHaveAttribute('placeholder', 'Spiel oder Shop filtern …');
   await expect(wishlistRows(page)).toHaveCount(2);

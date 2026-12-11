@@ -3,11 +3,13 @@ import { sections } from './features/settings/sections';
 import type { Section } from './features/settings/sections';
 
 /**
- * The URL is the app's route: `?view=` the page (none: the wishlist), `&section=` the settings tab (none: Allgemein),
- * `?item=` the open game below the wishlist with `&tab=` its tab (none: Preis), `&filter=` the wishlist's text filter.
+ * The URL is the app's route: `?view=` the page (none: the Preisradar, the start page since 1.4.0; `wishlist` the list),
+ * `&section=` the settings tab (none: Allgemein), `?item=` the open game below the wishlist with `&tab=` its tab (none: Preis;
+ * a game is always a wishlist page, with or without `view`), `&filter=` the wishlist's text filter (also a wishlist page
+ * without `view`, as in links from before 1.4.0).
  * Everything changes the URL through `navigate` (or browser back/forward), and every view reads it through `useRoute`.
  */
-export type Page = 'wishlist' | 'settings' | 'alerts' | 'library' | 'cart' | 'capture';
+export type Page = 'radar' | 'wishlist' | 'settings' | 'alerts' | 'library' | 'cart' | 'capture';
 const tabIds = ['preis', 'angebote', 'verlauf', 'editionen', 'alarm', 'zuordnungen'] as const;
 export type TabId = (typeof tabIds)[number];
 export interface Route {
@@ -30,7 +32,12 @@ function parse(href: string): Route {
   const view = query.get('view');
   const section = query.get('section');
   return {
-    page: view === 'settings' || view === 'alerts' || view === 'library' || view === 'cart' || view === 'capture' ? view : 'wishlist',
+    page:
+      view === 'settings' || view === 'alerts' || view === 'library' || view === 'cart' || view === 'capture' || view === 'wishlist'
+        ? view
+        : query.get('item') || query.get('filter')
+          ? 'wishlist'
+          : 'radar',
     section: sections.some(s => s.id === section) ? (section as Section) : 'general',
     item: query.get('item'),
     // An old link to the alarm editor (`#alert-editor-title`) opens the Alarm tab.

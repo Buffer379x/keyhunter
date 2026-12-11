@@ -61,9 +61,19 @@ function lowest(series: Interval[], start: number, end: number): Cell {
  * Each column holds the lowest price per scope (minimum per bucket).
  */
 export function columns(home: HistoryPoint[], world: HistoryPoint[], days: number, count: number, now: number): Column[] {
+  return columnsOf(intervals(home, now), intervals(world, now), days, count, now);
+}
+
+/** A price and the time it held, as the server sends it for the Preisradar (1.4.0): `[start, end, cents]`. */
+export type Span = [start: number, end: number, cents: number];
+/** The same day buckets from spans that already end at their freshness limit (`GET /radar`, history.rs `spans`). */
+export function spanColumns(home: Span[], world: Span[], days: number, count: number, now: number): Column[] {
+  const series = (spans: Span[]): Interval[] => spans.map(([start, end, cents]) => ({ start, end: Math.min(end, now), cents, region: null }));
+  return columnsOf(series(home), series(world), days, count, now);
+}
+
+function columnsOf(homeSeries: Interval[], worldSeries: Interval[], days: number, count: number, now: number): Column[] {
   const per = Math.max(1, Math.round(days / count));
-  const homeSeries = intervals(home, now),
-    worldSeries = intervals(world, now);
   const out: Column[] = [];
   for (let i = 0; i < count; i++) {
     const toBack = (count - 1 - i) * per,

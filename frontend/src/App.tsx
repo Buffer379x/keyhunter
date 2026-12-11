@@ -2,6 +2,9 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { api, CART_CHANGED, HttpError, onSessionEnd, setCsrf } from './api';
 import type { Settings, SourceStatuses } from './api';
 import Wishlist from './features/Wishlist';
+import Radar from './features/Radar';
+import { buyCount, storedBasis } from './features/radar-model';
+import type { RadarView } from './features/radar-model';
 import Library from './features/Library';
 import Cart from './features/Cart';
 import CatalogSearch from './features/CatalogSearch';
@@ -61,6 +64,8 @@ export default function App() {
 
   const [gameTitle, setGameTitle] = useState<string | null>(null);
   const [wishlistCount, setWishlistCount] = useState<number | null>(null);
+  /** Games to buy now (Preisradar, 1.4.0). */
+  const [radarCount, setRadarCount] = useState<number | null>(null);
   const [libraryCount, setLibraryCount] = useState<number | null>(null);
   const [alertCount, setAlertCount] = useState<number | null>(null);
   const [cartCount, setCartCount] = useState<number | null>(null);
@@ -142,6 +147,7 @@ export default function App() {
   const endSession = useCallback((message = '') => {
     setCsrf('');
     setWishlistCount(null);
+    setRadarCount(null);
     setLibraryCount(null);
     setAlertCount(null);
     setCartCount(null);
@@ -154,7 +160,7 @@ export default function App() {
   }, []);
   // Any request that answers 401 ends the session (api.ts); the page stays in the URL for the next sign-in.
   useEffect(() => onSessionEnd(e => endSession(e.message)), [endSession]);
-  /** The session ended on purpose ("Abmelden", "Überall abmelden"): the sign-in, then the wishlist. */
+  /** The session ended on purpose ("Abmelden", "Überall abmelden"): the sign-in, then the start page (the Preisradar since 1.4.0). */
   const signedOut = () => {
     endSession();
     navigate({}, { replace: true, reset: true });
@@ -185,8 +191,10 @@ export default function App() {
       }
       // The game is a page of its own below the wishlist: every navigation entry leads to a list, never to the last game.
       navigate({
-        view: next === 'wishlist' ? null : next,
+        view: next === 'radar' ? null : next,
         section: next === 'settings' && nextSection !== 'general' ? nextSection : null,
+        // The wishlist's filter would make the Preisradar's URL a wishlist link again.
+        ...(next === 'radar' ? { filter: null } : {}),
         item: null,
         tab: null,
       });
@@ -234,7 +242,7 @@ export default function App() {
   /** Breadcrumb "Wunschliste" in the game view: back to the list without a selection. */
   function backToList() {
     // Opened from the list: go back, so the list keeps its place.
-    if (!returnToList()) navigate({ item: null, tab: null });
+    if (!returnToList()) navigate({ view: 'wishlist', item: null, tab: null });
   }
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
@@ -291,6 +299,20 @@ export default function App() {
       setAlertCount(counts.alerts);
     },
   });
+  // The price history of the Preisradar: one read for the page and the count in the navigation, every five minutes and
+  // after a change of the wishlist or the target country, not with every page change. The open page reports the count of
+  // its own basis.
+  const [radarError, setRadarError] = useState('');
+  const radarView = usePolled<RadarView>(screen === 'ready' ? '/radar' : null, {
+    every: 5 * 60_000,
+    retry: 60_000,
+    restart: [wishlistSize, savedCountry],
+    onData: view => {
+      setRadarError('');
+      setRadarCount(buyCount(view, storedBasis()));
+    },
+    onError: e => setRadarError(e instanceof Error ? e.message : 'Der Preisverlauf konnte nicht geladen werden.'),
+  });
 
   const countryNames = useMemo(() => new Intl.DisplayNames(['de'], { type: 'region' }), []);
   const countries = useMemo(
@@ -302,6 +324,7 @@ export default function App() {
   if (screen !== 'ready') return <AuthScreen screen={screen} busy={busy} error={error} onRetry={() => void initialize()} onSubmit={signIn} />;
 
   const overview: { page: Page; label: string; icon: IconName; count: number | null }[] = [
+    { page: 'radar', label: 'Preisradar', icon: 'radar', count: radarCount },
     { page: 'wishlist', label: 'Wunschliste', icon: 'heart', count: wishlistCount },
     { page: 'cart', label: 'Warenkorb', icon: 'cart', count: cartCount },
     { page: 'library', label: 'Bibliothek', icon: 'library', count: libraryCount },
@@ -353,11 +376,11 @@ export default function App() {
         <a
           className="brand-box"
           href={window.location.pathname}
-          aria-label="KeyHunter, zur Wunschliste"
+          aria-label="KeyHunter, zum Preisradar"
           title={`KeyHunter ${appVersion}`}
           onClick={event => {
             event.preventDefault();
-            openPage('wishlist');
+            openPage('radar');
           }}
         >
           <Brand />
@@ -433,7 +456,18 @@ export default function App() {
           </div>
         </header>
         <main id="main-content" className="content" tabIndex={-1}>
-          {page === 'wishlist' ? (
+          {page === 'radar' ? (
+            <Radar
+              targetCountry={savedCountry}
+              targetLabel={targetLabel ?? 'Noch nicht gewählt'}
+              surcharge={auto.saved?.vpn_surcharge !== false}
+              onOpen={selectSearchResult}
+              onOpenWishlist={() => openPage('wishlist')}
+              radar={radarView}
+              radarError={radarError}
+              onCountChange={setRadarCount}
+            />
+          ) : page === 'wishlist' ? (
             <Wishlist
               key={wishlistRevision}
               targetCountry={savedCountry}

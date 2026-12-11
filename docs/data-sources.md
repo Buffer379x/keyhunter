@@ -112,6 +112,12 @@ Im Preisvergleich steht der günstigste verwertbare Preis weltweit neben dem gü
 
 Prüfe die Nutzungsbedingungen des Shops für die gewünschte Abrufart. Die optionale Browser-Kennung startet keinen Browser und übernimmt keine Browser-Sitzung. Die Kompatibilität hängt von den Produktseiten des jeweiligen Shops ab. Ein erfolgreicher Test zeigt, welche Daten auf der geprüften Seite erkennbar waren. Der Schalter „Aktiv“ pausiert den Shop und erhält seine Daten. Beim bestätigten Löschen entfallen seine Zuordnungen und sein Preisverlauf. Warenkorbeinträge mit fester Auswahl dieses Shops werden entfernt. Die zugehörigen Wünsche bleiben auf der Wunschliste.
 
+## Preisradar ab 1.4.0
+
+Der Preisradar und die Preistendenz auf der Spieleseite lesen die letzten 90 Tage aus denselben Beobachtungen wie Verlauf und Kennzahlen (`GET /api/v1/radar`, mit `?id=` für ein Spiel). Für jedes Spiel liefert der Server Zeitspannen mit Preis: einmal für das Zielland, einmal weltweit. Ein Preis gilt ab seiner Beobachtung bis zur nächsten, höchstens bis seine Frische abläuft (dieselbe Regel wie oben), und nie über den Abrufzeitpunkt hinaus. Lücken ohne gültigen Preis bleiben leer. Die Seite rechnet daraus je Tag den günstigsten Preis; bei der Preisbasis „Bestpreis“ den günstigeren aus Zielland und weltweit, bei „Preis DE“ nur das Zielland.
+
+Die Empfehlung folgt der Preistendenz: ab 14 Tagen Verlauf; ein laufender Rabatt oder ein Preis auf dem 90-Tage-Tiefstwert (höchstens 0,5 % darüber und mindestens 3 % unter dem üblichen Preis) heißt „Jetzt zuschlagen“, ein fallender Trend „Abwarten“, ein steigender „Wird teurer“, sonst „Stabil“. Ein Rabatt, der länger als 21 Tage läuft, gilt als neuer Normalpreis. Die Einschätzung ist eine Schätzung aus dem eigenen Verlauf, keine Garantie.
+
 ## Gamivo (nicht unterstützt)
 
 Gamivo wurde für 0.7.4 geprüft. robots.txt erlaubt Produktseiten und nennt Sitemaps, sperrt aber `/api/*` und die Suche. Alle übrigen Seiten, auch Sitemaps und Produktseiten, beantwortet Cloudflare für KeyHunters offene Kennung mit HTTP 403 („Sorry, you have been blocked“). Für Gamivo gibt es keinen eingebauten Reader. Ob die optionale Browser-Kennung für eine bestimmte Produktseite ausreicht, zeigt der Test im Shop-Dialog. Probiere bei Bedarf die [Übernahme über deinen Browser](#eigene-shops) mit einer von dir geöffneten Produktseite.

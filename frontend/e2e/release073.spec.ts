@@ -129,7 +129,7 @@ test('the wishlist shows prices without or with fees; without, the title of a pr
           with_fees: { ...badge.with_fees, cents: null, base_cents: null, source: null, world: null },
         },
   }));
-  await page.goto('/');
+  await page.goto('/?view=wishlist');
   const switcher = page.getByRole('radiogroup', { name: 'Preise', exact: true });
   await expect(switcher.getByRole('radio', { name: 'Ohne Gebühren', exact: true })).toHaveAttribute('aria-checked', 'true');
   const row = wishlistRows(page).first();

@@ -2,6 +2,8 @@ import { Icon, Inset, Label, Panel, PanelHead, Pill } from '../components';
 import { MIN_DAYS, OUTLOOK_DAYS, days, outlookText } from './price-outlook';
 import type { Outlook, OutlookResult } from './price-outlook';
 import type { TrendArrows } from './WishlistRow';
+import { verdictLabel } from './radar-model';
+import type { Judgement } from './radar-model';
 
 /** The arrow of the outlook, in the look of the wishlist arrows: green for falling, red for rising, grey for stable. */
 function OutlookArrow({ outlook, arrows }: { outlook: Outlook; arrows: TrendArrows }) {
@@ -68,11 +70,14 @@ function OutlookChart({ outlook }: { outlook: Outlook }) {
 /** The price outlook (1.1.3): a box of its own below "Warum dieser Preis zählt" with the verdict, its reason, a small chart and the figures. */
 export function OutlookPanel({
   result,
+  judgement = null,
   money,
   land,
   arrows = 'price',
 }: {
   result: OutlookResult | null;
+  /** The Preisradar's recommendation for the same price (1.4.0). */
+  judgement?: Judgement | null;
   money: (cents: number) => string;
   land: string;
   arrows?: TrendArrows;
@@ -83,6 +88,11 @@ export function OutlookPanel({
       <PanelHead>
         <Label id="outlook-title">Preistendenz</Label>
         <span className="spacer" />
+        {judgement && judgement.verdict !== 'few' && (
+          <span className={`outlook-advice v-${judgement.verdict}`} title={judgement.reason}>
+            {verdictLabel(judgement.verdict)}
+          </span>
+        )}
         {result.kind === 'outlook' && <Pill tone={result.outlook.confidence === 'hoch' ? 'ok' : undefined}>Sicherheit {result.outlook.confidence}</Pill>}
       </PanelHead>
       <Inset className="outlook">
@@ -97,6 +107,8 @@ export function OutlookPanel({
               <div>
                 <b>{outlookText(result.outlook, money).lead}</b>
                 <p>{outlookText(result.outlook, money).reason}</p>
+                {/* A price at its 90-day low is a buy even while it is stable: say why (1.4.0). */}
+                {judgement?.verdict === 'buy' && result.outlook.rule !== 'discount_now' && <p>{judgement.reason}</p>}
               </div>
             </div>
             <OutlookChart outlook={result.outlook} />

@@ -32,7 +32,7 @@ test('an add-on carries a DLC tag after its title in the wishlist', async ({ pag
     rows[0] = { ...rows[0], game: { ...rows[0].game, name: 'Forza Horizon 5: Hot Wheels', kind: 'dlc' } };
     await route.fulfill({ json: rows });
   });
-  await page.goto('/');
+  await page.goto('/?view=wishlist');
   const row = page.locator('table.wl tbody tr').filter({ hasText: 'Hot Wheels' });
   await expect(row).toBeVisible();
   await settle(page);

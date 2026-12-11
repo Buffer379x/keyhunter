@@ -14,7 +14,7 @@ const row = (page: Page, title: string) => page.locator('table.wl tbody tr').fil
 test('the price arrow stands after the price and outside the green box of the target country', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await prepareLayout(page);
-  await page.goto('/');
+  await page.goto('/?view=wishlist');
   await expect(row(page, 'Starfield')).toBeVisible();
   await settle(page);
   for (const cell of ['td.c-de', 'td.c-world']) {

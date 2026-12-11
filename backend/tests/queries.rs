@@ -267,6 +267,7 @@ async fn list_endpoints_use_the_same_number_of_statements_for_one_and_for_fifty_
             "/catalog/search?q=example&platform=169".into(),
         ),
         ("counts", "/counts".into(), "/counts".into()),
+        ("price radar", "/radar".into(), "/radar".into()),
         ("alerts", "/alerts".into(), "/alerts".into()),
         ("cart", "/cart".into(), "/cart".into()),
         ("library", "/library".into(), "/library".into()),

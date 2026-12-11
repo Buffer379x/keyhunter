@@ -155,7 +155,9 @@ test('KPI tiles, filter chips, row details and row → game → back keep filter
   await expect(page).not.toHaveURL(/item=/);
   await expect(page.locator('.page-head p')).toHaveText(/^3 Spiele · Zielland .+$/);
 
-  // KPI tiles
+  // KPI tiles: on the Preisradar since 1.4.0, the wishlist has none
+  await expect(page.locator('.kpis')).toHaveCount(0);
+  await navTo(page, 'Preisradar');
   await expect(kpi(page, 'Wünsche').locator('.kpi-val')).toHaveText('3Spiele');
   await expect(kpi(page, 'Wünsche').locator('.kpi-foot')).toHaveText('2 mit Preis1 offen');
   await expect(kpi(page, 'Ziel erreicht').locator('.kpi-val')).toHaveText('1Spiel'); // 1.0: singular (RESP-18)
@@ -165,6 +167,7 @@ test('KPI tiles, filter chips, row details and row → game → back keep filter
   await expect(kpi(page, 'Mit VPN günstiger').locator('.kpi-foot')).toHaveText('bis−16,00 € · Forza Horizon');
   await expect(kpi(page, 'Abrufe heute').locator('.kpi-val')).toHaveText('312/ 500');
   await expect(kpi(page, 'Abrufe heute').locator('.kpi-foot')).toHaveText('Bedarf ≈ 450 pro Tagzu knapp: Eneba'); // PROD-14: per shop, Eneba needs 450 of its 400
+  await navTo(page, 'Wunschliste');
 
   // Rows: price, cheapest region, saving, target, status pills (hints included), sparkline
   const row = (item: Item) => wishlistTable(page).locator(`tbody tr[data-id="${item.id}"]`);
@@ -282,6 +285,7 @@ test('KPI tiles leave out what a failed read does not provide', async ({ page })
   await navTo(page, 'Wunschliste');
   await page.reload();
   await expect(wishlistRows(page)).toHaveCount(3);
+  await navTo(page, 'Preisradar');
   await expect(kpi(page, 'Wünsche').locator('.kpi-val')).toHaveText('3Spiele');
   await expect(kpi(page, 'Wünsche').locator('.ticks')).toHaveCount(1); // added today: one cumulative bar
   await expect(kpi(page, 'Ziel erreicht').locator('.kpi-val')).toHaveText('0Spiele');
@@ -291,6 +295,7 @@ test('KPI tiles leave out what a failed read does not provide', async ({ page })
   await expect(kpi(page, 'Mit VPN günstiger').locator('.kpi-foot')).toHaveText(/^\s*$/); // an empty row keeps the tiles level
   await expect(kpi(page, 'Abrufe heute').locator('.kpi-val')).toHaveText('–');
   await expect(kpi(page, 'Abrufe heute').locator('.kpi-foot')).toHaveText(/^\s*$/); // an empty row keeps the tiles level
+  await navTo(page, 'Wunschliste');
   await expect(wishlistTable(page).locator('.spark')).toHaveCount(0);
   await expect(wishlistRows(page).first().locator('.c-target')).toHaveText('–');
   await removeAll(page);

@@ -93,12 +93,16 @@ test('CODE-07: polling keeps its requests and its pace; fast only while a fetch 
   await tracker.idle();
   // Loading the app: one read each; the badges come with the list, so their poll waits a full interval (PERF-06).
   expect(tracker.take(), 'loading').toEqual(
-    Object.fromEntries(['/setup', '/me', '/settings', '/sources/status', '/status/fetch', '/alerts', '/wishlist', '/counts'].map(path => [`GET ${path}`, 1])),
+    // 1.4.0: the price history of the Preisradar once, for the count in the navigation.
+    Object.fromEntries(
+      ['/setup', '/me', '/settings', '/sources/status', '/status/fetch', '/alerts', '/wishlist', '/counts', '/radar'].map(path => [`GET ${path}`, 1]),
+    ),
   );
 
   // The list: badges and fetch status once a minute.
   await advance(page, tracker, 300_000, 10_000);
-  expect(tracker.take(), 'list, 5 minutes').toEqual({ 'GET /wishlist/price-badges': 5, 'GET /status/fetch': 5 });
+  // 1.4.0: the Preisradar's price history every five minutes, for the count in the navigation.
+  expect(tracker.take(), 'list, 5 minutes').toEqual({ 'GET /wishlist/price-badges': 5, 'GET /status/fetch': 5, 'GET /radar': 1 });
 
   // The game page: what opening reads, then offers, badges and fetch status once a minute.
   await openWishlistRow(page, 'Forza Horizon 5');
@@ -109,9 +113,16 @@ test('CODE-07: polling keeps its requests and its pace; fast only while a fetch 
     'POST /wishlist/{id}/editions': 1,
     'GET /wishlist/{id}/alert': 1,
     'GET /wishlist/{id}/offers': 1,
+    'GET /radar': 1, // 1.4.0: the price outlook of this game (`?id=`)
   });
   await advance(page, tracker, 300_000, 10_000);
-  expect(tracker.take(), 'game, 5 minutes').toEqual({ 'GET /wishlist/price-badges': 5, 'GET /wishlist/{id}/offers': 5, 'GET /status/fetch': 5 });
+  // The radar twice: the navigation's and the outlook's, each every five minutes.
+  expect(tracker.take(), 'game, 5 minutes').toEqual({
+    'GET /wishlist/price-badges': 5,
+    'GET /wishlist/{id}/offers': 5,
+    'GET /status/fetch': 5,
+    'GET /radar': 2,
+  });
 
   // The owner asked for a check ("Jetzt prüfen", a new wish): the next read says so, then every 3 s until it is done.
   refreshing = true;
@@ -131,7 +142,7 @@ test('CODE-07: polling keeps its requests and its pace; fast only while a fetch 
   await tracker.idle();
   expect(tracker.take(), 'back to the list').toEqual({ 'GET /wishlist/price-badges': 1 });
   await advance(page, tracker, 120_000, 10_000);
-  expect(tracker.take(), 'list again, 2 minutes').toEqual({ 'GET /wishlist/price-badges': 2, 'GET /status/fetch': 2 });
+  expect(tracker.take(), 'list again, 2 minutes').toEqual({ 'GET /wishlist/price-badges': 2, 'GET /status/fetch': 2, 'GET /radar': 1 });
 
   // Cart and price alerts: the cart once a minute, the alerts once (no delivery pending).
   await navTo(page, 'Warenkorb');
@@ -154,7 +165,7 @@ test('CODE-07: polling keeps its requests and its pace; fast only while a fetch 
   // The sources once for the settings button and once for the tab; the tags once for "Allgemein", the first tab (1.3.0).
   expect(tracker.take(), 'opening the log').toEqual({ 'GET /sources/status': 2, 'GET /status/fetch': 1, 'GET /counts': 1, 'GET /log': 1, 'GET /tags': 1 });
   await advance(page, tracker, 120_000, 10_000);
-  expect(tracker.take(), 'log, 2 minutes').toEqual({ 'GET /log': 4, 'GET /status/fetch': 2 });
+  expect(tracker.take(), 'log, 2 minutes').toEqual({ 'GET /log': 4, 'GET /status/fetch': 2, 'GET /radar': 1 });
   await navTo(page, 'Abrufstatus');
   await expect(page.getByRole('tab', { name: 'Abrufstatus', exact: true })).toHaveAttribute('aria-selected', 'true');
   await tracker.idle();
@@ -210,6 +221,8 @@ test('CODE-07: a 401 in the middle of an action signs out once, shows why, and t
   await page.goto(`/?item=${id}`);
   const cart = page.getByRole('button', { name: 'In den Warenkorb', exact: true });
   await expect(cart).toBeVisible();
+  // The page has read what opening it reads (1.4.0: the outlook follows the offers), so the click is the first 401.
+  await page.waitForLoadState('networkidle');
   // Another device ends every session; this page does not know yet.
   const { csrf_token: csrf } = await (await page.request.get('/api/v1/me')).json();
   expect((await page.request.delete('/api/v1/sessions', { headers: { 'X-CSRF-Token': csrf, Origin: new URL(page.url()).origin } })).ok()).toBe(true);
