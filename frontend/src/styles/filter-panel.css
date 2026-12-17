@@ -165,6 +165,9 @@ dialog.filter-panel {
   flex-direction: row-reverse;
   justify-content: space-between;
 }
+.filter-section .switch + .switch {
+  margin-top: 12px;
+}
 .filter-section .switch input {
   width: 44px;
   height: 26px;
