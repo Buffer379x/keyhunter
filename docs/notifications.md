@@ -85,7 +85,7 @@ Für Home Assistant, n8n, Node-RED oder eigene Skripte: **Webhook-URL** eintrage
 }
 ```
 
-`event` ist `target_reached`, `new_low` (dann `previous_low_cents` statt `target_cents`) oder `test` (dann sind `game` und die Preisfelder `null`). `vpn` ist `true`, wenn der Alarm auf „Auch mit VPN“ steht und das Angebot im Zielland nur mit VPN aktivierbar ist (ab 1.5.1); der Text nennt dann „mit VPN“ statt „gültig in …“. Jede Antwort 2xx gilt als zugestellt.
+`event` ist `target_reached`, `new_low` (dann `previous_low_cents` statt `target_cents`) oder `test` (dann sind `game` und die Preisfelder `null`). `vpn` ist `true`, wenn der Alarm auf „Auch mit VPN“ steht und das Angebot im Zielland nicht sicher ohne VPN funktioniert (gesperrt, ungeklärt oder anderer Kaufmarkt, ab 1.5.1); der Text nennt dann „mit VPN“ statt „gültig in …“. Jede Antwort 2xx gilt als zugestellt.
 
 ## Zustellung
 

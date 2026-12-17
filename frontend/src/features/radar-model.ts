@@ -21,17 +21,8 @@ export interface TrendSpans {
   current: { home: number | null; world: number | null };
 }
 
-/** Which price the radar judges: the cheaper of Preis DE and Preis VPN ("Bestpreis"), or the target-country price. */
+/** Which price is judged: the cheaper of Preis DE and Preis VPN (the Preisradar), or the target-country price (the game page). */
 export type RadarBasis = 'best' | 'home';
-export const RADAR_BASIS_KEY = 'keyhunter.radar.basis';
-export function storedBasis(): RadarBasis {
-  try {
-    return localStorage.getItem(RADAR_BASIS_KEY) === 'home' ? 'home' : 'best';
-  } catch {
-    return 'best';
-  }
-}
-
 export type Verdict = 'buy' | 'wait' | 'up' | 'stable' | 'few';
 /** Verdicts in the order of the page. */
 export const VERDICTS: { id: Verdict; label: string }[] = [

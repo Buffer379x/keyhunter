@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  matchesTitle,
   addedTicks,
   alarmSentToday,
   cheaperKpi,
@@ -14,6 +13,7 @@ import {
   rowFacts,
   shortTitle,
   sparkHeights,
+  storeFacts,
 } from '../src/features/wishlist-model.ts';
 import type { Row, TargetRule } from '../src/features/wishlist-model.ts';
 import type { FetchBudget, FetchShopStatus, PriceBadgeData, StorePrice, WishlistItem } from '../src/api.ts';
@@ -403,8 +403,10 @@ test('1.5.1: an alarm "auch mit VPN" compares the cheapest region, "nur DE" the 
   assert.deepEqual(reachedTrend([row('a', badge(2890, 1290, trend), r)], { a: r }), { since: null, ticks: [] });
 });
 
-test('1.5.1: the title search of the Preisradar', () => {
-  assert.equal(matchesTitle(['Forza Horizon 5', 'FH5'], ' fh5 '), true);
-  assert.equal(matchesTitle(['Forza Horizon 5'], 'halo'), false);
-  assert.equal(matchesTitle([], ''), true);
+test('1.5.1: a last known price reaches no target, and "Store-Preise" keeps the state of the alarm', () => {
+  const stale = rowFacts(badge(1200, null, { stale: true }), rule(1500));
+  assert.deepEqual([stale.reached, stale.over, stale.watched], [false, null, 1200]);
+  const b = badge(1200, null, { store: { cents: 3000, list_cents: null, until: null, observed_at: 1, stale: false } });
+  const store = storeFacts(b, rule(1500), 'base', true, 'DE');
+  assert.deepEqual([store.price, store.reached, store.over], [3000, true, null]);
 });

@@ -100,21 +100,10 @@ test('phone cards use the full-width panel for column and direction', async ({ p
   await expect(wishlistRows(page)).toHaveText([/Charlie/, /Bravo/, /Alpha/]);
 });
 
-test('old radar and library selections become multi-selects and display choices stay independent', async ({ page }) => {
+test('an old library selection becomes a multi-select and display choices stay independent', async ({ page }) => {
   await page.evaluate(() => {
-    localStorage.setItem('keyhunter.radar.priority', 'low');
     localStorage.setItem('keyhunter.library.system', '49');
   });
-  await page.goto('/');
-  const radar = await openFilters(page);
-  await expect(radar.getByRole('checkbox', { name: 'Niedrig', exact: true })).toBeChecked();
-  await radar.getByRole('checkbox', { name: 'Normal' }).check();
-  await radar.getByRole('button', { name: '2 Spiele anzeigen' }).click();
-  await openFilters(page);
-  await radar.getByRole('button', { name: 'Zurücksetzen', exact: true }).click();
-  await radar.getByRole('button', { name: 'Filter schließen' }).click();
-  await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
-
   await page.route('**/api/v1/library', route => route.fulfill({ json: games.map(item => ({ ...item, acquired_at: item.created_at })) }));
   await page.goto('/?view=library');
   const library = await openFilters(page);

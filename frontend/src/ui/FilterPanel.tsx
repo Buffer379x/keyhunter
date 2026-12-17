@@ -126,7 +126,7 @@ export function FilterSection({
   children,
 }: {
   title: string;
-  kind: 'eine Auswahl' | 'mehrere' | 'zusätzlich' | 'Ein/Aus' | 'eine von zwei';
+  kind: 'eine Auswahl' | 'mehrere' | 'Ein/Aus' | 'eine von zwei';
   hint?: string;
   children: ReactNode;
 }) {
@@ -144,17 +144,10 @@ export function FilterSection({
 
 type Selection<T extends Choice> = { options: Option<T>[]; chosen: T[]; onChange: (next: T[]) => void };
 
-export function CheckList<T extends Choice>({
-  title,
-  hint,
-  kind = 'mehrere',
-  options,
-  chosen,
-  onChange,
-}: Selection<T> & { title: string; hint?: string; kind?: 'mehrere' | 'zusätzlich' }) {
+export function CheckList<T extends Choice>({ title, hint, options, chosen, onChange }: Selection<T> & { title: string; hint?: string }) {
   const group = useId();
   return (
-    <FilterSection title={title} kind={kind} hint={hint}>
+    <FilterSection title={title} kind="mehrere" hint={hint}>
       <div role="group" aria-label={title}>
         {options.map(({ value, label, count, color }, index) => (
           <label key={value} className="filter-row">

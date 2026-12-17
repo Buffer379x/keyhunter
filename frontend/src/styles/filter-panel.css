@@ -1,7 +1,13 @@
 /* Live filters (1.5.0). One toolbar on every list (1.5.1): the search fills the row, then other buttons, the filter last. */
+.panel-head:has(> .filter-search) {
+  flex-wrap: nowrap;
+}
 .field.filter-search {
-  flex: 1 1 155px;
+  flex: 1 1 0;
   min-width: 0;
+}
+.filter-trigger {
+  flex: none;
 }
 .btn.filter-trigger.on {
   color: var(--accent-2);

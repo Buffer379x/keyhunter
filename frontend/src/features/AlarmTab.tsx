@@ -151,7 +151,7 @@ export default function AlarmTab({
                 <span className="hint">
                   {reach === 'home'
                     ? `Keys, die in ${code} ohne VPN funktionieren, und der Xbox Store ${code}.`
-                    : `Jede Region weltweit, auch Keys, die in ${code} nur mit VPN funktionieren. Die Nachricht nennt Region und „mit VPN“.`}
+                    : `Jede Region weltweit, auch Keys, für die du in ${code} meist ein VPN brauchst. Die Nachricht nennt Region und „mit VPN“.`}
                 </span>
               </div>
               {showBasis && (

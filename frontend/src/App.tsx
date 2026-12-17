@@ -3,7 +3,7 @@ import { api, CART_CHANGED, HttpError, onSessionEnd, setCsrf } from './api';
 import type { Settings, SourceStatuses } from './api';
 import Wishlist from './features/Wishlist';
 import Radar from './features/Radar';
-import { buyCount, storedBasis } from './features/radar-model';
+import { buyCount } from './features/radar-model';
 import type { RadarView } from './features/radar-model';
 import Library from './features/Library';
 import Cart from './features/Cart';
@@ -309,7 +309,7 @@ export default function App() {
     restart: [wishlistSize, savedCountry],
     onData: view => {
       setRadarError('');
-      setRadarCount(buyCount(view, storedBasis()));
+      setRadarCount(buyCount(view, 'best'));
     },
     onError: e => setRadarError(e instanceof Error ? e.message : 'Der Preisverlauf konnte nicht geladen werden.'),
   });

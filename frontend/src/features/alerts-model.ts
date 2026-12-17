@@ -35,7 +35,7 @@ export function alarmRows(rules: AlarmRule[], badges: Record<string, PriceBadgeD
     .map(rule => {
       const facts = rowFacts(badges[rule.wish_id], rule, rule.basis);
       const world = rule.reach === 'world' ? facts.best : null;
-      const current = rule.reach === 'world' ? (world?.cents ?? null) : facts.price;
+      const current = facts.watched;
       const target = rule.mode === 'target' ? rule.target_cents : null;
       const distance = target !== null && current !== null ? current - target : null;
       return {
@@ -46,7 +46,7 @@ export function alarmRows(rules: AlarmRule[], badges: Record<string, PriceBadgeD
         region: world ? world.region : facts.region,
         vpn: !!world?.vpn,
         distance,
-        reached: rule.enabled && distance !== null && distance <= 0,
+        reached: facts.reached,
         enabled: rule.enabled,
         stale: world ? world.stale : facts.stale,
       };

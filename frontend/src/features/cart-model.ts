@@ -135,7 +135,9 @@ export function cartLine(item: CartEntry): CartLine {
   const offer = automatic(item) ? (variant?.offer ?? null) : source ? (offers[source]?.[item.scope] ?? null) : null;
   if (!offer || offer.cents <= 0) return { item, source, region: null, base: null, fee: null, stale: false, risk: null, sale: null, cheapest };
   const risk = offer.fits_target ? null : offer.activation;
-  const sale = source === STORE && !offer.stale ? storeSale(item.price_badge?.store) : null;
+  // The badge is read a moment before the offers: its discount only belongs to the same price.
+  const store = item.price_badge?.store;
+  const sale = source === STORE && !offer.stale && store?.cents === offer.cents ? storeSale(store) : null;
   return { item, source, region: offer.region, base: offer.cents, fee: fee(offer), stale: offer.stale, risk, sale, cheapest };
 }
 

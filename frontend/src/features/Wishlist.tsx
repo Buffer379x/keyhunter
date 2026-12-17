@@ -142,7 +142,7 @@ export default function Wishlist({
   const selectedId = route.item;
   const [filter, setFilter] = useState(() => route.filter || view.text);
   const firstPage = () => view.setPage(1);
-  const filters = useWishFilters('wishlist', loading || listError ? null : items, firstPage);
+  const filters = useWishFilters(loading || listError ? null : items, firstPage);
   const [chosenShops, chooseShops] = useSelection('keyhunter.wishlist.shops', (id): id is string => typeof id === 'string' && id.length > 0, firstPage);
   // Prices without or with the estimated shop fees (0.7.3); a view choice of this browser, like the sort.
   const [basis, setBasis] = useState<PriceBasis>(() => {
@@ -406,6 +406,7 @@ export default function Wishlist({
     onChange: chooseShops,
   };
   const discounted = (item: WishlistItem) => storeSale((badges[item.id] ?? item.price_badge)?.store) !== null;
+  const discountedCount = items.filter(discounted).length;
   const matching = items.filter(
     item =>
       (chip === 'pause' ? !!item.paused : matchesChip(facts[item.id], chip)) &&
@@ -618,16 +619,15 @@ export default function Wishlist({
                   detail: value === 'store' ? 'nur Spiele mit aktuellem Xbox-Store-Preis' : undefined,
                 }))}
             />
-            <CheckList
-              title="Rabatt"
-              kind="zusätzlich"
-              options={[{ value: 'sale', label: 'Nur mit Rabatt im Xbox Store', count: items.filter(discounted).length }]}
-              chosen={onlySale ? ['sale'] : []}
-              onChange={next => chooseSale(next.length > 0)}
-            />
             <FilterSection title="Preise" kind="Ein/Aus">
               <Switch aria-label="Gebühren einrechnen" checked={basis === 'estimate'} onChange={checked => chooseBasis(checked ? 'estimate' : 'base')}>
                 Gebühren einrechnen<small>Geschätzte Shop-Gebühren zum Key-Preis addieren</small>
+              </Switch>
+              <Switch aria-label="Nur mit Rabatt im Xbox Store" checked={onlySale} onChange={chooseSale}>
+                Nur mit Rabatt im Xbox Store
+                <small>
+                  {discountedCount} {discountedCount === 1 ? 'Spiel hat' : 'Spiele haben'} gerade einen Rabatt
+                </small>
               </Switch>
             </FilterSection>
             {filters.sections}

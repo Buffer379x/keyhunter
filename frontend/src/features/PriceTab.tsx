@@ -373,7 +373,7 @@ export default function PriceTab({
             )}
             <div className="gauge-legend">
               <div>
-                <Label>Jetzt</Label>
+                <Label>{viaVpn ? `Jetzt ${code}` : 'Jetzt'}</Label>
                 <b>{now90 !== null ? money(now90) : '–'}</b>
               </div>
               <div className="t">

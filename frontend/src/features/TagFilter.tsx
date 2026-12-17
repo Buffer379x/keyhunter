@@ -21,10 +21,10 @@ const hasTags = (item: WishlistItem, chosen: number[]) => chosen.every(id => ite
 
 const isPriority = (value: unknown): value is Priority => PRIORITIES.some(p => p.value === value);
 
-/** Tags and priorities share the same controls and matching rules on both pages (1.5.0). */
-export function useWishFilters(page: 'wishlist' | 'radar', items: WishlistItem[] | null, onChange?: () => void) {
-  const [chosenTags, chooseTags] = useSelection(`keyhunter.${page}.tags`, numericId, onChange);
-  const [priority, choosePriority] = useSelection(`keyhunter.${page}.priority`, isPriority, onChange);
+/** Tags and priorities of the wishlist filter (1.5.0; the Preisradar has no filter since 1.5.1). */
+export function useWishFilters(items: WishlistItem[] | null, onChange?: () => void) {
+  const [chosenTags, chooseTags] = useSelection('keyhunter.wishlist.tags', numericId, onChange);
+  const [priority, choosePriority] = useSelection('keyhunter.wishlist.priority', isPriority, onChange);
   const tags = useMemo(() => usedTags(items ?? []).map(tag => ({ ...tag, value: tag.id, label: tag.name })), [items]);
   const activeTags = chosenTags.filter(id => tags.some(tag => tag.id === id));
   // Forget tags removed from the last game only after a successful read.

@@ -71,7 +71,9 @@ export interface RowFacts {
   surchargeShare: number | null;
   /** Alarm target in cents (target rules only, enabled or not). */
   target: number | null;
-  /** Enabled base-price target met by the current price. */
+  /** The price the alarm looks at: `price`, or the cheaper of it and Preis VPN for "auch mit VPN" (1.5.1). */
+  watched: number | null;
+  /** Enabled target on this basis met by the current watched price. */
   reached: boolean;
   /** Cents above an enabled base-price target ("4,99 € über Ziel"), null when reached or not comparable. */
   over: number | null;
@@ -125,7 +127,8 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
         ? { cents: price, other, region, source, vpn: false, stale, change: lastChange }
         : null;
   // 1.5.1: an alarm "auch mit VPN" compares the cheaper of both prices, the others the target-country price.
-  const compared = comparable(rule, basis) ? (rule!.reach === 'world' ? (bestPrice?.cents ?? null) : price) : null;
+  const watched = rule?.reach === 'world' ? bestPrice && { cents: bestPrice.cents, stale: bestPrice.stale } : price !== null ? { cents: price, stale } : null;
+  const compared = comparable(rule, basis) && watched ? watched.cents : null;
   const goal = rule?.target_cents ?? 0;
   return {
     hasStorePrice: badge?.store != null && !badge.store.stale,
@@ -141,7 +144,9 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
     surcharge,
     surchargeShare: surcharge !== null ? surcharge / price! : null,
     target,
-    reached: compared !== null && compared <= goal,
+    watched: watched?.cents ?? null,
+    // A price that is only the last known one reaches nothing: the alarm does not fire on it either (1.5.1).
+    reached: compared !== null && compared <= goal && !watched!.stale,
     over: compared !== null && compared > goal ? compared - goal : null,
     trend,
     change: lastChange,
@@ -173,7 +178,8 @@ export function storeFacts(
     with_fees: badge.with_fees && { ...badge.with_fees, ...own, base_cents: store.cents },
   };
   const shown = rowFacts(priced, rule, basis, showSurcharge);
-  return { ...shown, best: facts.best, ...(rule?.reach === 'world' && { reached: facts.reached, over: facts.over }) };
+  // The alarm looks at every offer, whatever the column shows.
+  return { ...shown, best: facts.best, watched: facts.watched, reached: facts.reached, over: facts.over };
 }
 
 /**
@@ -197,15 +203,12 @@ export function cheapestShops(facts: RowFacts): string[] {
   return shops;
 }
 
-/** A title or alias contains the text; an empty text matches everything. */
-export function matchesTitle(titles: string[], text: string): boolean {
-  const query = text.trim().toLocaleLowerCase('de-DE');
-  return titles.some(title => title.toLocaleLowerCase('de-DE').includes(query)) || !query;
-}
-
 /** The text filter: a title or alias contains the text, or a named shop ([filterShops]) has the row's cheapest price. */
 export function matchesText(titles: string[], facts: RowFacts, text: string, shops: string[]): boolean {
-  return matchesTitle(titles, text) || shops.some(shop => facts.source === shop || facts.world?.source === shop);
+  const query = text.trim().toLocaleLowerCase('de-DE');
+  if (!query) return true;
+  if (titles.some(title => title.toLocaleLowerCase('de-DE').includes(query))) return true;
+  return shops.some(shop => facts.source === shop || facts.world?.source === shop);
 }
 
 /** 'pause': wishes paused on their own (0.9.0); a fact of the item, checked by the list itself. */

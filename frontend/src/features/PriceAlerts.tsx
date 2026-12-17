@@ -141,6 +141,7 @@ function AlarmStatus({ row, mode }: { row: AlarmRow; mode: Rule['mode'] }) {
       </Pill>
     );
   if (row.current === null) return <StatePill state="missing" />;
+  if (row.stale && (row.distance ?? 0) <= 0) return <StatePill state="stale" />;
   return <Pill>{money(row.distance ?? 0)} über Ziel</Pill>;
 }
 
@@ -256,14 +257,11 @@ export default function PriceAlerts({ targetCountry, targetLabel }: { targetCoun
                       <td className="r c-now">
                         <span className="alarm-now">
                           {row.current !== null && row.region && (
-                            <Reg
-                              code={regionCode(row.region)}
-                              home={regionCode(row.region) === country}
-                              title={`${countryData(row.region).name}${row.vpn ? ', mit VPN' : ''}`}
-                            />
+                            <Reg code={regionCode(row.region)} home={regionCode(row.region) === country} title={countryData(row.region).name} />
                           )}
                           <Price cents={row.current} tone={row.stale ? 'stale' : 'default'} missing="–" />
                         </span>
+                        {row.vpn && <div className="wl-sub">mit VPN</div>}
                       </td>
                       <td className="r c-dist">
                         {row.distance !== null ? (

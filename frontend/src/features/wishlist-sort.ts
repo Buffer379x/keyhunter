@@ -66,7 +66,7 @@ export function sortWishlist(items: WishlistItem[], facts: Record<string, RowFac
       case 'target':
         return row.target;
       case 'status':
-        return row.price !== null && row.target !== null ? row.price - row.target : null;
+        return row.watched !== null && row.target !== null ? row.watched - row.target : null;
       default:
         return null;
     }

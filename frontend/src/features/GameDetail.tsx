@@ -75,6 +75,7 @@ function StatusPill({
   const target = ruleTarget(rule);
   const cents = rulePrice(rule, view);
   if (targetReached(rule, cents)) return <StatePill state="reached" />;
+  if (target !== null && rule?.enabled && cents !== null) return <Pill>{money(cents - target)} über Ziel</Pill>;
   if (summary.targetCents === null) {
     if (searching && summary.pricedCount === 0) return <StatePill state="searching" />;
     if (failed) return <StatePill state="error" />;
@@ -84,7 +85,6 @@ function StatusPill({
       </StatePill>
     );
   }
-  if (target !== null && rule?.enabled && cents !== null) return <Pill>{money(cents - target)} über Ziel</Pill>;
   return null;
 }
 

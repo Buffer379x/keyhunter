@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { openFilters, signInToFixture } from '../helpers';
 
-// 1.5.1 on the seeded prices: the discount filter, the Xbox Store in the cart, the toolbar of the Preisradar and the reach
+// 1.5.1 on the seeded prices: the discount filter, the Preisradar without a filter, the Xbox Store in the cart and the reach
 // of an alarm. Forza Horizon 5: store 17,49 € (instead of 69,99 €), cheapest region 12,99 € (Indien). Runs before
 // fixture-prices.spec.ts, which drops the store prices; every change is taken back.
 
@@ -24,7 +24,7 @@ test('1.5.1: "Nur mit Rabatt im Xbox Store" adds to "Store-Preise", and the stor
   const panel = await openFilters(page);
   await panel.getByRole('radio', { name: 'Store-Preise' }).check();
   await expect(rows(page)).toHaveCount(3);
-  await panel.getByRole('checkbox', { name: 'Nur mit Rabatt im Xbox Store' }).check();
+  await panel.getByRole('switch', { name: 'Nur mit Rabatt im Xbox Store' }).check();
   await expect(rows(page)).toHaveCount(2);
   await expect(panel.getByText('Wunschliste · 2 aktiv')).toBeVisible();
   // On its own it works too, and it stays after a reload.
@@ -33,32 +33,25 @@ test('1.5.1: "Nur mit Rabatt im Xbox Store" adds to "Store-Preise", and the stor
   await page.reload();
   await expect(rows(page)).toHaveCount(2);
   await openFilters(page);
-  await panel.getByRole('checkbox', { name: 'Nur mit Rabatt im Xbox Store' }).uncheck();
+  await panel.getByRole('switch', { name: 'Nur mit Rabatt im Xbox Store' }).uncheck();
   await panel.getByRole('checkbox', { name: 'Xbox Store', exact: true }).check();
   await expect(rows(page)).toHaveCount(3);
   await panel.getByRole('button', { name: 'Zurücksetzen', exact: true }).click();
   await expect(rows(page)).toHaveCount(7);
 });
 
-test('1.5.1: the toolbar of the Preisradar searches its games, the filter button stands last', async ({ page }) => {
+test('1.5.1: the Preisradar has no filter, and choices stored by 1.5.0 no longer narrow it', async ({ page }) => {
+  await page.evaluate(() => {
+    localStorage.setItem('keyhunter.radar.basis', 'home');
+    localStorage.setItem('keyhunter.radar.priority', '["lowest"]');
+    localStorage.setItem('keyhunter.radar.tags', '[1]');
+  });
   await page.goto('/');
-  const box = page.getByRole('region', { name: 'Spiele', exact: true });
-  const search = box.getByRole('searchbox', { name: 'Preisradar filtern' });
-  await expect(box.locator('.rd-row')).toHaveCount(3);
-  await search.fill('forza');
-  await expect(box.locator('.rd-row')).toHaveCount(1);
-  const [field, button] = await Promise.all([box.locator('.filter-search').boundingBox(), box.getByRole('button', { name: 'Filter' }).boundingBox()]);
-  expect(button!.x).toBeGreaterThan(field!.x + field!.width);
-  expect(field!.width).toBeGreaterThan(800);
-  // The text is still there after a visit to a game.
-  await box.locator('.rd-tile').getByRole('button', { name: 'Details zu Forza Horizon 5' }).click();
-  await expect(page.getByRole('heading', { name: /^Forza Horizon 5/, level: 1 })).toBeVisible();
-  await page.goto('/');
-  await expect(search).toHaveValue('forza');
-  await search.fill('gibt es nicht');
-  await expect(box).toContainText('Kein Spiel passt zu diesem Filter.');
-  await search.fill('');
-  expect((await new AxeBuilder({ page }).include('main').analyze()).violations).toEqual([]);
+  await expect(main(page).locator('.rd-row')).toHaveCount(3);
+  await expect(main(page).getByRole('searchbox')).toHaveCount(0);
+  await expect(main(page).getByRole('button', { name: /^Filter/ })).toHaveCount(0);
+  // Always the Bestpreis: the region of Forza Horizon 5 is the cheapest one worldwide, not the target country.
+  await expect(main(page).locator('.rd-row', { hasText: 'Forza Horizon 5' }).getByRole('img', { name: 'Indien' })).toBeVisible();
 });
 
 test('1.5.1: the cart buys in the Xbox Store with its discount and without fees', async ({ page }) => {
