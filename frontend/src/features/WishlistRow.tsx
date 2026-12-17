@@ -6,6 +6,7 @@ import { relativeTime } from '../time';
 import { DlcTag, itemName, kindName, platformName } from './catalog-ui';
 import { countryData } from './regions';
 import { WishFlags } from './WishFlags';
+import { saleShort, storeSale } from './store-sale';
 import { badgeTitle } from './price-badge-text';
 import { WORLD_SHARE, sparkHeights } from './wishlist-model';
 import type { RowFacts } from './wishlist-model';
@@ -164,6 +165,8 @@ export default function WishlistRow({
   openRef,
   onOpen,
   onReview,
+  storeMode = false,
+  keyFacts,
 }: {
   item: WishlistItem;
   badge?: PriceBadgeData;
@@ -185,18 +188,24 @@ export default function WishlistRow({
   onOpen: () => void;
   /** The warning triangle: opens the game on the Zuordnungen tab (1.1, PROD-03). */
   onReview: () => void;
+  /** Filter "Store-Preise" (1.5.0): Preis DE is the Xbox Store price, with its discount or "kein Rabatt". */
+  storeMode?: boolean;
+  /** In store mode the row's facts of the key prices, for Preis VPN. */
+  keyFacts?: RowFacts;
 }) {
   const title = itemName(item);
   const world = facts.world;
   // A price DE that is only the last known one is no comparison (1.2.3): the cheapest region then shows plainly.
-  const worldCheaper = world !== null && (facts.price === null || facts.stale || world.cents < facts.price);
+  // "Store-Preise" (1.5.0): Preis VPN compares with the best key price of the target country, not with the store price.
+  const keys = keyFacts ?? facts;
+  const worldCheaper = world !== null && (keys.price === null || keys.stale || world.cents < keys.price);
   const reg = world ? regCode(world.region) : null;
   /** The target country itself is the cheapest worldwide: shown like every other region, only slightly highlighted. */
-  const homeCheapest = !worldCheaper && compare && world !== null && facts.price !== null;
+  const homeCheapest = !worldCheaper && compare && world !== null && keys.price !== null;
   // Under each price only the shop; both regions show as a flag (the target-country one since 1.2.3: it may be Europe or Global).
   const homeReg = facts.price !== null ? regCode(facts.region) : null;
   /** The green box names the key without VPN; on a tie the cheapest region may be another one at the same price (1.2.3). */
-  const boxReg = homeReg ?? reg;
+  const boxReg = (keys.price !== null ? regCode(keys.region) : null) ?? reg;
   /** "Bestpreis" (1.3.0): the cheaper of both prices with its region, shop and whether it needs a VPN. */
   const best = facts.best;
   const bestReg = best ? regCode(best.region) : null;
@@ -218,6 +227,26 @@ export default function WishlistRow({
   const worldShop = world?.source ? (shopNames[world.source] ?? world.source) : '';
   const worldOther = world ? ` ${otherText(facts, world.other, worldShop) ?? ''}`.trimEnd() : '';
   const cover = <Cover src={item.game?.cover_url} title={title} />;
+  /** A running Xbox Store discount (1.5.0): struck regular price under Preis DE when the store is that price. */
+  const sale = storeSale(badge?.store);
+  const storePrice = facts.source === 'xbox' && facts.price !== null && !facts.stale;
+  const priceSub = storeMode ? (
+    <div className="wl-sub">
+      {sale ? (
+        <>
+          <Price cents={sale.list} struck className="was" />
+          <span className="store-sub">{saleShort(sale)}</span>
+        </>
+      ) : (
+        'kein Rabatt'
+      )}
+    </div>
+  ) : origin ? (
+    <div className="wl-sub">
+      {storePrice && sale && <Price cents={sale.list} struck className="was" />}
+      {origin}
+    </div>
+  ) : null;
   /** No price on either side yet: the card shows only the status pill, not the same statement a second time in the price cells (1.0). */
   const noPrices = facts.price === null && world === null && !!badge && badge.state !== 'price';
   const cells: Record<WishlistColumn, ReactNode> = {
@@ -241,7 +270,7 @@ export default function WishlistRow({
                 <b>{title}</b>
               )}
               <DlcTag game={item.game} />
-              <WishFlags item={item} showCart onReview={onReview} />
+              <WishFlags item={badge ? { ...item, price_badge: badge } : item} showCart onReview={onReview} />
             </span>
             <small>{subline(item)}</small>
             {!!item.tags?.length && (
@@ -259,7 +288,7 @@ export default function WishlistRow({
       <td
         key="price"
         className="c-de r"
-        data-label={code ? `Preis ${code}` : 'Preis'}
+        data-label={storeMode ? `Xbox Store${code ? ` ${code}` : ''}` : code ? `Preis ${code}` : 'Preis'}
         title={
           feesUnknown
             ? `Gebühren unbekannt: Für ${badgeShop || 'diesen Shop'} ist keine Gebührenschätzung eingestellt (Einstellungen › Key-Shops).`
@@ -273,7 +302,7 @@ export default function WishlistRow({
               <Price cents={facts.price} tone={facts.stale ? 'stale' : 'default'} />
               {facts.change && <Change price={facts.price} change={facts.change} arrows={arrows} />}
             </span>
-            {origin && <div className="wl-sub">{origin}</div>}
+            {priceSub}
           </>
         ) : feesUnknown ? (
           <span className="wl-note muted">Gebühren unbekannt</span>

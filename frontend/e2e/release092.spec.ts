@@ -31,7 +31,8 @@ test('a paused wish shows no search in progress and its detail is not polled eve
   await expect(page.getByRole('main').getByText('Wird gesucht …', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('main').getByText('Kein Angebot', { exact: true })).toBeVisible();
   await page.getByRole('tab', { name: /^Angebote/ }).click();
-  await expect(page.getByRole('main').getByText('Abrufe pausiert')).toBeVisible();
+  // 1.5.0: Eneba and the Xbox Store both wait.
+  await expect(page.getByRole('main').getByText('Abrufe pausiert')).toHaveCount(2);
   await expect(page.getByRole('main').getByText('Suche eingeplant')).toHaveCount(0);
   const badge = (await (await page.request.get('/api/v1/wishlist/price-badges')).json())[id];
   expect([badge.pending, badge.refreshing]).toEqual([false, false]);

@@ -160,7 +160,8 @@ impl CustomShop {
         config.name = config.name.trim().to_owned();
         if !(2..=40).contains(&config.name.chars().count())
             || config.name.chars().any(char::is_control)
-            || ["eneba", "driffle", "igdb"].contains(&name_key(&config.name).as_str())
+            || ["eneba", "driffle", "igdb", "xbox", "xbox store"]
+                .contains(&name_key(&config.name).as_str())
         {
             return Err("Der Shop-Name muss 2 bis 40 Zeichen haben und eindeutig sein.");
         }
@@ -168,7 +169,14 @@ impl CustomShop {
             .filter(|url| {
                 !matches!(
                     url.host_str(),
-                    Some("eneba.com" | "www.eneba.com" | "driffle.com" | "www.driffle.com")
+                    Some(
+                        "eneba.com"
+                            | "www.eneba.com"
+                            | "driffle.com"
+                            | "www.driffle.com"
+                            | "xbox.com"
+                            | "www.xbox.com"
+                    )
                 )
             })
             .ok_or("Ergänze einen öffentlichen HTTPS-Produktlink zu einem eigenen Shop.")?;

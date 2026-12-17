@@ -303,10 +303,33 @@ pub(crate) async fn put_settings(
         .await?;
     // The column wishlist_price_scope stays in the schema unread: the wishlist shows the target-country price and the
     // cheapest region side by side since 0.6.1 (CODE-05).
+    let previous_country: Option<String> =
+        sqlx::query_scalar("SELECT target_country FROM app_settings WHERE id = 1")
+            .fetch_one(&mut *tx)
+            .await?;
     sqlx::query("UPDATE app_settings SET target_country = ? WHERE id = 1")
-        .bind(input.target_country)
+        .bind(&input.target_country)
         .execute(&mut *tx)
         .await?;
+    if previous_country != input.target_country {
+        // 1.5.0: the Xbox Store is read for the target country only. Its prices of the old country are no offer for the
+        // new one (another store needs an account there), so they are dropped, also from the history (the EU market rule
+        // would count a German store price for Austria), and the store of the new country is read at once. A check still
+        // running loses its lease, so its answer for the old market is never stored, and the price trend starts anew.
+        sqlx::query("UPDATE offer_link SET latest=NULL,observed_at=NULL,last_error=NULL,cheap_score=0.5 WHERE source='xbox'")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "DELETE FROM price_observation WHERE link_id IN (SELECT id FROM offer_link WHERE source='xbox')
+                AND upper(COALESCE(market,'')) != upper(COALESCE(?,''))",
+        )
+        .bind(&input.target_country)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE shop_job SET due=0,failures=0,pace=1,lease_until=0,lease_token=NULL WHERE source='xbox'")
+            .execute(&mut *tx)
+            .await?;
+    }
     if let Some(columns) = &input.offers_columns {
         sqlx::query("UPDATE app_settings SET offers_columns = ? WHERE id = 1")
             .bind(columns.join(","))
@@ -337,7 +360,12 @@ pub(crate) async fn put_settings(
             .execute(&mut *tx)
             .await?;
     }
-    for source in input.sources {
+    for mut source in input.sources {
+        if source.id == crate::shops::XBOX {
+            // The Xbox Store has no fees (1.5.0): its estimate stays on at 0 %, whatever the form sends.
+            source.fee_estimation_enabled = true;
+            source.fee_basis_points = 0;
+        }
         let (previous, previous_jobs): (i64, Option<i64>) = sqlx::query_as(
             "SELECT poll_interval_seconds,daily_jobs FROM source_settings WHERE id=?",
         )

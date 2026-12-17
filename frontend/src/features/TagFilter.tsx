@@ -1,9 +1,11 @@
-import type { TagRef, WishlistItem } from '../api';
-import { Icon, TagChip } from '../components';
-import Popover from './Popover';
+import { useEffect, useMemo } from 'react';
+import type { Priority, TagRef, WishlistItem } from '../api';
+import { CheckList, selectionChips } from '../ui/FilterPanel';
+import { PRIORITIES, matchesPriority, priorityOf } from './wish-priority';
+import { numericId, useSelection } from './filter-selection';
 
 /** The tags the wishlist uses, by name, each with the number of its games. */
-export function usedTags(items: WishlistItem[]): (TagRef & { count: number })[] {
+function usedTags(items: WishlistItem[]): (TagRef & { count: number })[] {
   const byId = new Map<number, TagRef & { count: number }>();
   for (const item of items)
     for (const tag of item.tags ?? []) {
@@ -15,69 +17,38 @@ export function usedTags(items: WishlistItem[]): (TagRef & { count: number })[] 
 }
 
 /** A game passes when it carries every chosen tag (1.3.0: "alle gewählten"). */
-export const hasTags = (item: WishlistItem, chosen: number[]) => chosen.every(id => item.tags?.some(tag => tag.id === id));
+const hasTags = (item: WishlistItem, chosen: number[]) => chosen.every(id => item.tags?.some(tag => tag.id === id));
 
-/**
- * Tag filter of the wishlist (1.3.0): a menu of the tags in use, each a checkbox; several chosen show the games that carry
- * all of them. The button names the count of chosen tags.
- */
-export default function TagFilter({
-  tags,
-  chosen,
-  onChange,
-  disabled = false,
-}: {
-  tags: (TagRef & { count: number })[];
-  chosen: number[];
-  onChange: (next: number[]) => void;
-  disabled?: boolean;
-}) {
-  const toggle = (id: number) => onChange(chosen.includes(id) ? chosen.filter(other => other !== id) : [...chosen, id]);
-  return (
-    <Popover
-      menu
-      triggerLabel={chosen.length ? `Nach Tags filtern, ${chosen.length} gewählt` : 'Nach Tags filtern'}
-      triggerClassName={`btn sm tag-filter-btn${chosen.length ? ' on' : ''}`}
-      panelClassName="tag-filter"
-      trigger={
-        <>
-          <Icon name="tag" />
-          Tags{chosen.length ? ` · ${chosen.length}` : ''}
-        </>
-      }
-    >
-      {close => (
-        <>
-          <span className="label pause-menu-head">Spiele mit allen gewählten Tags</span>
-          {tags.map(tag => (
-            <button
-              key={tag.id}
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={chosen.includes(tag.id)}
-              disabled={disabled}
-              onClick={() => toggle(tag.id)}
-            >
-              <Icon name="check" className="menu-check" />
-              <TagChip tag={tag} />
-              <span className="tag-count mono">{tag.count}</span>
-            </button>
-          ))}
-          {chosen.length > 0 && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                onChange([]);
-                close();
-              }}
-            >
-              <Icon name="x" />
-              Auswahl aufheben
-            </button>
-          )}
-        </>
-      )}
-    </Popover>
-  );
+const isPriority = (value: unknown): value is Priority => PRIORITIES.some(p => p.value === value);
+
+/** Tags and priorities share the same controls and matching rules on both pages (1.5.0). */
+export function useWishFilters(page: 'wishlist' | 'radar', items: WishlistItem[] | null, onChange?: () => void) {
+  const [chosenTags, chooseTags] = useSelection(`keyhunter.${page}.tags`, numericId, onChange);
+  const [priority, choosePriority] = useSelection(`keyhunter.${page}.priority`, isPriority, onChange);
+  const tags = useMemo(() => usedTags(items ?? []).map(tag => ({ ...tag, value: tag.id, label: tag.name })), [items]);
+  const activeTags = chosenTags.filter(id => tags.some(tag => tag.id === id));
+  // Forget tags removed from the last game only after a successful read.
+  useEffect(() => {
+    if (items && activeTags.length !== chosenTags.length) chooseTags(activeTags);
+  }, [items, activeTags, chosenTags, chooseTags]);
+  const tagSelection = { options: tags, chosen: activeTags, onChange: chooseTags };
+  const priorities = {
+    options: PRIORITIES.map(({ value, label }) => ({ value, label, count: items?.filter(item => priorityOf(item) === value).length ?? 0 })),
+    chosen: priority,
+    onChange: choosePriority,
+  };
+  return {
+    matches: (item: WishlistItem) => hasTags(item, activeTags) && matchesPriority(item, priority),
+    reset: () => {
+      chooseTags([]);
+      choosePriority([]);
+    },
+    chips: [...selectionChips('tag', tagSelection), ...selectionChips('priority', priorities)],
+    sections: (
+      <>
+        {tags.length > 0 && <CheckList title="Tags" hint="Spiele mit allen gewählten Tags" {...tagSelection} />}
+        <CheckList title="Priorität" hint="Nichts gewählt = alle" {...priorities} />
+      </>
+    ),
+  };
 }

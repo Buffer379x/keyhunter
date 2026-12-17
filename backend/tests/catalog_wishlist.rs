@@ -1832,12 +1832,13 @@ async fn preparing_all_editions_preserves_the_saved_selection_and_exposes_previe
         "preview price must not replace the saved base edition price"
     );
     assert_eq!(
+        // One search per searching source (Eneba and, since 1.5.0, the Xbox Store).
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM shop_job WHERE wish_id=?")
             .bind(preview_id)
             .fetch_one(&pool)
             .await
             .unwrap(),
-        1
+        2
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM edition_watch WHERE wish_id=?")
@@ -3444,7 +3445,8 @@ async fn a_paused_wish_is_not_pending_and_only_owner_fetches_are_refreshing() {
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("UPDATE shop_state SET retry_at=? WHERE source='eneba'")
+    // The Xbox Store (1.5.0) searches the wish too; its pause holds its search the same way.
+    sqlx::query("UPDATE shop_state SET retry_at=? WHERE source IN ('eneba','xbox')")
         .bind(t + 3600)
         .execute(&pool)
         .await

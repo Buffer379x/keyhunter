@@ -10,6 +10,7 @@ import type { Rule } from './PriceAlerts';
 import { dateTime, money } from './price-format';
 import { shopNames } from './shop-names';
 import { radarFacts } from './radar-model';
+import { saleShort, saleText, storeSale } from './store-sale';
 import type { TrendSpans } from './radar-model';
 import { OutlookPanel } from './PriceOutlook';
 import type { TrendArrows } from './WishlistRow';
@@ -83,6 +84,9 @@ export default function PriceTab({
   const v = verdict(summary, regionName, code);
   const text = v ? verdictText(v, land, money) : null;
   const worldValidity = world ? validity(world, code) : null;
+  // 1.5.0: the Xbox Store of the target country is the best price; its discount shows struck and as a green pill.
+  const store = targetRow?.link.source === 'xbox' ? targetRow : null;
+  const sale = store?.quote ? storeSale({ cents: store.quote.base_cents, list_cents: store.quote.list_cents, until: store.quote.until }) : null;
   const observed = [targetRow?.link.observed_at, world?.link.observed_at].filter((at): at is number => !!at);
   const asOf = observed.length ? Math.min(...observed) : null;
   const failed = fetchFailed(view, rows);
@@ -127,7 +131,7 @@ export default function PriceTab({
               <div className="compare-side home">
                 <Label>{targetCents === null && view?.last_known ? `Zuletzt bekannt · ${code}` : `Bester Preis · ${code}`}</Label>
                 {targetCents !== null ? (
-                  <BigPrice cents={targetCents} />
+                  <BigPrice cents={targetCents} was={sale?.list} />
                 ) : view?.last_known ? (
                   <BigPrice cents={view.last_known.cents} className="stale" />
                 ) : (
@@ -162,7 +166,16 @@ export default function PriceTab({
                       title={regionName(targetRow)}
                     />
                   )}
-                  {targetCents !== null && <StatePill state="valid">in {code} aktivierbar</StatePill>}
+                  {targetCents !== null &&
+                    (sale ? (
+                      <Pill tone="ok" icon="percent" className="sale">
+                        Rabatt {saleShort(sale)}
+                      </Pill>
+                    ) : (
+                      <StatePill state="valid">
+                        in {code} {store ? 'kaufbar' : 'aktivierbar'}
+                      </StatePill>
+                    ))}
                   {targetCents !== null && reached && <StatePill state="reached" />}
                   {targetCents === null && view?.last_known && <StatePill state="stale">Veraltet · {relativeTime(view.last_known.observed_at)}</StatePill>}
                   {targetCents === null && !view?.last_known && summary.pricedCount > 0 && (
@@ -171,7 +184,7 @@ export default function PriceTab({
                 </div>
                 {targetRow ? (
                   <span className="src">
-                    {shopName(targetRow)} · {regionName(targetRow)} · {fee(targetRow)}
+                    {shopName(targetRow)} · {regionName(targetRow)} · {store ? 'offizieller Store' : fee(targetRow)}
                   </span>
                 ) : view?.last_known ? (
                   <span className="src">Kein aktueller Preis · zuletzt am {dateTime(view.last_known.observed_at)}</span>
@@ -228,6 +241,10 @@ export default function PriceTab({
               {text ? (
                 <p aria-live="polite">
                   <b>{text.lead}</b> {text.rest}
+                  {store &&
+                    (sale
+                      ? ` Der Xbox Store hat gerade eine Rabattaktion (${saleText(sale).replace('Xbox Store: ', '')}) und ist damit günstiger als jeder Key für ${land}.`
+                      : ` Der Xbox Store ist gerade günstiger als jeder Key für ${land}.`)}
                 </p>
               ) : (
                 view && (
@@ -245,7 +262,7 @@ export default function PriceTab({
               <div className="actions">
                 {targetRow && (
                   <a className="btn primary" href={targetRow.link.url} target="_blank" rel="noopener noreferrer">
-                    Angebot {code} öffnen
+                    {store ? 'Im Xbox Store öffnen' : `Angebot ${code} öffnen`}
                     <Icon name="ext" />
                   </a>
                 )}
@@ -374,7 +391,11 @@ export default function PriceTab({
               {targetRow ? (
                 <li className="ok">
                   <Icon name="check" />
-                  <span>Günstigstes Angebot, das in {land} sicher funktioniert</span>
+                  <span>
+                    {store
+                      ? `Xbox Store ${code}: ${sale ? `Rabattaktion ${saleShort(sale)} (regulär ${money(sale.list)}), ` : ''}günstigstes Angebot für ${land}`
+                      : `Günstigstes Angebot, das in ${land} sicher funktioniert`}
+                  </span>
                   <span className="r mono">{money(targetCents!)}</span>
                 </li>
               ) : (

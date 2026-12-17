@@ -195,6 +195,7 @@ fn quote(row: &Value, page: &Value, slug: &str) -> Option<Quote> {
         id: offer_id.to_string(),
         cents,
         seller: Some(seller.into()),
+        ..Default::default()
     })
 }
 

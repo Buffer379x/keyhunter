@@ -19,6 +19,7 @@ import { useOffersView } from './useOffersView';
 import { usePolled } from '../usePolled';
 import type { RadarView } from './radar-model';
 import { PAUSE_WEEKS, pauseEnd, pauseText, weeksText } from './wish-pause';
+import { SaleFlag } from './WishFlags';
 import { PRIORITIES, priorityLabel, priorityText, priorityTitle } from './wish-priority';
 import TagEditor from './TagEditor';
 import type { TabId } from '../route';
@@ -172,7 +173,10 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
           <Cover size="lg" src={game?.cover_url} title={itemName(viewed)} />
           <div className="game-meta">
             <span className="label">{meta}</span>
-            <h1 id="game-title">{itemName(viewed)}</h1>
+            <h1 id="game-title">
+              {itemName(viewed)}
+              <SaleFlag badge={badges[viewed.id] ?? viewed.price_badge} size={18} />
+            </h1>
             <div className="row">
               {item.game ? (
                 <select

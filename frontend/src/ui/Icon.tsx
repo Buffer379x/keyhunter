@@ -158,6 +158,14 @@ const shapes = {
       <circle cx="12" cy="14" r="1" />
     </>
   ),
+  /** 1.5.0: a running Xbox Store discount, behind the title. */
+  percent: (
+    <>
+      <path d="M18 6L6 18" />
+      <circle cx="7.5" cy="7.5" r="2.5" />
+      <circle cx="16.5" cy="16.5" r="2.5" />
+    </>
+  ),
   /** 1.3.0: own tags. */
   tag: (
     <>

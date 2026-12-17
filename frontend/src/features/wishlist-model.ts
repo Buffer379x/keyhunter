@@ -21,6 +21,8 @@ export interface TargetRule {
 export type PriceBasis = 'base' | 'estimate';
 
 export interface RowFacts {
+  /** Current Xbox Store price, independent of the key price basis (1.5.0). */
+  hasStorePrice: boolean;
   /** Best price valid in the target country on the chosen basis (the badge price), null without one. */
   price: number | null;
   /** The same offer on the other basis: the estimated total of a base price, the base price of a total; null when unknown. */
@@ -122,6 +124,7 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
         ? { cents: price, other, region, source, vpn: false, stale, change: lastChange }
         : null;
   return {
+    hasStorePrice: badge?.store != null && !badge.store.stale,
     price,
     other,
     source,
@@ -143,6 +146,32 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
 }
 
 /**
+ * "Store-Preise" (1.5.0): the row with the current Xbox Store price as its target-country price, so the column, the saving
+ * and the sort follow the store. Preis VPN and Bestpreis stay the comparison of every shop. A store price has no fees: it
+ * is the same on both bases. Without a current store price the row stays as it is.
+ */
+export function storeFacts(
+  badge: PriceBadgeData | undefined,
+  rule: TargetRule | null | undefined,
+  basis: PriceBasis,
+  showSurcharge: boolean,
+  region: string | null,
+): RowFacts {
+  const facts = rowFacts(badge, rule, basis, showSurcharge);
+  const store = badge?.store;
+  if (!badge || !store || store.stale) return facts;
+  const own = { cents: store.cents, source: 'xbox', region, stale: false, change: null, observed_at: store.observed_at };
+  const priced: PriceBadgeData = {
+    ...badge,
+    ...own,
+    state: 'price',
+    estimate_cents: store.cents,
+    with_fees: badge.with_fees && { ...badge.with_fees, ...own, base_cents: store.cents },
+  };
+  return { ...rowFacts(priced, rule, basis, showSurcharge), best: facts.best };
+}
+
+/**
  * Shops named by the filter text (0.7.4): every shop whose name starts with it, from three letters on ("eneb", "Driffle").
  * The list then also shows the rows where such a shop has the cheapest price, in Preis DE or Preis VPN.
  */
@@ -154,6 +183,15 @@ export function filterShops(text: string, names: Record<string, string>): string
     .map(([id]) => id);
 }
 
+/** Shops shown in the target and best price columns (1.5.0). Count a shared source once per game. */
+export function cheapestShops(facts: RowFacts): string[] {
+  // Only current prices: a last-known price is no cheapest shop (1.5.0).
+  const best = facts.best && !facts.best.stale ? facts.best.source : null;
+  const shops = facts.source && !facts.stale ? [facts.source] : [];
+  if (best && !shops.includes(best)) shops.push(best);
+  return shops;
+}
+
 /** The text filter: a title or alias contains the text, or a named shop ([filterShops]) has the row's cheapest price. */
 export function matchesText(titles: string[], facts: RowFacts, text: string, shops: string[]): boolean {
   const query = text.trim().toLocaleLowerCase('de-DE');
@@ -163,11 +201,12 @@ export function matchesText(titles: string[], facts: RowFacts, text: string, sho
 }
 
 /** 'pause': wishes paused on their own (0.9.0); a fact of the item, checked by the list itself. */
-export type ChipFilter = 'alle' | 'ziel' | 'welt' | 'offen' | 'pause';
+export type ChipFilter = 'alle' | 'ziel' | 'welt' | 'store' | 'offen' | 'pause';
 const isWorldCheaper = (facts: RowFacts) => facts.share !== null && facts.share >= WORLD_SHARE - 1e-9;
 export function matchesChip(facts: RowFacts, chip: ChipFilter): boolean {
   if (chip === 'ziel') return facts.reached;
   if (chip === 'welt') return isWorldCheaper(facts);
+  if (chip === 'store') return facts.hasStorePrice;
   if (chip === 'offen') return facts.price === null;
   return true;
 }

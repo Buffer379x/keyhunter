@@ -1,5 +1,23 @@
 # Änderungen
 
+## 1.5.0 – 2026-12-17
+
+Der **Xbox Store** zählt jetzt im Preisvergleich mit, Rabattaktionen sind auf einen Blick zu sehen, und alle Filter der Listen liegen in einem Seitenpanel. Eine kleine Migration richtet die neue Quelle ein, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Neu
+- **Xbox Store als Anbieter:** KeyHunter fragt für jedes Spiel den Xbox Store deines Ziellands ab, über den offiziellen Microsoft-Katalog. Der Store-Preis wird eingeordnet wie ein Key-Angebot: Ist er am günstigsten, steht er auf der Spieleseite unter „Bester Preis DE“ mit dem Knopf **Im Xbox Store öffnen**. „Bester Preis VPN“ bleibt der günstigste Key aus allen Regionen. In den Angeboten erscheint „Xbox Store“ mit dem Verkäufer Microsoft, „in DE kaufbar“ und dem Knopf **Zum Store**. Der Store-Preis zählt ohne Gebühren.
+- **Rabattaktionen:** Läuft im Xbox Store eine Aktion, steht der reguläre Preis durchgestrichen neben dem Aktionspreis, etwa ~~69,99 €~~ 17,49 €, dazu „−75 % bis 07.01.“. Hinter dem Titel erscheint ein grünes %-Symbol, wie Warenkorb und Warndreieck, in der Wunschliste, im Warenkorb, auf der Spieleseite und im Preisradar. Der Tooltip nennt Rabatt, Ende und regulären Preis.
+- **Filter „Store-Preise“:** In der Wunschliste zeigt er nur Spiele mit aktuellem Xbox-Store-Preis. Die Spalte „Preis DE“ heißt dann „Xbox Store DE“ und zeigt den Store-Preis mit Rabatt und Ende oder „kein Rabatt“. Preis VPN und Bestpreis bleiben zum Vergleich.
+- **Filter im Seitenpanel:** Wunschliste, Preisradar und Bibliothek haben statt der vielen Knöpfe einen Knopf **Filter**. Er öffnet von rechts ein Panel mit allen Filtern, nach Art sortiert: Auswahlknöpfe für „eine aus vielen“, Haken für „mehrere“, Schalter für „an oder aus“. Die Liste filtert sofort, der Knopf unten nennt die Zahl der Treffer. Aktive Filter stehen als Chips neben dem Knopf und lassen sich einzeln oder alle zurücksetzen. Neu sind die Filter **Priorität** (mehrere wählbar) und **Günstigster Shop** in der Wunschliste. Auf dem Handy sortierst du die Wunschliste im Panel.
+- **Xbox Store in den Einstellungen:** Unter **Einstellungen → Key-Shops → Xbox Store** stellst du ein, wie oft die Store-Preise abgefragt werden (Voreinstellung 8 Stunden), und schaltest die Quelle ab. Abrufstatus und das Abruf-Widget in der Seitenleiste zeigen den Xbox Store wie Eneba und Driffle, auch beim Pausieren.
+
+### Geändert
+- **Preisradar öffnet wie die Wunschliste:** Kacheln, Preislage und „Größte Veränderungen“ folgen der Einstellung **Detailseite öffnen über**: Button, Titel oder Cover.
+- **Flaggen im Preisradar:** Die Kacheln zeigen wieder Flaggen statt Regionsnamen, Preislage und „Größte Veränderungen“ zeigen die Flagge der Region des bewerteten Preises.
+- **„Pro Seite“** steht jetzt unter der Liste neben den Seitenzahlen.
+- **Zielland gewechselt:** Die Store-Preise des alten Markts und ihr Verlauf verfallen sofort, der Xbox Store des neuen Ziellands wird gleich abgefragt.
+- **Ende einer Aktion:** Ab dem Ende einer Rabattaktion zählt ihr Preis als veraltet, KeyHunter liest den Store eine Minute später neu.
+
 ## 1.4.0 – 2026-12-11
 
 Neue Startseite **Preisradar**: eine Übersicht über alle Wünsche, ohne Tabelle. Keine Migration, an der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.

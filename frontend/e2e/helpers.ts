@@ -100,3 +100,11 @@ export async function mockPriceBadges(page: Page, badges: () => Record<string, u
     await route.fulfill({ json: rows.map(row => ({ ...row, price_badge: current[row.id] ?? row.price_badge })) });
   });
 }
+
+/** 1.5.0: the trigger names the number of active filters, except at zero. */
+export async function openFilters(page: Page) {
+  await page.getByRole('button', { name: /^Filter(, \d+ aktiv)?$/ }).click();
+  const panel = page.getByRole('dialog', { name: /^Filter( & Sortierung)?$/ });
+  await expect(panel).toBeVisible();
+  return panel;
+}

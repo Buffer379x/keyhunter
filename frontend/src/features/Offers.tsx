@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 import type { Basis, OfferRow, Summary } from './offers-model';
 import { BasisSwitch, regionName, shopName } from './PriceTab';
 import { shopNames } from './shop-names';
+import { saleShort, storeSale } from './store-sale';
 import type { OffersState } from './useOffersView';
 
 export { shopNames } from './shop-names';
@@ -194,11 +195,17 @@ export default function OffersTab({
                 // No saving against a price that is not current (FUNC-03).
                 const diff = row.current && row.price !== null && summary.targetCents !== null ? row.price - summary.targetCents : null;
                 const speed = tempo(row.link.score);
+                // 1.5.0: the official Xbox Store of the target country, bought there without a key; its discount struck and as a pill.
+                const store = row.link.source === 'xbox';
+                const sale =
+                  store && row.quote && row.current
+                    ? storeSale({ cents: row.quote.base_cents, list_cents: row.quote.list_cents, until: row.quote.until })
+                    : null;
                 const cells: Record<OffersColumn, ReactNode> = {
                   shop: (
                     <td key="shop" className="c-shop">
                       <b className="shop">{shopName(row)}</b>
-                      {row.quote?.seller && <small className="muted seller">{row.quote.seller}</small>}
+                      {row.quote?.seller && <small className="muted seller">{store ? `${row.quote.seller} · offizieller Store` : row.quote.seller}</small>}
                     </td>
                   ),
                   region: (
@@ -219,13 +226,21 @@ export default function OffersTab({
                       <Pill tone={valid.tone} icon={valid.icon}>
                         {valid.text}
                       </Pill>
+                      {sale && (
+                        <Pill tone="ok" icon="percent" className="sale">
+                          {saleShort(sale)}
+                        </Pill>
+                      )}
                       {reasons.length > 0 && <small className="muted reasons">{reasons.join(' · ')}</small>}
                     </td>
                   ),
                   price: (
                     <td key="price" className="c-price r">
                       {row.price !== null ? (
-                        <Price cents={row.price} tone={row.key === bestKey ? 'hot' : row.current ? 'default' : 'stale'} />
+                        <>
+                          {sale && <Price cents={sale.list} struck className="offer-was" />}
+                          <Price cents={row.price} tone={row.key === bestKey ? 'hot' : row.current ? 'default' : 'stale'} />
+                        </>
                       ) : (
                         <span className="price-missing">{missingText(row)}</span>
                       )}
@@ -263,7 +278,7 @@ export default function OffersTab({
                     </td>
                   ),
                 };
-                const shopAction = row.link.mode === 'browser' ? 'Im Shop öffnen und übernehmen' : 'Zum Shop';
+                const shopAction = row.link.mode === 'browser' ? 'Im Shop öffnen und übernehmen' : store ? 'Zum Store' : 'Zum Shop';
                 return (
                   <tr key={row.key} className={row.key === bestKey ? 'best' : undefined}>
                     {columns.map(column => cells[column])}

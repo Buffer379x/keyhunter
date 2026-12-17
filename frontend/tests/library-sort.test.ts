@@ -16,20 +16,24 @@ const item = (id: string, title: string, system: number, created_at: number, acq
 test('library filters actual systems and sorts acquisition independently from original wishlist dates', () => {
   const data = [item('a', 'Zelda', 169, 500, 10), item('b', 'Älterer Titel', 49, 1, 30), item('c', 'Forza', 169, 300, 20)];
   assert.deepEqual(
-    libraryItems(data, 'all', 'added').map(i => i.id),
+    libraryItems(data, [], 'added').map(i => i.id),
     ['b', 'c', 'a'],
   );
   assert.deepEqual(
-    libraryItems(data, '169', 'name').map(i => i.id),
+    libraryItems(data, [169], 'name').map(i => i.id),
     ['c', 'a'],
   );
   assert.deepEqual(
-    libraryItems(data, 'all', 'name').map(i => i.id),
+    libraryItems(data, [], 'name').map(i => i.id),
     ['b', 'c', 'a'],
   );
   assert.deepEqual(
-    libraryItems(data, '49', 'added').map(i => i.id),
+    libraryItems(data, [49], 'added').map(i => i.id),
     ['b'],
+  );
+  assert.deepEqual(
+    libraryItems([...data, item('d', 'Other', 1, 20, 50)], [49, 169], 'added').map(i => i.id),
+    ['b', 'c', 'a'],
   );
   assert.deepEqual(
     data.map(i => i.id),

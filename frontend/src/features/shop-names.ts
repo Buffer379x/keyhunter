@@ -1,4 +1,4 @@
-const builtInNames: Record<string, string> = { eneba: 'Eneba', driffle: 'Driffle', igdb: 'IGDB' };
+const builtInNames: Record<string, string> = { eneba: 'Eneba', driffle: 'Driffle', xbox: 'Xbox Store', igdb: 'IGDB' };
 
 export const shopNames: Record<string, string> = Object.assign(Object.create(null), builtInNames);
 

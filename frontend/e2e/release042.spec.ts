@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { signInToFixture, navTo } from './helpers';
+import { openFilters, signInToFixture, navTo } from './helpers';
 import { editionSelect, openTab, openWishlistRow, removeCurrent, wishlistRows } from './detail-helpers';
 import { withState } from './offer-state';
 
@@ -68,19 +68,28 @@ test('library exposes system filters and alphabet (default) or acquisition sorti
   await page.route('**/api/v1/library', route => route.fulfill({ json: data }));
   await navTo(page, 'Bibliothek');
   const list = page.getByRole('list', { name: 'Meine Spiele' });
-  const sort = page.getByRole('radiogroup', { name: 'Bibliothek sortieren', exact: true });
+  await openFilters(page);
+  const sort = page.getByRole('radiogroup', { name: 'Sortieren' });
+  const series = page.getByRole('checkbox', { name: 'Xbox Series X|S' });
   // 0.6.5: A–Z is the default and the first option.
-  await expect(sort.getByRole('radio')).toHaveText(['A–Z', 'Zuletzt gekauft']);
+  await expect(sort.locator('label')).toHaveText(['A–Z', 'Zuletzt gekauft']);
   await expect(sort.getByRole('radio', { name: 'A–Z', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
   await expect(list.locator('.lib-info b')).toHaveText(['Älterer Titel', 'Forza', 'Zelda']);
+  await openFilters(page);
   await sort.getByRole('radio', { name: 'Zuletzt gekauft', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(list.locator('.lib-info b')).toHaveText(['Zelda', 'Älterer Titel', 'Forza']);
-  await page.getByLabel('Bibliothek nach System filtern', { exact: true }).selectOption('169');
+  await openFilters(page);
+  await series.check();
+  await page.keyboard.press('Escape');
   await expect(list.locator('.lib-info b')).toHaveText(['Zelda', 'Forza']);
   await page.reload();
-  await expect(page.getByLabel('Bibliothek nach System filtern', { exact: true })).toHaveValue('169');
+  await openFilters(page);
+  await expect(series).toBeChecked();
   await expect(sort.getByRole('radio', { name: 'Zuletzt gekauft', exact: true })).toBeChecked();
   await sort.getByRole('radio', { name: 'A–Z', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect(list.locator('.lib-info b')).toHaveText(['Forza', 'Zelda']);
   await page.setViewportSize({ width: 320, height: 844 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

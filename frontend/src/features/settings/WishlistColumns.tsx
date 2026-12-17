@@ -25,12 +25,14 @@ export default function WishlistColumns({ settings, edit }: { settings: Settings
     });
   const choose = (next: OpenMode) => edit(current => ({ ...current, wishlist_open: next, wishlist_hidden: hiddenFor(current.wishlist_hidden, next) }));
   const name = (column: WishlistColumn) => (column === 'price' && code ? `Preis ${code}` : columnNames[column]);
-  const openHelp =
+  // 1.5.0: the Preisradar follows the same choice.
+  const openHelp = `${
     mode === 'button'
-      ? 'Der Details-Button in der Tabelle öffnet das Spiel.'
+      ? 'Der Details-Button öffnet das Spiel.'
       : mode === 'title'
         ? 'Ein Klick auf den Spieletitel öffnet das Spiel; Cover und Button öffnen nichts.'
-        : 'Ein Klick auf das Cover öffnet das Spiel; Titel und Button öffnen nichts.';
+        : 'Ein Klick auf das Cover öffnet das Spiel; Titel und Button öffnen nichts.'
+  } Das gilt für die Wunschliste und den Preisradar.`;
   return (
     <div className="form-grid">
       <div className="col-tools">

@@ -461,6 +461,7 @@ export default function App() {
               targetCountry={savedCountry}
               targetLabel={targetLabel ?? 'Noch nicht gewählt'}
               surcharge={auto.saved?.vpn_surcharge !== false}
+              opener={auto.saved?.wishlist_open}
               onOpen={selectSearchResult}
               onOpenWishlist={() => openPage('wishlist')}
               radar={radarView}

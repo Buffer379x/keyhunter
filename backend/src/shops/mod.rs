@@ -4,14 +4,20 @@ mod driffle;
 mod eneba;
 mod generic;
 mod http;
+mod xbox;
 
 use serde::{Deserialize, Serialize};
 use url::Url;
+
+/// Source id of the Xbox Store (1.5.0).
+pub(crate) const XBOX: &str = "xbox";
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Shop<'a> {
     Eneba,
     Driffle,
+    /// The Xbox Store of the target country (1.5.0, [`xbox`]).
+    Xbox,
     Custom(&'a custom::CustomShop),
 }
 
@@ -22,12 +28,13 @@ impl PartialEq for Shop<'_> {
 }
 
 impl<'a> Shop<'a> {
-    pub(crate) const ALL: [Self; 2] = [Self::Eneba, Self::Driffle];
+    pub(crate) const ALL: [Self; 3] = [Self::Eneba, Self::Driffle, Self::Xbox];
 
     pub(crate) fn id(self) -> &'a str {
         match self {
             Self::Eneba => "eneba",
             Self::Driffle => "driffle",
+            Self::Xbox => "xbox",
             Self::Custom(shop) => &shop.id,
         }
     }
@@ -37,6 +44,7 @@ impl<'a> Shop<'a> {
         match self {
             Self::Eneba => "Eneba",
             Self::Driffle => "Driffle",
+            Self::Xbox => "Xbox Store",
             Self::Custom(shop) => &shop.config.name,
         }
     }
@@ -45,6 +53,7 @@ impl<'a> Shop<'a> {
         match self {
             Self::Eneba => "www.eneba.com",
             Self::Driffle => "driffle.com",
+            Self::Xbox => xbox::HOST,
             Self::Custom(shop) => &shop.host,
         }
     }
@@ -53,6 +62,7 @@ impl<'a> Shop<'a> {
         match id {
             "eneba" => Some(Self::Eneba),
             "driffle" => Some(Self::Driffle),
+            "xbox" => Some(Self::Xbox),
             _ => None,
         }
     }
@@ -71,6 +81,9 @@ impl<'a> Shop<'a> {
     pub(crate) fn product_url(self, raw: &str) -> Option<Url> {
         if let Self::Custom(shop) = self {
             return shop.product_url(raw);
+        }
+        if let Self::Xbox = self {
+            return xbox::product_url(raw);
         }
         let url = Url::parse(raw).ok()?;
         if url.scheme() != "https"
@@ -95,7 +108,7 @@ impl<'a> Shop<'a> {
                         !id.is_empty() && id.len() <= 12 && id.bytes().all(|c| c.is_ascii_digit())
                     })
             }
-            Self::Custom(_) => unreachable!(),
+            Self::Xbox | Self::Custom(_) => unreachable!(),
         };
         if path.len() > 220
             || !valid
@@ -108,7 +121,11 @@ impl<'a> Shop<'a> {
         Url::parse(&format!("https://{}/de/{path}", self.host())).ok()
     }
 
-    pub(crate) async fn product(self, url: &Url) -> Result<Product, ShopError> {
+    /// The product behind a link; `country` is the target country, the market of the Xbox Store (the shops ignore it).
+    pub(crate) async fn product(self, url: &Url, country: &str) -> Result<Product, ShopError> {
+        if let Self::Xbox = self {
+            return xbox::product(url, country).await;
+        }
         let mut client = http::PublicClient::new(self).await?;
         let limit = if matches!(self, Self::Custom(_)) {
             custom::HTML_LIMIT
@@ -124,6 +141,7 @@ impl<'a> Shop<'a> {
         match self {
             Self::Eneba => eneba::parse(url, body),
             Self::Driffle => driffle::parse(url, body),
+            Self::Xbox => Err(ShopError::Parse),
             Self::Custom(shop) => shop
                 .read(url, body)
                 .map(|p| p.product)
@@ -144,12 +162,15 @@ impl<'a> Shop<'a> {
                 .await
                 .map(|(found, wait)| (found, Some(wait))),
             Self::Custom(shop) => shop.discover(shard).await,
+            // No index: every wish searches the store's catalog itself.
+            Self::Xbox => Ok((vec![], Some(30 * 86400))),
         }
     }
 
     /// Whether the shop has a search for the products of a wish (Eneba); the others only discover.
     pub(crate) fn searches(self) -> bool {
-        matches!(self, Self::Eneba) || matches!(self, Self::Custom(shop) if shop.searches())
+        matches!(self, Self::Eneba | Self::Xbox)
+            || matches!(self, Self::Custom(shop) if shop.searches())
     }
 
     /// One page of the shop's search for the title keys of a wish; `known` are indexed candidates the first page adds.
@@ -159,9 +180,11 @@ impl<'a> Shop<'a> {
         keys: &[String],
         known: &[String],
         page: i64,
+        country: &str,
     ) -> Result<SearchPage, ShopError> {
         match self {
             Self::Eneba => eneba::search_page(keys, known, page).await,
+            Self::Xbox => xbox::search_page(keys, country).await,
             Self::Custom(shop) => shop.search_page(keys, known, page).await,
             Self::Driffle => Ok(SearchPage {
                 urls: vec![],
@@ -175,7 +198,7 @@ impl<'a> Shop<'a> {
     fn allows_query(self, url: &Url) -> bool {
         match self {
             Self::Eneba => eneba::search_query(url),
-            Self::Driffle => false,
+            Self::Driffle | Self::Xbox => false,
             Self::Custom(shop) => shop.allows_query(url),
         }
     }
@@ -185,13 +208,14 @@ impl<'a> Shop<'a> {
         match self {
             Self::Eneba => interval.max(86400),
             Self::Driffle | Self::Custom(_) => driffle::SITEMAP_EVERY,
+            Self::Xbox => 30 * 86400,
         }
     }
 
     /// Candidate keys that belong to a wish with these title keys (Driffle slugs keep the region).
     pub(crate) fn candidate_keys(self, keys: Vec<String>) -> Vec<String> {
         match self {
-            Self::Eneba => keys,
+            Self::Eneba | Self::Xbox => keys,
             Self::Driffle | Self::Custom(_) => driffle::candidate_keys(&keys),
         }
     }
@@ -235,11 +259,17 @@ pub(crate) struct Product {
     pub availability: Availability,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Quote {
     pub id: String,
     pub cents: i64,
     pub seller: Option<String>,
+    /// The regular price while a discount runs (1.5.0, the Xbox Store's MSRP above its list price); `None` otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_cents: Option<i64>,
+    /// When the discount ends (Unix seconds, 1.5.0); `None` without a discount or without a known end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { navTo, signInToFixture } from './helpers';
+import { openFilters, navTo, signInToFixture } from './helpers';
 
 // The suite shares this browser's storage: forget the stored list views, so the defaults show.
 test.afterEach(async ({ page }) => {
@@ -30,7 +30,7 @@ test('the log shows the full date with the year, and paged lists start with 25 p
   await expect(table.getByRole('row').nth(1).getByRole('cell').first()).toHaveText(/^\d{2}\.\d{2}\.\d{4}, \d{2}:\d{2}:\d{2}$/);
   await expect(page.getByLabel('Pro Seite', { exact: true })).toHaveValue('25');
   await navTo(page, 'Wunschliste');
-  await expect(page.getByLabel('Pro Seite', { exact: true })).toHaveValue('25');
+  await expect(page.getByRole('navigation', { name: 'Seiten Wunschliste' }).getByLabel('Pro Seite', { exact: true })).toHaveValue('25');
 });
 
 test('the switch of a box sits on the panel surface like the log filter, not on the inner surface', async ({ page }) => {
@@ -74,7 +74,9 @@ test('the library is a box like the wishlist: tools in its head, the games insid
   const box = page.getByRole('region', { name: 'Gekaufte Spiele', exact: true });
   await expect(box.getByRole('list', { name: 'Meine Spiele' }).getByRole('listitem')).toHaveCount(2);
   await expect(box.locator('.panel-head').getByRole('searchbox', { name: 'Bibliothek filtern' })).toBeVisible();
-  await expect(box.locator('.panel-head').getByRole('radiogroup', { name: 'Bibliothek sortieren' })).toBeVisible();
+  await openFilters(page);
+  await expect(page.getByRole('radiogroup', { name: 'Sortieren' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(box.locator('.inset').getByRole('list', { name: 'Meine Spiele' })).toBeVisible();
   await box.getByRole('searchbox', { name: 'Bibliothek filtern' }).fill('zzz');
   await expect(box.getByText('Kein Spiel passt zu diesem Filter.')).toBeVisible();

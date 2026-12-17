@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { navItem, navTo, signInToFixture } from '../helpers';
+import { openFilters, navItem, navTo, signInToFixture } from '../helpers';
 import { wishlistHeading } from '../detail-helpers';
 
 // 1.4.0: the Preisradar is the start page: the wishlist tiles, the recommendations, the 90-day price range and the
@@ -25,15 +25,20 @@ test('1.4.0: the Preisradar is the start page with the tiles, the price range an
   await expect(main(page).locator('.kpi', { hasText: 'Wünsche' })).toContainText('7');
   // The price range lists the games with a current price, each with an accessible description of its track.
   const range = page.getByRole('region', { name: /^Preislage/ });
-  await expect(range.getByRole('button', { name: 'Forza Horizon 5', exact: true })).toBeVisible();
+  // 1.5.0: the setting "Detailseite öffnen über" (default: the button) decides what opens a game, as in the wishlist.
+  await expect(range.getByRole('button', { name: 'Details zu Forza Horizon 5', exact: true })).toBeVisible();
   await expect(range.getByRole('img', { name: /^Heute .*üblich .* in 90 Tagen zwischen / }).first()).toBeVisible();
   // The navigation counts the games to buy now: the tiles of "Jetzt zuschlagen", also after switching the price basis.
   const counts = async () => [await navItem(page, 'Preisradar').locator('.count').textContent(), String(await main(page).locator('.rd-tile').count())];
   await expect.poll(async () => new Set(await counts()).size).toBe(1);
   const basis = page.getByRole('radiogroup', { name: 'Preisbasis', exact: true });
+  await openFilters(page);
   await basis.getByRole('radio', { name: 'Preis DE', exact: true }).click();
+  await page.keyboard.press('Escape');
   await expect.poll(async () => new Set(await counts()).size).toBe(1);
+  await openFilters(page);
   await basis.getByRole('radio', { name: 'Bestpreis', exact: true }).click();
+  await page.keyboard.press('Escape');
   // No table on the dashboard.
   await expect(main(page).getByRole('table')).toHaveCount(0);
   // Five recommendations, each a filter; the share bar and the legend tell the same counts.
@@ -55,15 +60,16 @@ test('1.4.0: the Preisradar is the start page with the tiles, the price range an
 test('1.4.0: the basis switch is remembered and a game opens with the same outlook on its page', async ({ page }) => {
   await page.goto('/');
   const basis = page.getByRole('radiogroup', { name: 'Preisbasis', exact: true });
+  await openFilters(page);
   await basis.getByRole('radio', { name: 'Preis DE', exact: true }).click();
+  await page.keyboard.press('Escape');
   await page.reload();
-  await expect(page.getByRole('radiogroup', { name: 'Preisbasis', exact: true }).getByRole('radio', { name: 'Preis DE', exact: true })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
+  await openFilters(page);
+  await expect(basis.getByRole('radio', { name: 'Preis DE' })).toBeChecked();
+  await page.keyboard.press('Escape');
   await page
     .getByRole('region', { name: /^Preislage/ })
-    .getByRole('button', { name: 'Forza Horizon 5', exact: true })
+    .getByRole('button', { name: 'Details zu Forza Horizon 5', exact: true })
     .click();
   await expect(main(page).getByRole('heading', { name: 'Forza Horizon 5', level: 1 })).toBeVisible();
   await expect(page.getByText('Preistendenz', { exact: true })).toBeVisible();

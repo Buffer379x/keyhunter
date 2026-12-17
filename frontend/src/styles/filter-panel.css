@@ -1,0 +1,226 @@
+/* Live filters (1.5.0). Keep the trigger, chips and search in the page's wrapping toolbar. */
+.field.filter-search {
+  flex: 1 1 155px;
+  min-width: 0;
+  max-width: 420px;
+}
+.btn.filter-trigger.on {
+  color: var(--accent-2);
+  background: var(--accent-bg);
+  border-color: var(--accent-line);
+}
+.filter-badge {
+  min-width: 19px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 500 var(--t-xs)/19px var(--f-mono);
+}
+.filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding-left: 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: var(--panel-2);
+  font-size: var(--t-xs);
+  overflow-wrap: anywhere;
+}
+.filter-chip .icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+}
+.filter-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tag);
+}
+dialog.filter-panel {
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: 400px;
+  max-width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: var(--panel);
+  overflow: hidden;
+  transition: transform 200ms ease-out;
+}
+.filter-panel[open] {
+  display: flex;
+  flex-direction: column;
+  transform: translateX(0);
+}
+@starting-style {
+  .filter-panel[open] {
+    transform: translateX(100%);
+  }
+}
+@media (max-width: 600px) {
+  dialog.filter-panel {
+    width: 100%;
+  }
+}
+.filter-panel > header,
+.filter-panel > footer,
+.filter-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.filter-panel > header {
+  padding: 18px 20px;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--t-xs);
+}
+.filter-panel h2,
+.filter-heading h3 {
+  margin: 0;
+}
+.filter-panel > footer {
+  border-top: 1px solid var(--line);
+  padding: 16px clamp(10px, 4vw, 20px) max(16px, env(safe-area-inset-bottom));
+  flex-wrap: wrap;
+}
+.filter-panel > footer .btn {
+  height: 40px;
+}
+.filter-panel > footer .primary {
+  flex: 1;
+}
+.filter-body {
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 20px;
+}
+.filter-section {
+  padding: 18px 0;
+}
+.filter-section + .filter-section {
+  border-top: 1px solid var(--line);
+}
+.filter-heading {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+.filter-section .hint {
+  margin: -4px 0 8px;
+}
+.filter-row,
+.filter-section .switch {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  gap: 12px;
+  cursor: pointer;
+  font-size: var(--t-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.filter-row:hover {
+  color: var(--accent-2);
+}
+.filter-row .mono {
+  margin-left: auto;
+  font-size: var(--t-xs);
+  color: var(--muted);
+}
+.filter-section small {
+  display: block;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.filter-row input {
+  appearance: none;
+  cursor: pointer;
+  margin: 0;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid var(--muted);
+  background: var(--panel-2);
+  display: grid;
+  place-items: center;
+}
+.filter-row input[type='radio'] {
+  border-radius: 50%;
+}
+.filter-row input:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.filter-row input[type='radio']:checked {
+  box-shadow: inset 0 0 0 3px var(--panel);
+}
+.filter-row input[type='checkbox']:checked::after {
+  content: '';
+  width: 5px;
+  height: 9px;
+  border: solid var(--on-accent);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-1px) rotate(45deg);
+}
+.filter-section .switch {
+  flex-direction: row-reverse;
+  justify-content: space-between;
+}
+.filter-section .switch input {
+  width: 44px;
+  height: 26px;
+}
+.filter-section .switch input::after {
+  width: 20px;
+  height: 20px;
+}
+.filter-section .switch input:checked::after {
+  transform: translateX(18px);
+}
+[role='radiogroup'] + .filter-segments {
+  margin-top: 8px;
+}
+.filter-segments {
+  display: flex;
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+}
+.filter-segments .filter-row {
+  flex: 1;
+  justify-content: center;
+  border-radius: var(--r-sm);
+  position: relative;
+  min-height: 36px;
+}
+.filter-segments input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.filter-segments .filter-row:has(:checked) {
+  background: var(--panel-3);
+  color: var(--accent-2);
+}
+.filter-segments .filter-row:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+}
+@media (pointer: coarse) {
+  .filter-section .filter-row {
+    min-height: 44px;
+  }
+}

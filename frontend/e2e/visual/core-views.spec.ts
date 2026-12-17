@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { fetchBudget, signInToFixture } from '../helpers';
+import { openFilters, fetchBudget, signInToFixture } from '../helpers';
 import { withState } from '../offer-state';
 
 // Visual regression of the seven core views at three viewports. Run only through deploy/visual-check.sh.
@@ -450,6 +450,11 @@ for (const vp of viewports) {
       await expect(page.locator('table.wl tbody tr')).toHaveCount(1);
       await settle(page);
       await expect(page).toHaveScreenshot(`wishlist-${vp.name}.png`, { mask: masks(page) });
+      const panel = await openFilters(page);
+      await panel.getByRole('switch', { name: 'Gebühren einrechnen' }).check();
+      await expect(panel.getByRole('button', { name: '1 Spiel anzeigen' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('button', { name: 'Mit Gebühren entfernen' })).toBeVisible();
     });
     detail('', 'wishlist-preis');
     detail('angebote', 'angebote');

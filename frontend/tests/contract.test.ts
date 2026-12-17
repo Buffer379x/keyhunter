@@ -35,8 +35,15 @@ const SNAPSHOTS: Record<string, Source[]> = {
   // The Preisradar (1.4.0): the page, the navigation count and the game page read it.
   radar: [{ type: ['src/features/radar-model.ts', 'RadarView'] }],
 };
-/** Optional fields of a type the server never sends for this response ("snapshot:path"): the library has no badges, the editions no offer count. */
-const NOT_SENT = new Set<string>(['library:[].price_badge', 'library:[].offer_count', 'editions:.items[].offer_count']);
+/** Optional fields of a type the server does not send for this response ("snapshot:path"): the library has no badges, the editions no offer count. */
+const NOT_SENT = new Set<string>([
+  'library:[].price_badge',
+  'library:[].offer_count',
+  'editions:.items[].offer_count',
+  // 1.5.0: only a discounted Xbox Store price carries its regular price and end; the snapshot game has none.
+  'offers:.links[].quotes[].list_cents',
+  'offers:.links[].quotes[].until',
+]);
 
 function load() {
   const config = ts.readConfigFile(resolve(root, 'tsconfig.json'), ts.sys.readFile);

@@ -478,6 +478,11 @@ struct OfferView {
     seller: Option<String>,
     base_cents: i64,
     estimated_total_cents: Option<i64>,
+    /// Regular price and end of a running discount (1.5.0, Xbox Store).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    list_cents: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    until: Option<i64>,
 }
 #[derive(Serialize)]
 pub(crate) struct OffersView {
@@ -605,6 +610,8 @@ pub(crate) async fn list(
                     seller: q.seller.clone(),
                     base_cents: q.cents,
                     estimated_total_cents: estimate,
+                    list_cents: q.list_cents,
+                    until: q.until,
                 }
             })
             .collect();
@@ -1506,6 +1513,7 @@ mod tests {
                 id: "offer".into(),
                 cents: 2392,
                 seller: None,
+                ..Default::default()
             }],
             availability: Availability::InStock,
         };

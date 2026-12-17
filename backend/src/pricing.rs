@@ -150,6 +150,15 @@ pub(crate) fn min_cents(product: &Product) -> Option<i64> {
         .min()
 }
 
+/// A discount whose end has passed (1.5.0, the Xbox Store): the observed price is gone, the store sells at the
+/// regular price again until the next check reads it. Such a price counts like a stale one.
+fn expired(product: &Product, now: i64) -> bool {
+    product
+        .offers
+        .iter()
+        .any(|quote| quote.until.is_some_and(|until| until <= now))
+}
+
 pub(crate) fn evaluate(
     link: &Link,
     wish: &Wish,
@@ -182,7 +191,7 @@ pub(crate) fn evaluate(
     if link.last_error.is_some() {
         reasons.push(Reason::SourceError);
     }
-    if !link.fresh(now) {
+    if !link.fresh(now) || expired(product, now) {
         reasons.push(Reason::Stale);
     }
     match product.availability {
@@ -219,7 +228,7 @@ pub(crate) fn data_state(link: &Link, product: Option<&Product>, now: i64) -> &'
     match product {
         None => "unknown",
         Some(_) if link.last_error.is_some() => "failed",
-        Some(_) if !link.fresh(now) => "stale",
+        Some(product) if !link.fresh(now) || expired(product, now) => "stale",
         Some(product) if product.availability == Availability::Unknown => "unknown",
         Some(_) => "current",
     }
@@ -311,6 +320,7 @@ mod tests {
                 id: "offer".into(),
                 cents: 2392,
                 seller: None,
+                ..Default::default()
             }],
             availability: Availability::InStock,
         }
@@ -339,6 +349,15 @@ mod tests {
         old.observed_at = Some(NOW - FRESH - 1);
         assert_eq!(reasons(&old, &p, &de), [Reason::Stale]);
         assert!(evaluate(&old, &wish(), Some(&p), &de, NOW).last_known());
+
+        // 1.5.0: an Xbox Store discount that has ended is no current price, until the next check reads the store.
+        let mut ended = product();
+        ended.offers[0].list_cents = Some(6999);
+        ended.offers[0].until = Some(NOW - 1);
+        assert_eq!(reasons(&link(&ended), &ended, &de), [Reason::Stale]);
+        assert_eq!(data_state(&link(&ended), Some(&ended), NOW), "stale");
+        ended.offers[0].until = Some(NOW + 3600);
+        assert!(reasons(&link(&ended), &ended, &de).is_empty());
 
         let mut failed = link(&p);
         failed.last_error = Some("network".into());

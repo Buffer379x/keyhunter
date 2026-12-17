@@ -86,7 +86,8 @@ test('dashboard shows automatic discovery, tabs and observed offer eligibility',
   await page.getByRole('region', { name: 'Suchergebnisse' }).getByRole('button', { name: 'Forza Horizon 5 (Xbox Series X|S) vormerken', exact: true }).click();
   await expect(page.getByRole('group', { name: 'Preisvergleich' })).toContainText('Bester Preis');
   await openTab(page, 'Angebote');
-  await expect(page.getByText('Suche eingeplant', { exact: true })).toBeVisible();
+  // 1.5.0: Eneba and the Xbox Store both search a new wish.
+  await expect(page.getByText('Suche eingeplant', { exact: true })).toHaveCount(2);
   await openTab(page, 'Preis');
   await expect(page.getByLabel('Produktlink von Eneba oder Driffle')).not.toBeVisible();
 

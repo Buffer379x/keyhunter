@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { mockPriceBadges, navTo, saveSettings, signInToFixture } from './helpers';
+import { openFilters, mockPriceBadges, navTo, saveSettings, signInToFixture } from './helpers';
 import { wishlistRows, wishlistTable } from './detail-helpers';
 
 // 1.3.0: own tags (game page, list, filter, settings), a lower check priority, and the column "Bestpreis".
@@ -63,14 +63,14 @@ test('1.3.0: tags are given on the game page, shown and filtered in the list, an
     await page.goto('/?view=wishlist');
     await expect(rowOf(page, 'Tagtest Eins').locator('.wl-tags .tag')).toHaveText(['Koop', 'Später']);
     await expect(rowOf(page, 'Tagtest Zwei').locator('.wl-tags .tag')).toHaveText(['Koop']);
-    await page.getByRole('button', { name: 'Nach Tags filtern', exact: true }).click();
-    await page.getByRole('menuitemcheckbox', { name: /Koop/ }).click();
-    await expect(wishlistRows(page)).toHaveCount(2);
-    await page.getByRole('menuitemcheckbox', { name: /Später/ }).click();
+    const panel = await openFilters(page);
+    await panel.getByRole('checkbox', { name: 'Koop' }).check();
+    await expect(panel.getByRole('button', { name: '2 Spiele anzeigen' })).toBeVisible();
+    await panel.getByRole('checkbox', { name: 'Später' }).check();
+    await panel.getByRole('button', { name: '1 Spiel anzeigen' }).click();
     await expect(wishlistRows(page)).toHaveCount(1);
     await expect(rowOf(page, 'Tagtest Eins')).toHaveCount(1);
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('button', { name: 'Nach Tags filtern, 2 gewählt', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Filter, 2 aktiv' })).toBeVisible();
     // The choice survives a reload.
     await page.reload();
     await expect(wishlistRows(page)).toHaveCount(1);

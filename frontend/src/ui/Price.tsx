@@ -31,8 +31,17 @@ export function Price({
   return <span className={`price${tone === 'default' ? '' : ` ${tone}`}${struck ? ' struck' : ''} ${className}`.trim()}>{formatPrice(cents)}</span>;
 }
 
-/** Large price (`.big-price`, 34 px) with the cents and the euro sign set smaller: "23<small>,92 €</small>". `world` colours it as the worldwide price. */
-export function BigPrice({ cents, world = false, missing, className = '' }: Missing & { cents: number | null | undefined; world?: boolean }) {
+/**
+ * Large price (`.big-price`, 34 px) with the cents and the euro sign set smaller: "23<small>,92 €</small>". `world` colours it as the worldwide price.
+ * `was` (1.5.0) adds a struck regular price after it, inside the same box so the compare grid keeps its rows.
+ */
+export function BigPrice({
+  cents,
+  world = false,
+  was = null,
+  missing,
+  className = '',
+}: Missing & { cents: number | null | undefined; world?: boolean; was?: number | null }) {
   if (!valid(cents)) return <MissingPrice missing={missing} className={className} />;
   const [int, frac] = parts(cents);
   return (
@@ -44,6 +53,12 @@ export function BigPrice({ cents, world = false, missing, className = '' }: Miss
       <span className="sr-only">
         {int},{frac} €
       </span>
+      {valid(was) && (
+        <s className="big-was">
+          <span className="sr-only">statt </span>
+          {formatPrice(was)}
+        </s>
+      )}
     </span>
   );
 }

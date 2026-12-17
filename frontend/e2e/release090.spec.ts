@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { navTo, saveSettings, settingsCountry, signInToFixture } from './helpers';
+import { openFilters, navTo, saveSettings, settingsCountry, signInToFixture } from './helpers';
 import { backToList, wishlistRows } from './detail-helpers';
 
 /** A write to the API as the page would send it (origin and CSRF token). */
@@ -72,7 +72,9 @@ test('a wish is paused on its own for weeks or until resumed, and stays paused t
       .filter({ hasText: 'Premium' })
       .getByRole('img', { name: /pausiert/ }),
   ).toHaveCount(0);
+  await openFilters(page);
   await page.getByRole('radio', { name: /^Pausiert/ }).click();
+  await page.keyboard.press('Escape');
   await expect(wishlistRows(page)).toHaveCount(1);
 
   // Until resumed by hand, then resumed.
@@ -166,7 +168,9 @@ test('the library shows the system under each title and filters tiles and list b
   await expect(items).toHaveText([/Pokémon Legends/]);
   await filter.fill('halo 360');
   await expect(items).toHaveText([/Halo 3/]);
-  await page.getByRole('button', { name: 'Liste', exact: true }).click();
+  await openFilters(page);
+  await page.getByRole('radio', { name: 'Liste', exact: true }).check();
+  await page.keyboard.press('Escape');
   await expect(items).toHaveText([/Halo 3.*Xbox 360/]);
   await filter.fill('zelda');
   await expect(page.getByText('Kein Spiel passt zu diesem Filter.')).toBeVisible();

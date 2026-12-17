@@ -471,8 +471,8 @@ async fn imported_wishes_wait_for_pacing_but_a_game_added_by_hand_does_not() {
     .collect();
     assert_eq!(
         searches,
-        [("import".into(), 0, 300), ("hand".into(), 1, 1)],
-        "one search per wish; only the one added by hand is a direct user action"
+        [("import".into(), 0, 600), ("hand".into(), 1, 2)],
+        "one search per wish and searching shop (Eneba, the Xbox Store since 1.5.0); only the one added by hand is a direct user action"
     );
 }
 

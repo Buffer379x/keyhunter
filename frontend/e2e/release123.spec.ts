@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { mockPriceBadges, signInToFixture } from './helpers';
+import { openFilters, mockPriceBadges, signInToFixture } from './helpers';
 import { backToList, removeCurrent, wishlistRows, wishlistTable } from './detail-helpers';
 
 async function addForza(page: Page) {
@@ -44,7 +44,9 @@ test('1.2.3: Preis DE carries the flag of its region (Europe, Global), Preis VPN
   await expect(row.locator('.c-world .reg')).toHaveAttribute('data-code', 'AR');
   await expect(row.locator('.c-world')).toContainText('12,90');
   await expect(row.locator('.c-world .world-cell')).toHaveAttribute('title', /^Günstigste Region weltweit \(mit VPN\): Argentinien\./);
-  await expect(page.getByRole('radiogroup', { name: 'Filter', exact: true }).getByRole('radio', { name: /^Mit VPN günstiger/ })).toBeVisible();
+  await openFilters(page);
+  await expect(page.getByRole('radiogroup', { name: 'Anzeigen', exact: true }).getByRole('radio', { name: /^Mit VPN günstiger/ })).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // A Global key without VPN is the cheapest: the globe before Preis DE, and Preis VPN shows it on green ground.
   current = badge('Global', { cents: 990, region: 'Global', fits_target: true });
