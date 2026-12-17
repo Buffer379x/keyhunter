@@ -188,7 +188,7 @@ export function cheapestShops(facts: RowFacts): string[] {
   // Only current prices: a last-known price is no cheapest shop (1.5.0).
   const best = facts.best && !facts.best.stale ? facts.best.source : null;
   const shops = facts.source && !facts.stale ? [facts.source] : [];
-  if (best && best !== facts.source) shops.push(best);
+  if (best && !shops.includes(best)) shops.push(best);
   return shops;
 }
 

@@ -203,13 +203,24 @@ fn time_of(value: &Value) -> Option<i64> {
         return None;
     }
     let number = |from: usize, to: usize| -> Option<i64> {
-        std::str::from_utf8(&raw[from..to]).ok()?.parse().ok()
+        let digits = &raw[from..to];
+        if !digits.iter().all(u8::is_ascii_digit) {
+            return None;
+        }
+        std::str::from_utf8(digits).ok()?.parse().ok()
     };
     let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
     let (hour, minute, second) = (number(11, 13)?, number(14, 16)?, number(17, 19)?);
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days_in_month = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
     if year >= 9000
         || !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
+        || !(1..=days_in_month).contains(&day)
         || hour > 23
         || minute > 59
         || second > 60
@@ -256,9 +267,15 @@ fn platforms(product: &Value) -> Vec<i64> {
 fn window(value: &Value) -> Result<Option<i64>, ()> {
     match value {
         Value::Null => Ok(None),
-        Value::String(text) if text.starts_with("9998-") || text.starts_with("9999-") => Ok(None),
+        Value::String(text) if open_end(text) => Ok(None),
         _ => time_of(value).map(Some).ok_or(()),
     }
+}
+
+/// The catalog's "no end": a well-formed time in the year 9998 or 9999.
+fn open_end(text: &str) -> bool {
+    (text.starts_with("9998-") || text.starts_with("9999-"))
+        && time_of(&Value::String(format!("2000{}", &text[4..]))).is_some()
 }
 
 /// An SKU id longer than this is no catalog id; it is never copied (bounded work on odd answers).
@@ -308,6 +325,10 @@ fn offers(product: &Value, now: i64) -> Vec<Offer> {
             ) else {
                 continue;
             };
+            // A start in the "no end" years means the offer never starts.
+            if conditions["StartDate"].as_str().is_some_and(open_end) {
+                continue;
+            }
             let remediation = &availability["RemediationRequired"];
             if !purchase
                 || !console
@@ -321,14 +342,19 @@ fn offers(product: &Value, now: i64) -> Vec<Offer> {
             let Some(list) = cents(&price["ListPrice"]) else {
                 continue;
             };
-            let currency = price["CurrencyCode"].as_str().unwrap_or_default();
+            let Some(currency) = price["CurrencyCode"]
+                .as_str()
+                .filter(|code| code.len() == 3)
+            else {
+                continue;
+            };
             // Keep only the cheapest offer per currency, so an answer with thousands of offers stays small.
             let offer = Offer {
                 sku: sku_id.to_string(),
                 cents: list,
                 msrp: cents(&price["MSRP"]),
                 end,
-                currency: currency.chars().take(3).collect(),
+                currency: currency.to_string(),
             };
             match found
                 .iter()
@@ -336,7 +362,8 @@ fn offers(product: &Value, now: i64) -> Vec<Offer> {
             {
                 Some(at) if found[at].cents <= offer.cents => {}
                 Some(at) => found[at] = offer,
-                None if found.len() < 8 => found.push(offer),
+                // A euro offer always finds room; other currencies only count as "for sale, not in euro".
+                None if found.len() < 8 || offer.currency == CURRENCY => found.push(offer),
                 None => {}
             }
         }
@@ -373,7 +400,8 @@ fn parse(product: &Value, market: &str, now: i64) -> Result<Product, ShopError> 
                 cents: best.cents,
                 seller: Some("Microsoft".into()),
                 list_cents: regular,
-                until: regular.and(best.end),
+                // The end of the offer's window, a discount or not: after it the price is gone.
+                until: best.end,
             }]
         })
         .unwrap_or_default();
@@ -479,14 +507,13 @@ fn suggested(data: &Value, keys: &[String]) -> Vec<String> {
         {
             ids.push(id.to_ascii_uppercase());
         }
-        if ids.len() == MAX_SEARCH {
-            break;
-        }
     }
     // A product named exactly like the wish wins: the base game does not reserve its editions and add-ons, which
     // would then be held for the wishes of those editions (one game per product, 1.1.4).
     let exact: Vec<String> = exact.into_iter().filter(|id| ids.contains(id)).collect();
-    if exact.is_empty() { ids } else { exact }
+    let mut chosen = if exact.is_empty() { ids } else { exact };
+    chosen.truncate(MAX_SEARCH);
+    chosen
 }
 
 #[cfg(test)]
@@ -679,7 +706,10 @@ mod tests {
         for (field, value) in [
             ("EndDate", json!("2027-01-07T09:59:59+05:00")),
             ("EndDate", json!("someday")),
+            ("EndDate", json!("9998-invalid")),
+            ("EndDate", json!("2027-02-31T00:00:00Z")),
             ("StartDate", json!(17)),
+            ("StartDate", json!("9998-12-30T00:00:00.0000000Z")),
         ] {
             let mut odd = catalog("Game");
             first(&mut odd)["Conditions"][field] = value;
@@ -689,6 +719,14 @@ mod tests {
         first(&mut odd)["Conditions"]["ClientConditions"]["AllowedPlatforms"] =
             json!("Windows.Xbox");
         assert!(parse(&odd, "DE", NOW).unwrap().offers.is_empty());
+        let mut odd = catalog("Game");
+        first(&mut odd)["OrderManagementData"]["Price"]["CurrencyCode"] = json!("EURX");
+        assert!(parse(&odd, "DE", NOW).unwrap().offers.is_empty());
+        // A regular price with an end keeps the end: the offer is gone after it, discount or not.
+        let mut ending = catalog("Game");
+        first(&mut ending)["OrderManagementData"]["Price"]["MSRP"] = json!(27.99);
+        let quote = parse(&ending, "DE", NOW).unwrap().offers.remove(0);
+        assert_eq!((quote.list_cents, quote.until), (None, Some(1_799_315_999)));
         let mut odd = catalog("Game");
         odd["DisplaySkuAvailabilities"][0]["Sku"]["Properties"]["IsTrial"] = json!("true");
         assert!(parse(&odd, "DE", NOW).unwrap().offers.is_empty());
