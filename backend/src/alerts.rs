@@ -478,17 +478,20 @@ async fn deliver_one(pool: &SqlitePool, notifier: &Notifier) -> anyhow::Result<(
     let valid = if let Some(id) = &row.wish_id {
         let mut conn = pool.acquire().await?;
         if let Some(rule) = rule(&mut conn, id).await?.filter(|r| r.enabled) {
-            let current = check(&mut conn, id, &rule, None, t).await?;
-            let best = current.best.zip(row.cents).filter(|(best, recorded)| {
+            // The time of this look, not `t`: a price observed since then must not count as one from the future.
+            let current = check(&mut conn, id, &rule, None, now()).await?;
+            // A target alarm holds while the target is met, a new low only at the price that set it or below.
+            let limit = rule.target_cents.or(row.cents);
+            let best = current.best.zip(limit).filter(|(best, limit)| {
                 row.scope.as_deref() == Some(&current.scope)
-                    && best.cents <= *recorded
+                    && best.cents <= *limit
                     && t - row.observed_at <= best.fresh_for
             });
-            // Another offer took over since the alarm was queued (1.5.1): the message names what is for sale now.
-            if let Some((best, recorded)) = &best
-                && (best.cents != *recorded || row.url.as_deref() != Some(&best.url))
-            {
-                sqlx::query("UPDATE alert_outbox SET cents=?,shop=?,region=?,url=?,vpn=? WHERE id=? AND state='pending'")
+            // The message names what is for sale now (1.5.1), also when another offer took over since the alarm was
+            // queued. The log keeps the offer that a first channel has already sent.
+            if let Some((best, _)) = &best {
+                sqlx::query("UPDATE alert_outbox SET cents=?,shop=?,region=?,url=?,vpn=? WHERE id=? AND state='pending'
+                    AND NOT EXISTS(SELECT 1 FROM channel_delivery WHERE outbox_id=alert_outbox.id AND state='sent')")
                     .bind(best.cents)
                     .bind(&best.shop)
                     .bind(&best.region)
@@ -1022,7 +1025,7 @@ mod tests {
             if expected != Some((1500, true)) {
                 continue;
             }
-            // The key from India is gone before the delivery, the store got cheaper: the message names the store.
+            // The key from India is gone before the delivery, the store is dearer but meets the target: the message names the store.
             let hook = mock(&[]).await;
             let dir = tempfile::tempdir().unwrap();
             let notifier = notifier(dir.path(), "http://127.0.0.1:9");
@@ -1033,7 +1036,7 @@ mod tests {
                 json!({"enabled": true, "secrets": {"url": format!("{}/hook", hook.url)}}),
             )
             .await;
-            let store = product("Deutschland", "DE", 1400);
+            let store = product("Deutschland", "DE", 1700);
             sqlx::query("UPDATE offer_link SET review='rejected' WHERE id=1")
                 .execute(&pool)
                 .await
@@ -1049,7 +1052,7 @@ mod tests {
             let body = request.json();
             assert_eq!(
                 (&body["price_cents"], &body["shop"], &body["vpn"]),
-                (&json!(1400), &json!("Xbox Store"), &json!(false))
+                (&json!(1700), &json!("Xbox Store"), &json!(false))
             );
             assert_eq!(body["country"], "DE");
             // Without a target country no alarm looks at any offer.

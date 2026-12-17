@@ -457,7 +457,7 @@ export default function Radar({
                 )}
                 {ready && focus && byVerdict(focus).length === 0 && (
                   <p className="rd-note" role="status">
-                    Mit diesen Filtern steht kein Spiel auf „{verdictLabel(focus)}“.{' '}
+                    Gerade steht kein Spiel auf „{verdictLabel(focus)}“.{' '}
                     <Button size="sm" onClick={() => setFocus(null)}>
                       Alle Empfehlungen zeigen
                     </Button>

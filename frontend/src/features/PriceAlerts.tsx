@@ -141,7 +141,7 @@ function AlarmStatus({ row, mode }: { row: AlarmRow; mode: Rule['mode'] }) {
       </Pill>
     );
   if (row.current === null) return <StatePill state="missing" />;
-  if (row.stale && (row.distance ?? 0) <= 0) return <StatePill state="stale" />;
+  if (row.stale) return <StatePill state="stale" />;
   return <Pill>{money(row.distance ?? 0)} über Ziel</Pill>;
 }
 
@@ -265,7 +265,7 @@ export default function PriceAlerts({ targetCountry, targetLabel }: { targetCoun
                       </td>
                       <td className="r c-dist">
                         {row.distance !== null ? (
-                          <span className={`save${row.distance <= 0 ? ' reached' : ''}`}>
+                          <span className={`save${row.distance <= 0 && !row.stale ? ' reached' : ''}`}>
                             {row.distance <= 0 ? '−' : '+'}
                             {money(Math.abs(row.distance))}
                           </span>

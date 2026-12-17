@@ -20,7 +20,7 @@ Der Xbox Store ist jetzt auch im **Warenkorb** eine eigene Kaufart, **Preisalarm
 
 ### Behoben
 - **Veraltete Preise** gelten nicht mehr als „Ziel erreicht“, sie tragen stattdessen den Hinweis „Veraltet“.
-- **Wartende Alarmnachrichten** nennen das Angebot, das beim Versand gilt. Bisher konnten sie noch Shop und Preis eines inzwischen abgelösten Angebots nennen.
+- **Wartende Alarmnachrichten** nennen das Angebot, das beim Versand gilt. Bisher konnten sie noch Shop und Preis eines inzwischen abgelösten Angebots nennen. Steigt der Preis bis dahin, bleibt aber unter dem Ziel, kommt die Nachricht trotzdem; bisher fiel sie weg.
 
 ## 1.5.0 – 2026-12-17
 
