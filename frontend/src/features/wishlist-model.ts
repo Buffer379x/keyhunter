@@ -15,6 +15,8 @@ export interface TargetRule {
   basis: 'base' | 'estimate';
   target_cents: number | null;
   enabled: boolean;
+  /** 'world': the cheapest region counts too, also with a VPN (1.5.1); missing like 'home'. */
+  reach?: 'home' | 'world';
 }
 
 /** Prices of the list: base prices ("Ohne Gebühren") or estimated totals with the shop fee ("Mit Gebühren", 0.7.3). */
@@ -113,7 +115,6 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
   const days = basis === 'estimate' ? fees?.trend : badge?.trend;
   const trend = days && days.some(value => value !== null) ? days : null;
   const change = (basis === 'estimate' ? fees?.change : badge?.change) ?? null;
-  const reachable = price !== null && comparable(rule, basis);
   const source = price === null ? null : ((basis === 'estimate' ? fees?.source : badge?.source) ?? null);
   const region = price === null ? null : ((basis === 'estimate' ? fees?.region : badge?.region) ?? null);
   const lastChange = price !== null && !stale ? change : null;
@@ -123,6 +124,9 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
       : price !== null
         ? { cents: price, other, region, source, vpn: false, stale, change: lastChange }
         : null;
+  // 1.5.1: an alarm "auch mit VPN" compares the cheaper of both prices, the others the target-country price.
+  const compared = comparable(rule, basis) ? (rule!.reach === 'world' ? (bestPrice?.cents ?? null) : price) : null;
+  const goal = rule?.target_cents ?? 0;
   return {
     hasStorePrice: badge?.store != null && !badge.store.stale,
     price,
@@ -137,8 +141,8 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
     surcharge,
     surchargeShare: surcharge !== null ? surcharge / price! : null,
     target,
-    reached: reachable && price <= rule!.target_cents!,
-    over: reachable && price > rule!.target_cents! ? price - rule!.target_cents! : null,
+    reached: compared !== null && compared <= goal,
+    over: compared !== null && compared > goal ? compared - goal : null,
     trend,
     change: lastChange,
     basis,
@@ -168,7 +172,8 @@ export function storeFacts(
     estimate_cents: store.cents,
     with_fees: badge.with_fees && { ...badge.with_fees, ...own, base_cents: store.cents },
   };
-  return { ...rowFacts(priced, rule, basis, showSurcharge), best: facts.best };
+  const shown = rowFacts(priced, rule, basis, showSurcharge);
+  return { ...shown, best: facts.best, ...(rule?.reach === 'world' && { reached: facts.reached, over: facts.over }) };
 }
 
 /**
@@ -192,12 +197,15 @@ export function cheapestShops(facts: RowFacts): string[] {
   return shops;
 }
 
+/** A title or alias contains the text; an empty text matches everything. */
+export function matchesTitle(titles: string[], text: string): boolean {
+  const query = text.trim().toLocaleLowerCase('de-DE');
+  return titles.some(title => title.toLocaleLowerCase('de-DE').includes(query)) || !query;
+}
+
 /** The text filter: a title or alias contains the text, or a named shop ([filterShops]) has the row's cheapest price. */
 export function matchesText(titles: string[], facts: RowFacts, text: string, shops: string[]): boolean {
-  const query = text.trim().toLocaleLowerCase('de-DE');
-  if (!query) return true;
-  if (titles.some(title => title.toLocaleLowerCase('de-DE').includes(query))) return true;
-  return shops.some(shop => facts.source === shop || facts.world?.source === shop);
+  return matchesTitle(titles, text) || shops.some(shop => facts.source === shop || facts.world?.source === shop);
 }
 
 /** 'pause': wishes paused on their own (0.9.0); a fact of the item, checked by the list itself. */
@@ -251,6 +259,8 @@ const reachedOn = (row: Row, rule: TargetRule | null | undefined, day: number) =
  * (null when no row carries a trend), `ticks` = reached items per day of the last `days` days (empty without a trend).
  */
 export function reachedTrend(rows: Row[], rules: Record<string, TargetRule | undefined>, days = 9): { since: number | null; ticks: number[] } {
+  // The trend holds target-country prices only: an alarm "auch mit VPN" has no past to compare with (1.5.1).
+  rows = rows.filter(row => rules[row.item.id]?.reach !== 'world');
   const withTrend = rows.filter(row => row.facts.trend !== null);
   if (!withTrend.length) return { since: null, ticks: [] };
   const length = Math.max(...withTrend.map(row => row.facts.trend!.length));

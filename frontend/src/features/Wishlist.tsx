@@ -16,6 +16,7 @@ import { nextSort, parseSort, serializeSort, sortWishlist } from './wishlist-sor
 import type { SortKey, WishlistSort } from './wishlist-sort';
 import { cheapestShops, filterShops, matchesChip, matchesText, rowFacts, storeFacts } from './wishlist-model';
 import { shopNames, shopTitle } from './shop-names';
+import { storeSale } from './store-sale';
 import { Pager, pageCount, useListView } from './list-view';
 import type { ChipFilter, PriceBasis, Row, RowFacts } from './wishlist-model';
 import { itemName } from './catalog-ui';
@@ -26,7 +27,7 @@ import type { WishlistColumn } from './wishlist-columns';
 import { notify, notifyError } from '../notify';
 import { useWishFilters } from './TagFilter';
 import { useSelection } from './filter-selection';
-import { CheckList, FilterPanel, FilterSection, RadioGroup, RadioList, selectionChips } from '../ui/FilterPanel';
+import { CheckList, FilterPanel, FilterSection, RadioGroup, RadioList } from '../ui/FilterPanel';
 
 interface Props {
   targetCountry: string | null;
@@ -90,6 +91,8 @@ function SortHeader({
 }
 const SORT_KEY = 'keyhunter.wishlist.sort';
 const BASIS_KEY = 'keyhunter.wishlist.basis';
+/** "Nur mit Rabatt im Xbox Store" (1.5.1): on top of every choice of "Anzeigen", so also of "Store-Preise". */
+const SALE_KEY = 'keyhunter.wishlist.sale';
 const PAUSED_KEY = 'keyhunter.wishlist.has-paused';
 const scroller = () => document.getElementById('main-content');
 type AlertRules = Record<string, Rule>;
@@ -149,6 +152,22 @@ export default function Wishlist({
       return 'base';
     }
   });
+  const [onlySale, setOnlySale] = useState(() => {
+    try {
+      return localStorage.getItem(SALE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const chooseSale = (value: boolean) => {
+    firstPage();
+    setOnlySale(value);
+    try {
+      localStorage.setItem(SALE_KEY, value ? '1' : '0');
+    } catch {
+      /* Keep in memory. */
+    }
+  };
   // Keep the "Pausiert" option available while reloading a list with paused wishes.
   const [hadPaused] = useState(() => {
     try {
@@ -205,7 +224,8 @@ export default function Wishlist({
           previous.mode === rule.mode &&
           previous.basis === rule.basis &&
           previous.enabled === rule.enabled &&
-          previous.target_cents === rule.target_cents
+          previous.target_cents === rule.target_cents &&
+          previous.reach === rule.reach
           ? current
           : { ...current, [id]: rule };
       }),
@@ -377,17 +397,19 @@ export default function Wishlist({
   const shops = filterShops(filter, shopLabels);
   const shopCounts = new Map<string, number>();
   for (const { facts } of all) for (const id of cheapestShops(facts)) shopCounts.set(id, (shopCounts.get(id) ?? 0) + 1);
-  // A selected shop can temporarily have no results when the price basis changes.
+  // A selected shop can temporarily have no results when the price basis changes. The Xbox Store is always there (1.5.1).
   const shopSelection = {
-    options: [...new Set([...shopCounts.keys(), ...chosenShops])]
+    options: [...new Set(['xbox', ...shopCounts.keys(), ...chosenShops])]
       .map(value => ({ value, label: shopTitle(value), count: shopCounts.get(value) ?? 0 }))
       .sort((a, b) => a.label.localeCompare(b.label, 'de')),
     chosen: chosenShops,
     onChange: chooseShops,
   };
+  const discounted = (item: WishlistItem) => storeSale((badges[item.id] ?? item.price_badge)?.store) !== null;
   const matching = items.filter(
     item =>
       (chip === 'pause' ? !!item.paused : matchesChip(facts[item.id], chip)) &&
+      (!onlySale || discounted(item)) &&
       filters.matches(item) &&
       (!chosenShops.length || cheapestShops(facts[item.id]).some(id => chosenShops.includes(id))) &&
       matchesText([itemName(item), ...(item.game?.aliases ?? [])], facts[item.id], filter, shops),
@@ -472,12 +494,10 @@ export default function Wishlist({
         </SortHeader>
       );
   }
-  const chips = [];
-  if (chip !== 'alle') chips.push({ id: 'show', label: chipLabels.find(([id]) => id === chip)![1], remove: () => setChip('alle') });
-  if (basis === 'estimate') chips.push({ id: 'basis', label: 'Mit Gebühren', remove: () => chooseBasis('base') });
-  chips.push(...filters.chips, ...selectionChips('shop', shopSelection));
+  const active = (chip !== 'alle' ? 1 : 0) + (onlySale ? 1 : 0) + (basis === 'estimate' ? 1 : 0) + filters.active + chosenShops.length;
   function resetFilters() {
     setChip('alle');
+    chooseSale(false);
     chooseBasis('base');
     filters.reset();
     chooseShops([]);
@@ -564,7 +584,7 @@ export default function Wishlist({
               disabled={!ready || items.length === 0}
             />
           </Field>
-          <FilterPanel page="Wunschliste" results={visible.length} chips={chips} reset={resetFilters}>
+          <FilterPanel page="Wunschliste" results={visible.length} active={active} reset={resetFilters}>
             <div className="wl-card-sort">
               <RadioList<SortKey>
                 title="Sortieren"
@@ -598,13 +618,20 @@ export default function Wishlist({
                   detail: value === 'store' ? 'nur Spiele mit aktuellem Xbox-Store-Preis' : undefined,
                 }))}
             />
+            <CheckList
+              title="Rabatt"
+              kind="zusätzlich"
+              options={[{ value: 'sale', label: 'Nur mit Rabatt im Xbox Store', count: items.filter(discounted).length }]}
+              chosen={onlySale ? ['sale'] : []}
+              onChange={next => chooseSale(next.length > 0)}
+            />
             <FilterSection title="Preise" kind="Ein/Aus">
               <Switch aria-label="Gebühren einrechnen" checked={basis === 'estimate'} onChange={checked => chooseBasis(checked ? 'estimate' : 'base')}>
                 Gebühren einrechnen<small>Geschätzte Shop-Gebühren zum Key-Preis addieren</small>
               </Switch>
             </FilterSection>
             {filters.sections}
-            <CheckList title="Günstigster Shop" hint={shopSelection.options.length ? undefined : 'Keine Shop-Preise verfügbar'} {...shopSelection} />
+            <CheckList title="Günstigster Shop" {...shopSelection} />
           </FilterPanel>
         </PanelHead>
         <Inset className="table-wrap wl-wrap">

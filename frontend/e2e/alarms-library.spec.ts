@@ -72,9 +72,11 @@ test('Preisalarme lists every target sorted by distance and a row opens the alar
   );
   await navTo(page, 'Preisalarme');
   await expect(page.getByRole('heading', { name: 'Preisalarme', level: 1 })).toBeVisible();
-  await expect(page.getByText('Kanal: ntfy', { exact: true })).toBeVisible();
+  // 1.5.1: channels and their test are in the settings only.
+  await expect(page.getByText(/^Kanal: /)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Testnachricht senden' })).toHaveCount(0);
   const table = page.getByRole('table', { name: 'Preisalarme nach Abstand' });
-  await expect(table.getByRole('columnheader')).toHaveText(['Spiel', 'Ziel', /^Jetzt [A-Z]{2}$/, 'Abstand', 'Status']);
+  await expect(table.getByRole('columnheader')).toHaveText(['Spiel', 'Ziel', 'Jetzt', 'Abstand', 'Status']);
   const rows = table.locator('tbody tr');
   // Reached first (closest), then above the target, then without price, then "Neuer Tiefstpreis".
   await expect(rows).toHaveCount(4);

@@ -80,15 +80,16 @@ Für Home Assistant, n8n, Node-RED oder eigene Skripte: **Webhook-URL** eintrage
   "shop": "Eneba",
   "region": "Global",
   "country": "DE",
-  "url": "https://www.eneba.com/de/…"
+  "url": "https://www.eneba.com/de/…",
+  "vpn": false
 }
 ```
 
-`event` ist `target_reached`, `new_low` (dann `previous_low_cents` statt `target_cents`) oder `test` (dann sind `game` und die Preisfelder `null`). Jede Antwort 2xx gilt als zugestellt.
+`event` ist `target_reached`, `new_low` (dann `previous_low_cents` statt `target_cents`) oder `test` (dann sind `game` und die Preisfelder `null`). `vpn` ist `true`, wenn der Alarm auf „Auch mit VPN“ steht und das Angebot im Zielland nur mit VPN aktivierbar ist (ab 1.5.1); der Text nennt dann „mit VPN“ statt „gültig in …“. Jede Antwort 2xx gilt als zugestellt.
 
 ## Zustellung
 
-Ein Alarm ist eine Zeile der Outbox. Wird er fällig, prüft KeyHunter Preis und Vergleichsumfang erneut und legt je aktivem Kanal eine Zustellung an. Jede Zustellung hat eigene Versuche: nach einem Fehler erneut nach 2 und nach 4 Minuten, nach dem dritten Fehlversuch gilt sie als „fehlgeschlagen“. Ein fehlerhafter Kanal hält die anderen nicht auf und löst bei ihnen keine Doppelnachricht aus. Ist ein Kanal zugestellt, beginnt die 24-Stunden-Sperre des Spiels. **Preisalarme → Letzte Zustellungen** zeigt je Alarm den Stand pro Kanal, **Einstellungen → Log** jede Zustellung und jeden Fehler mit Kanal und Grund (ohne Adressen oder Tokens). „Testnachricht senden“ auf der Seite Preisalarme nimmt denselben Weg über alle aktiven Kanäle.
+Ein Alarm ist eine Zeile der Outbox. Wird er fällig, prüft KeyHunter Preis und Vergleichsumfang erneut und legt je aktivem Kanal eine Zustellung an. Jede Zustellung hat eigene Versuche: nach einem Fehler erneut nach 2 und nach 4 Minuten, nach dem dritten Fehlversuch gilt sie als „fehlgeschlagen“. Ein fehlerhafter Kanal hält die anderen nicht auf und löst bei ihnen keine Doppelnachricht aus. Ist ein Kanal zugestellt, beginnt die 24-Stunden-Sperre des Spiels. **Preisalarme → Letzte Zustellungen** zeigt je Alarm den Stand pro Kanal, **Einstellungen → Log** jede Zustellung und jeden Fehler mit Kanal und Grund (ohne Adressen oder Tokens). Einen Kanal testest du unter **Einstellungen → Benachrichtigungen** mit **Test senden**.
 
 ## Vergleich
 

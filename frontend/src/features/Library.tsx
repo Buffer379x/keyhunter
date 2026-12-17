@@ -4,7 +4,7 @@ import type { LibraryItem, WishlistItem } from '../api';
 import { Button, ConfirmDialog, Cover, EmptyState, Field, Icon, IconButton, Inset, Notice, PageHeading, Panel, PanelHead } from '../components';
 import { DlcTag, itemName, platformName } from './catalog-ui';
 import CatalogSearch from './CatalogSearch';
-import { CheckList, FilterPanel, RadioList, selectionChips } from '../ui/FilterPanel';
+import { CheckList, FilterPanel, RadioList } from '../ui/FilterPanel';
 import { numericId, useSelection } from './filter-selection';
 import { libraryItems } from './library-sort';
 import { notify, notifyError } from '../notify';
@@ -195,7 +195,7 @@ export default function Library({ addOpen, onAddOpen, onRestored, onOpenWishlist
           /* (1.0.2) In a box like the wishlist: the tools in its head, the games on the inner surface. */
           <Panel aria-label="Gekaufte Spiele" className="lib-panel">
             {items.length > 0 && (
-              <PanelHead className="lib-tools-row">
+              <PanelHead>
                 <Field icon="search" className="filter-search">
                   <input
                     type="search"
@@ -206,11 +206,19 @@ export default function Library({ addOpen, onAddOpen, onRestored, onOpenWishlist
                     onChange={event => setQuery(event.target.value)}
                   />
                 </Field>
+                <IconButton
+                  className={`lib-lock${unlocked ? ' open' : ''}`}
+                  aria-pressed={unlocked}
+                  onClick={() => setUnlocked(open => !open)}
+                  label={unlocked ? 'Bearbeiten sperren' : 'Bearbeiten entsperren'}
+                >
+                  <Icon name={unlocked ? 'unlock' : 'lock'} />
+                </IconButton>
                 <FilterPanel
                   title="Filter & Sortierung"
                   page="Bibliothek"
                   results={visible.length}
-                  chips={selectionChips('system', systemSelection)}
+                  active={systemSelection.chosen.length}
                   reset={() => chooseSystems([])}
                 >
                   <RadioList
@@ -234,14 +242,6 @@ export default function Library({ addOpen, onAddOpen, onRestored, onOpenWishlist
                     ]}
                   />
                 </FilterPanel>
-                <IconButton
-                  className={`lib-lock${unlocked ? ' open' : ''}`}
-                  aria-pressed={unlocked}
-                  onClick={() => setUnlocked(open => !open)}
-                  label={unlocked ? 'Bearbeiten sperren' : 'Bearbeiten entsperren'}
-                >
-                  <Icon name={unlocked ? 'unlock' : 'lock'} />
-                </IconButton>
               </PanelHead>
             )}
             <Inset className="lib-wrap">

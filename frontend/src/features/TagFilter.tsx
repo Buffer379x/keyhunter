@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import type { Priority, TagRef, WishlistItem } from '../api';
-import { CheckList, selectionChips } from '../ui/FilterPanel';
+import { CheckList } from '../ui/FilterPanel';
 import { PRIORITIES, matchesPriority, priorityOf } from './wish-priority';
 import { numericId, useSelection } from './filter-selection';
 
@@ -43,7 +43,7 @@ export function useWishFilters(page: 'wishlist' | 'radar', items: WishlistItem[]
       chooseTags([]);
       choosePriority([]);
     },
-    chips: [...selectionChips('tag', tagSelection), ...selectionChips('priority', priorities)],
+    active: activeTags.length + priority.length,
     sections: (
       <>
         {tags.length > 0 && <CheckList title="Tags" hint="Spiele mit allen gewählten Tags" {...tagSelection} />}

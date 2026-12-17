@@ -57,7 +57,7 @@ test('the filter dialog traps focus, passes axe and returns focus on all dismiss
   await expect(trigger).toBeFocused();
 });
 
-test('live counts, multiple priorities, store and shop filters, removable chips and reset', async ({ page }) => {
+test('live counts, multiple priorities, store and shop filters, the badge and reset', async ({ page }) => {
   const dialog = await openFilters(page);
   const check = (name: string) => dialog.getByRole('checkbox', { name, exact: true }).check();
   await check('Niedrig');
@@ -68,7 +68,11 @@ test('live counts, multiple priorities, store and shop filters, removable chips 
   await expect(page.locator('table.wl tbody tr')).toHaveText([/Alpha/]);
   await dialog.getByRole('button', { name: '1 Spiel anzeigen' }).click();
   await expect(page.getByRole('button', { name: 'Filter, 3 aktiv' })).toBeFocused();
-  await page.getByRole('button', { name: 'Store-Preise entfernen' }).click();
+  // 1.5.1: only the badge of the button tells the set filters, nothing stands next to it.
+  await expect(page.getByRole('button', { name: /entfernen$|Alle zurücksetzen/ })).toHaveCount(0);
+  await openFilters(page);
+  await dialog.getByRole('radio', { name: 'Alle', exact: true }).check();
+  await dialog.getByRole('button', { name: '2 Spiele anzeigen' }).click();
   await expect(wishlistRows(page)).toHaveCount(2);
   await page.reload();
   await expect(wishlistRows(page)).toHaveCount(2);
@@ -82,7 +86,6 @@ test('live counts, multiple priorities, store and shop filters, removable chips 
   await dialog.getByRole('button', { name: 'Zurücksetzen', exact: true }).click();
   await dialog.getByRole('button', { name: '3 Spiele anzeigen' }).click();
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Alle zurücksetzen' })).toHaveCount(0);
 });
 
 test('phone cards use the full-width panel for column and direction', async ({ page }) => {
@@ -107,7 +110,9 @@ test('old radar and library selections become multi-selects and display choices 
   await expect(radar.getByRole('checkbox', { name: 'Niedrig', exact: true })).toBeChecked();
   await radar.getByRole('checkbox', { name: 'Normal' }).check();
   await radar.getByRole('button', { name: '2 Spiele anzeigen' }).click();
-  await page.getByRole('button', { name: 'Alle zurücksetzen' }).click();
+  await openFilters(page);
+  await radar.getByRole('button', { name: 'Zurücksetzen', exact: true }).click();
+  await radar.getByRole('button', { name: 'Filter schließen' }).click();
   await expect(page.getByRole('button', { name: 'Filter', exact: true })).toBeVisible();
 
   await page.route('**/api/v1/library', route => route.fulfill({ json: games.map(item => ({ ...item, acquired_at: item.created_at })) }));
@@ -120,6 +125,8 @@ test('old radar and library selections become multi-selects and display choices 
   await library.getByRole('radio', { name: 'Zuletzt gekauft' }).check();
   await library.getByRole('button', { name: '3 Spiele anzeigen' }).click();
   await expect(page.getByRole('button', { name: 'Filter, 2 aktiv' })).toBeVisible();
-  await page.getByRole('button', { name: 'Alle zurücksetzen' }).click();
+  await openFilters(page);
+  await library.getByRole('button', { name: 'Zurücksetzen', exact: true }).click();
+  await library.getByRole('button', { name: 'Filter schließen' }).click();
   await expect(page.locator('.lib.rows .lib-info b')).toHaveText(['Charlie', 'Bravo', 'Alpha']);
 });

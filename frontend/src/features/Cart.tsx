@@ -24,11 +24,12 @@ import {
 } from '../components';
 import { usePolled } from '../usePolled';
 import { itemName, platformName } from './catalog-ui';
-import { cartSums, entryShop } from './cart-model';
+import { STORE, cartSums, entryShop, shopChoice } from './cart-model';
 import type { CartEntry, CartLine, CartScope } from './cart-model';
 import { shopNames } from './shop-names';
 import { regCode } from './WishlistRow';
 import { WishFlags } from './WishFlags';
+import { saleShort } from './store-sale';
 
 /** Prices follow the saved shop checks: the cart reads them again this often while the tab is visible. */
 const REFRESH_MS = 60_000;
@@ -126,12 +127,9 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
   const sums = entries ? cartSums(entries) : null;
   const homeLabel = `Preis ${code || 'Zielland'}`;
   /** An entry's shop and scope (0.8.1). DE/VPN keeps the shop it shows, so a cheapest-shop entry then keeps that shop. */
-  const choose = (line: CartLine, next: { source?: string | null; scope?: CartScope }) => {
-    const source = next.source !== undefined ? next.source : (line.item.source ?? entryShop(line.item));
-    // "Günstigster Shop" is the cheapest variant of any region, like the button on the game page.
-    const scope = next.source === null ? 'world' : (next.scope ?? line.item.scope);
-    void change('PUT', `/cart/${encodeURIComponent(line.item.id)}`, { source, scope });
-  };
+  const save = (line: CartLine, choice: { source: string | null; scope: CartScope }) => void change('PUT', `/cart/${encodeURIComponent(line.item.id)}`, choice);
+  const chooseShop = (line: CartLine, source: string | null) => save(line, shopChoice(line.item, source));
+  const chooseScope = (line: CartLine, scope: CartScope) => save(line, { source: line.item.source ?? entryShop(line.item), scope });
   const sub = !entries
     ? 'Wird geladen …'
     : entries.length === 0
@@ -150,6 +148,10 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
             <span>
               „Günstigster“ nimmt je Spiel das günstigste Angebot nach Key-Preis, egal welcher Shop und welche Region. {code || 'Zielland'} zählt nur im ohne
               VPN aktivierbare Keys des gewählten Shops, VPN die günstigste Region dieses Shops, für die du meist eine VPN-Verbindung brauchst.
+            </span>
+            <span>
+              Der Xbox Store ist immer der Store {code || 'deines Ziellands'}: Du kaufst dort direkt, ohne Key, VPN und Gebühren. Läuft eine Aktion, steht der
+              reguläre Preis durchgestrichen daneben.
             </span>
           </>
         }
@@ -188,8 +190,8 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                 <thead>
                   <tr>
                     <th>Spiel</th>
-                    <th>Shop · Preis</th>
-                    <th className="r">Key-Preis</th>
+                    <th>Shop</th>
+                    <th className="r">Preis</th>
                     <th className="r">Gebühren</th>
                     <th className="r">Gesamt</th>
                     <th>
@@ -201,11 +203,17 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                   {sums.lines.map(line => {
                     const name = itemName(line.item);
                     const reg = regCode(line.region);
-                    const shops = Object.keys(line.item.offers ?? {}).sort((a, b) => shopName(a).localeCompare(shopName(b), 'de'));
+                    const offers = line.item.offers ?? {};
+                    const shops = Object.keys(offers)
+                      .filter(id => id !== STORE)
+                      .sort((a, b) => shopName(a).localeCompare(shopName(b), 'de'));
                     const shopPrice = (id: string) => {
-                      const offer = line.item.offers[id]?.[line.item.scope];
+                      const offer = offers[id]?.[shopChoice(line.item, id).scope];
                       return offer ? ` · ${formatPrice(offer.cents)}` : '';
                     };
+                    /** Bought in the Xbox Store itself: no key, no region to choose, no fees (1.5.1). */
+                    const store = line.source === STORE;
+                    const storeOffer = offers[STORE]?.home;
                     return (
                       <tr key={line.item.id} className={line.item.source !== null || line.item.scope !== 'world' ? 'chosen' : undefined}>
                         <td className="c-game">
@@ -228,31 +236,43 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                             aria-label={`Shop für ${name}`}
                             value={line.item.source ?? ''}
                             disabled={busy}
-                            onChange={event => choose(line, { source: event.target.value || null })}
+                            onChange={event => chooseShop(line, event.target.value || null)}
                           >
                             <option value="">Günstigster{line.item.source === null && line.source ? ` (${shopName(line.source)})` : ''}</option>
-                            {shops.map(id => (
-                              <option key={id} value={id}>
-                                {shopName(id)}
-                                {shopPrice(id)}
+                            {shops.length > 0 && (
+                              <optgroup label="Keys">
+                                {shops.map(id => (
+                                  <option key={id} value={id}>
+                                    {shopName(id)}
+                                    {shopPrice(id)}
+                                  </option>
+                                ))}
+                              </optgroup>
+                            )}
+                            <optgroup label="Direkt kaufen">
+                              {/* Listed without a price too, so it is clear that the game is not (or not yet) found there. */}
+                              <option value={STORE} disabled={!storeOffer && line.item.source !== STORE}>
+                                {shopName(STORE)} · {storeOffer ? formatPrice(storeOffer.cents) : 'kein Preis'}
                               </option>
-                            ))}
+                            </optgroup>
                           </select>
                           {/* 0.9.1: DE/VPN (INT until 1.2.2) under the shop, one column less, so the table fits next to the totals. */}
                           <span className="cart-scope">
-                            <Seg
-                              label={`Preisgrundlage für ${name}`}
-                              value={line.item.scope}
-                              onChange={scope => choose(line, { scope })}
-                              options={[
-                                { value: 'home', label: code || 'Ziel', disabled: busy },
-                                { value: 'world', label: 'VPN', disabled: busy },
-                              ]}
-                            />
+                            {!store && (
+                              <Seg
+                                label={`Preisgrundlage für ${name}`}
+                                value={line.item.scope}
+                                onChange={scope => chooseScope(line, scope)}
+                                options={[
+                                  { value: 'home', label: code || 'Ziel', disabled: busy },
+                                  { value: 'world', label: 'VPN', disabled: busy },
+                                ]}
+                              />
+                            )}
                             {line.base !== null && reg && (
                               <span className="cart-region">
                                 <Reg code={reg.code} title={reg.name} />
-                                {reg.name}
+                                {store ? `${reg.name} · direkt im Store` : reg.name}
                               </span>
                             )}
                             {line.base !== null && line.risk && (
@@ -271,10 +291,16 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                             )}
                           </span>
                         </td>
-                        <td className="c-key r">
+                        <td className={`c-key r${store ? ' store' : ''}`}>
                           {line.base !== null ? (
                             <>
                               <Price cents={line.base} tone={line.stale ? 'stale' : 'default'} />
+                              {line.sale && (
+                                <div className="wl-sub cart-sale">
+                                  <Price cents={line.sale.list} struck className="was" />
+                                  <span className="store-sub">{saleShort(line.sale)}</span>
+                                </div>
+                              )}
                               {line.stale && <div className="wl-sub">zuletzt bekannt</div>}
                             </>
                           ) : (
@@ -287,6 +313,8 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                         <td className="c-fee r">
                           {line.base === null ? (
                             <span className="faint">–</span>
+                          ) : store ? (
+                            <span className="wl-note muted">keine</span>
                           ) : line.fee !== null ? (
                             <span className="mono">+{formatPrice(line.fee)}</span>
                           ) : (
@@ -339,16 +367,31 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                       <span className="mono">{formatPrice(shop.total)}</span>
                     </div>
                     <dl className="cart-split">
-                      <dt>Keys</dt>
-                      <dd className="mono">{formatPrice(shop.keys)}</dd>
-                      <dt>Gebühren</dt>
-                      <dd className="mono">{shop.fees !== null ? `+${formatPrice(shop.fees)}` : 'unbekannt'}</dd>
+                      {shop.source === STORE ? (
+                        <>
+                          <dt>Direkt im Store, ohne Gebühren</dt>
+                          <dd className="mono">{formatPrice(shop.keys)}</dd>
+                          {shop.discount > 0 && (
+                            <>
+                              <dt>Rabatt auf den regulären Preis</dt>
+                              <dd className="mono cart-discount">−{formatPrice(shop.discount)}</dd>
+                            </>
+                          )}
+                        </>
+                      ) : (
+                        <>
+                          <dt>Keys</dt>
+                          <dd className="mono">{formatPrice(shop.keys)}</dd>
+                          <dt>Gebühren</dt>
+                          <dd className="mono">{shop.fees !== null ? `+${formatPrice(shop.fees)}` : 'unbekannt'}</dd>
+                        </>
+                      )}
                     </dl>
                   </li>
                 ))}
               </ul>
               <dl className="cart-totals" aria-label="Summe">
-                <dt>Reine Key-Kosten</dt>
+                <dt>{sums.shops.some(shop => shop.source === STORE) ? 'Preise ohne Gebühren' : 'Reine Key-Kosten'}</dt>
                 <dd className="mono">{formatPrice(sums.keys)}</dd>
                 <dt className="with-help">
                   Gebühren (geschätzt)
@@ -386,7 +429,7 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                       {sums.extra.keys >= 0 ? '+' : '−'}
                       {formatPrice(Math.abs(sums.extra.keys))}
                     </span>{' '}
-                    Keys
+                    ohne Gebühren
                   </dd>
                 </dl>
               )}

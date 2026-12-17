@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, sessionEnded } from '../api';
 import type { AlertDelivery, PriceBadgeData, WishlistItem } from '../api';
-import { Button, Cover, EmptyState, Icon, StatePill, Inset, Label, Notice, PageHeading, Panel, PanelHead, Pill, Price } from '../components';
+import { Button, Cover, EmptyState, StatePill, Inset, Label, Notice, PageHeading, Panel, PanelHead, Pill, Price, Reg } from '../components';
 import { alarmRows } from './alerts-model';
 import { platformName } from './catalog-ui';
 import type { AlarmRow } from './alerts-model';
+import { offerRows, summarize } from './offers-model';
+import type { OffersView } from './offers-model';
 import { usePolled } from '../usePolled';
 import { relativeTime } from '../time';
 import { money } from './price-format';
-import { channelLine } from './settings/channels';
+import { countryData, regionCode } from './regions';
 import { navigate, openSection } from '../route';
-import { notify, notifyError } from '../notify';
+import { notifyError } from '../notify';
 
-export type Rule = { mode: 'target' | 'low'; basis: 'base' | 'estimate'; target_cents: number | null; enabled: boolean };
+export type Rule = { mode: 'target' | 'low'; basis: 'base' | 'estimate'; target_cents: number | null; enabled: boolean; reach?: 'home' | 'world' };
 type RuleView = Rule & { wish_id: string; title: string; delivery: string | null };
 type AlertEvent = {
   id: number;
@@ -75,6 +77,15 @@ export const targetReached = (rule: Rule | null | undefined, cents: number | nul
   return !!rule?.enabled && target !== null && cents !== null && cents !== undefined && cents <= target;
 };
 
+/** The price a rule watches on the game page: the best of the target country, or the cheapest of every region (1.5.1). */
+export function rulePrice(rule: Rule | null | undefined, view: OffersView | null): number | null {
+  if (!view) return null;
+  const home = rule?.basis === 'estimate' ? view.best_estimate : view.best_base;
+  if (rule?.reach !== 'world') return home;
+  const world = summarize(view, offerRows(view, rule.basis), rule.basis, '').world?.price ?? null;
+  return home === null || (world !== null && world < home) ? world : home;
+}
+
 /** The alert rule of one wishlist item (GET/PUT/DELETE /wishlist/{id}/alert). */
 export function useAlertRule(id: string) {
   const [rule, setRule] = useState<Rule | null>(null);
@@ -133,10 +144,9 @@ function AlarmStatus({ row, mode }: { row: AlarmRow; mode: Rule['mode'] }) {
   return <Pill>{money(row.distance ?? 0)} über Ziel</Pill>;
 }
 
-/** Preisalarme (prototype viewAlarms): every target sorted by distance, each row opens the alarm tab of the game. Channel test and delivery log below. */
+/** Preisalarme (prototype viewAlarms): every target sorted by distance, each row opens the alarm tab of the game. Delivery log below; channels and their test are in the settings. */
 export default function PriceAlerts({ targetCountry, targetLabel }: { targetCountry: string | null; targetLabel: string }) {
   const [loadError, setLoadError] = useState('');
-  const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   // Read again every 5 s only while a delivery waits.
   const data = usePolled<Overview>('/alerts', {
@@ -152,45 +162,26 @@ export default function PriceAlerts({ targetCountry, targetLabel }: { targetCoun
   // Covers and editions for the game column.
   const wishes = usePolled<WishlistItem[]>('/wishlist', { restart: [reload] });
   const items = useMemo(() => Object.fromEntries((wishes ?? []).map(row => [row.id, row])), [wishes]);
-  async function testChannel() {
-    setBusy(true);
-    try {
-      await api('/alerts/test', 'POST');
-      notify('Testnachricht zur Zustellung vorgemerkt.');
-      setReload(n => n + 1);
-    } catch (error) {
-      notifyError(error);
-    } finally {
-      setBusy(false);
-    }
-  }
   const rules = data?.rules ?? [];
   const rows = alarmRows(rules, badges);
   const ruleOf = (id: string) => rules.find(rule => rule.wish_id === id);
-  const country = targetCountry ?? 'Zielland';
-  const names = data?.channels ?? [];
-  const channel = data ? (
-    <>
-      <Pill tone={names.length ? 'ok' : 'dim'} icon={names.length ? 'check' : 'minus'}>
-        {channelLine(names)}
-      </Pill>
-      {!names.length && <SetupLink />}
-    </>
-  ) : null;
+  const country = targetCountry?.toUpperCase() ?? '';
   return (
     <section className="page alerts-page" aria-labelledby="alerts-title">
       <PageHeading
         id="alerts-title"
         title="Preisalarme"
-        help={`Benachrichtigung über jeden aktiven Kanal (Einstellungen › Benachrichtigungen), sobald ein in ${targetLabel} aktivierbarer Key das Ziel erreicht. Höchstens eine Nachricht je Spiel und 24 Stunden.`}
+        help={`Benachrichtigung über jeden aktiven Kanal (Einstellungen › Benachrichtigungen), sobald ein Angebot das Ziel erreicht. Je Alarm zählen nur in ${targetLabel} gültige Angebote samt Xbox Store oder auch die günstigste Region mit VPN. Höchstens eine Nachricht je Spiel und 24 Stunden.`}
         actions={
-          <>
-            {channel}
-            <Button disabled={!data?.configured || busy} loading={busy} onClick={() => void testChannel()}>
-              <Icon name="send" />
-              Testnachricht senden
-            </Button>
-          </>
+          // Only without any channel (1.5.1): the alarms would reach nobody.
+          data && !data.channels?.length ? (
+            <>
+              <Pill tone="dim" icon="minus">
+                Kein Kanal eingerichtet
+              </Pill>
+              <SetupLink />
+            </>
+          ) : undefined
         }
       />
       {loadError && (
@@ -222,7 +213,7 @@ export default function PriceAlerts({ targetCountry, targetLabel }: { targetCoun
                 <tr>
                   <th>Spiel</th>
                   <th className="r">Ziel</th>
-                  <th className="r">Jetzt {country}</th>
+                  <th className="r">Jetzt</th>
                   <th className="r">Abstand</th>
                   <th>Status</th>
                 </tr>
@@ -232,7 +223,12 @@ export default function PriceAlerts({ targetCountry, targetLabel }: { targetCoun
                   const rule = ruleOf(row.id);
                   const item = items[row.id];
                   // RESP-10: edition and the wish's own platform, so two wishes of one game stay apart.
-                  const sub = [item?.game?.edition_name, item && platformName(item.platform_id), rule?.basis === 'estimate' && basisName(rule.basis)]
+                  const sub = [
+                    item?.game?.edition_name,
+                    item && platformName(item.platform_id),
+                    rule?.reach === 'world' ? 'auch mit VPN' : `nur ${country || 'Zielland'}`,
+                    rule?.basis === 'estimate' && basisName(rule.basis),
+                  ]
                     .filter(Boolean)
                     .join(' · ');
                   return (
@@ -258,7 +254,16 @@ export default function PriceAlerts({ targetCountry, targetLabel }: { targetCoun
                       </td>
                       <td className="r mono c-target">{row.target !== null ? money(row.target) : '–'}</td>
                       <td className="r c-now">
-                        <Price cents={row.current} tone={row.stale ? 'stale' : 'default'} missing="–" />
+                        <span className="alarm-now">
+                          {row.current !== null && row.region && (
+                            <Reg
+                              code={regionCode(row.region)}
+                              home={regionCode(row.region) === country}
+                              title={`${countryData(row.region).name}${row.vpn ? ', mit VPN' : ''}`}
+                            />
+                          )}
+                          <Price cents={row.current} tone={row.stale ? 'stale' : 'default'} missing="–" />
+                        </span>
                       </td>
                       <td className="r c-dist">
                         {row.distance !== null ? (

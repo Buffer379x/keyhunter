@@ -8,6 +8,7 @@ const rule = (wish_id: string, title: string, target: number | null, enabled = t
   wish_id,
   title,
   mode: target === null ? 'low' : 'target',
+  basis: 'base',
   target_cents: target,
   enabled,
 });
@@ -47,4 +48,11 @@ test('alarm rows are sorted by distance to the target, missing prices and low-pr
 test('a paused alarm is never reached, but keeps its distance', () => {
   const [row] = alarmRows([rule('a', 'Forza', 3000, false)], { a: badge(2500) });
   assert.deepEqual({ distance: row.distance, reached: row.reached, enabled: row.enabled }, { distance: -500, reached: false, enabled: false });
+});
+
+test('1.5.1: an alarm "auch mit VPN" follows the cheapest region and says that it needs a VPN', () => {
+  const b: PriceBadgeData = { ...badge(2890), region: 'DE', world: { cents: 1290, region: 'IN', observed_at: 1, fits_target: false, activation: 'blocked' } };
+  const [home, world] = ['home', 'world'].map(reach => alarmRows([{ ...rule('a', 'Forza', 1500), reach: reach as 'home' | 'world' }], { a: b })[0]);
+  assert.deepEqual([home.current, home.region, home.vpn, home.reached], [2890, 'DE', false, false]);
+  assert.deepEqual([world.current, world.region, world.vpn, world.reached], [1290, 'IN', true, true]);
 });

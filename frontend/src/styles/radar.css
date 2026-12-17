@@ -311,8 +311,6 @@
   min-width: 0;
 }
 .radar-page .wish-sale {
-  display: inline-flex;
-  flex: none;
   color: var(--ok);
 }
 .rd-row.with-open {
@@ -578,4 +576,26 @@
     grid-row: 2;
     grid-template-columns: 52px 1fr 52px;
   }
+}
+
+/* (1.5.1) The whole dashboard in one box like the lists: search and filter in its head, the sections on the inner surface. */
+.rd-box > .rd-buy,
+.rd-box > .rd-grid {
+  margin: 0 6px 6px;
+}
+.rd-box .panel {
+  background: var(--panel-2);
+  border-color: var(--line);
+  border-radius: var(--r-md);
+  box-shadow: none;
+}
+.rd-box .panel .inset,
+.rd-box .rd-tile {
+  background: var(--panel);
+}
+.rd-box > .rd-grid {
+  gap: 6px;
+}
+.rd-box .rd-side {
+  gap: 6px;
 }

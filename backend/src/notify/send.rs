@@ -407,7 +407,7 @@ mod tests {
                 "event": "target_reached", "title": "KeyHunter: Wunschpreis erreicht · 24,90 €", "message": forza().text(),
                 "game": "Forza Horizon 5", "price_cents": 2490, "price": "24,90 €", "target_cents": 2500,
                 "previous_low_cents": null, "estimate": false, "shop": "Eneba", "region": "Global", "country": "DE",
-                "url": "https://www.eneba.com/de/xbox-forza-horizon-5-key-global",
+                "url": "https://www.eneba.com/de/xbox-forza-horizon-5-key-global", "vpn": false,
             })
         );
         let test = test.json();

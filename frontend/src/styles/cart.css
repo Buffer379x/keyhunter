@@ -23,6 +23,18 @@
     top: 72px;
   }
 }
+/* (1.5.1) A running Xbox Store discount: the struck regular price and the end under the price, the sum in the totals. */
+.cart-page .cart-sale {
+  display: grid;
+  justify-items: end;
+}
+.cart-page .cart-sale .was {
+  margin: 0;
+}
+.cart-page .cart-sale .store-sub,
+.cart-page .cart-split dd.cart-discount {
+  color: var(--ok);
+}
 .cart-page .cart-scope {
   display: flex;
   flex-wrap: wrap;
@@ -247,6 +259,12 @@
     content: 'Key ';
     color: var(--muted);
     font-size: var(--t-xs);
+  }
+  .cart-page .cart-table td.c-key.store::before {
+    content: 'Store ';
+  }
+  .cart-page .cart-table td.c-key .cart-sale {
+    justify-items: start;
   }
   .cart-page .cart-table td.c-fee {
     grid-area: f;

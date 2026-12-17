@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AlertEvent, WishlistItem } from '../api';
-import { Button, Cover, EmptyState, IconButton, Icon, Inset, Label, Notice, PageHeading, Panel, PanelHead, Reg, Seg, formatPrice } from '../components';
+import { Button, Cover, EmptyState, Field, IconButton, Icon, Inset, Label, Notice, PageHeading, Panel, PanelHead, Reg, Seg, formatPrice } from '../components';
 import { usePolled } from '../usePolled';
 import { notifyError } from '../notify';
 import type { Rule } from './PriceAlerts';
@@ -16,6 +16,7 @@ import { countryData, regionCode } from './regions';
 import { openMode } from './wishlist-columns';
 import type { OpenMode } from './wishlist-columns';
 import { SaleFlag } from './WishFlags';
+import { matchesTitle } from './wishlist-model';
 
 // Preisradar (1.4.0), the start page: a dashboard over every wished game. The wishlist's four tiles, the games to buy now,
 // where today's price stands in its 90-day range (grouped by recommendation), the share of each recommendation and the
@@ -41,6 +42,8 @@ interface Props {
 /** The price history changes with new observations only; the list and the spans are read again every five minutes. */
 const RADAR_POLL_MS = 5 * 60_000;
 const PERIOD_KEY = 'keyhunter.radar.period';
+/** The search text (1.5.1) stays for the visit of this browser tab, so it is still there after a look at a game. */
+const TEXT_KEY = 'keyhunter.radar.text';
 type Period = '7' | '30' | '90';
 const read = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
   try {
@@ -284,6 +287,21 @@ export default function Radar({
   const [basis, setBasis] = useState<RadarBasis>(storedBasis);
   const [period, setPeriod] = useState<Period>(() => read(PERIOD_KEY, ['7', '30', '90'] as const, '30'));
   const [focus, setFocus] = useState<Verdict | null>(null);
+  const [text, setText] = useState(() => {
+    try {
+      return sessionStorage.getItem(TEXT_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const search = (value: string) => {
+    setText(value);
+    try {
+      sessionStorage.setItem(TEXT_KEY, value);
+    } catch {
+      /* Keep in memory. */
+    }
+  };
   usePolled<WishlistItem[]>('/wishlist', {
     every: RADAR_POLL_MS,
     retry: RADAR_POLL_MS,
@@ -320,7 +338,7 @@ export default function Radar({
   }, [ready, buys, onCountChange]);
 
   const filters = useWishFilters('radar', items);
-  const shown = entries.filter(({ item }) => filters.matches(item));
+  const shown = entries.filter(({ item }) => filters.matches(item) && matchesTitle([itemName(item), ...(item.game?.aliases ?? [])], text));
   const judged = shown.filter(entry => entry.facts?.judgement);
   const byVerdict = (verdict: Verdict) =>
     judged
@@ -346,17 +364,15 @@ export default function Radar({
     store(PERIOD_KEY, value);
   };
   const homeLabel = code ? `Preis ${code}` : 'Preis Zielland';
-  const chips = [...filters.chips];
-  if (basis === 'home') chips.unshift({ id: 'basis', label: homeLabel, remove: () => chooseBasis('best') });
 
   const sub = !ready
     ? waiting
     : `${count(items.length)} ${items.length === 1 ? 'Spiel' : 'Spiele'} · ${targetCountry ? `Zielland ${targetLabel}` : 'Kein Zielland gewählt'} · ${stand(radar.now)}`;
-  const tools = ready && items.length > 0 && (
+  const tools = (
     <FilterPanel
       page="Preisradar"
       results={shown.length}
-      chips={chips}
+      active={filters.active + (basis === 'home' ? 1 : 0)}
       reset={() => {
         chooseBasis('best');
         filters.reset();
@@ -382,7 +398,6 @@ export default function Radar({
       <PageHeading
         title="Preisradar"
         sub={sub}
-        actions={tools || undefined}
         help={
           <>
             <span>
@@ -435,7 +450,22 @@ export default function Radar({
           </EmptyState>
         </Panel>
       ) : (
-        <>
+        /* 1.5.1: one box like the wishlist, the search and the filter in its head, what they act on inside. */
+        <Panel className="rd-box" aria-label="Spiele">
+          <PanelHead>
+            <Field icon="search" className="filter-search">
+              <input
+                type="search"
+                placeholder="Spiel filtern …"
+                aria-label="Preisradar filtern"
+                value={text}
+                maxLength={200}
+                onChange={event => search(event.target.value)}
+                disabled={!ready}
+              />
+            </Field>
+            {tools}
+          </PanelHead>
           <Panel className="rd-buy" aria-labelledby="rd-buy-title">
             <PanelHead>
               <Label id="rd-buy-title">Jetzt zuschlagen</Label>
@@ -450,7 +480,11 @@ export default function Radar({
                 ))}
               </div>
             ) : (
-              <Inset className="rd-note">Gerade läuft kein Rabatt und kein Spiel steht auf seinem Tiefstwert. Die Preislage zeigt, was sich bewegt.</Inset>
+              <Inset className="rd-note">
+                {shown.length
+                  ? 'Gerade läuft kein Rabatt und kein Spiel steht auf seinem Tiefstwert. Die Preislage zeigt, was sich bewegt.'
+                  : 'Kein Spiel passt zu diesem Filter.'}
+              </Inset>
             )}
           </Panel>
           <div className="rd-grid">
@@ -596,7 +630,7 @@ export default function Radar({
               </Panel>
             </div>
           </div>
-        </>
+        </Panel>
       )}
     </div>
   );

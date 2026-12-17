@@ -192,6 +192,15 @@
                   ]
                 }
               },
+              "reach": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
               "target_cents": {
                 "required": true,
                 "shape": {

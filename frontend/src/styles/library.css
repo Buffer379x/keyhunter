@@ -6,10 +6,6 @@
   align-items: center;
 }
 /* (1.0.2) The games sit in a box like the wishlist: tools in its head, covers on the inner surface. */
-.library-page .lib-tools-row {
-  gap: 8px 10px;
-  border-bottom: 1px solid var(--line);
-}
 .library-page .lib-wrap {
   padding: 14px;
 }
@@ -84,9 +80,6 @@
   background: var(--danger-bg);
   color: var(--danger);
   border-color: var(--danger);
-}
-.library-page .lib-lock {
-  margin-left: auto;
 }
 .library-page .lib-lock.open {
   border-color: var(--accent);
