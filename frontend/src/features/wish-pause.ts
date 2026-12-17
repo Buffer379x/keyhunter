@@ -1,4 +1,5 @@
 import type { WishlistItem } from '../api';
+import { saleText, storeSale } from './store-sale.ts';
 
 /**
  * Pause of one wish (0.9.0): its automatic checks wait until the end, or until resumed by hand. Independent of the global
@@ -34,7 +35,7 @@ export function reviewAction(item: ReviewFacts, title: string): string {
 }
 
 interface WishFlag {
-  kind: 'cart' | 'low' | 'lowest' | 'paused' | 'review';
+  kind: 'cart' | 'sale' | 'low' | 'lowest' | 'paused' | 'review';
   /** Accessible name. */
   label: string;
   /** Tooltip. */
@@ -48,14 +49,17 @@ const PRIORITY_FLAGS = {
 /**
  * The symbols behind a wish's title (1.0.1, one list for the wishlist row and the cart): the basket when it lies in the cart
  * (`showCart`; the cart itself leaves it out), the gauge of a lowered priority (1.3.1), the pause with its end, the warning
- * for mappings to review.
+ * for mappings to review. 1.5.0: the green % of a running Xbox Store discount, after the basket.
  */
 export function wishFlags(
-  item: Pick<WishlistItem, 'in_cart' | 'paused' | 'paused_until' | 'review_count' | 'verification' | 'priority'>,
+  item: Pick<WishlistItem, 'in_cart' | 'paused' | 'paused_until' | 'review_count' | 'verification' | 'priority' | 'price_badge'>,
   showCart: boolean,
+  nowMs = Date.now(),
 ): WishFlag[] {
   const flags: WishFlag[] = [];
   if (showCart && item.in_cart) flags.push({ kind: 'cart', label: 'im Warenkorb', title: 'Liegt im Warenkorb' });
+  const sale = storeSale(item.price_badge?.store, nowMs);
+  if (sale) flags.push({ kind: 'sale', label: saleText(sale), title: saleText(sale) });
   if (item.priority === 'low' || item.priority === 'lowest') flags.push({ ...PRIORITY_FLAGS[item.priority] });
   if (item.paused) flags.push({ kind: 'paused', label: pauseText(item), title: pauseText(item) });
   const review = reviewText(item);

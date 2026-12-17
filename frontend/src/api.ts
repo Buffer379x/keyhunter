@@ -62,7 +62,16 @@ export interface CatalogGame {
   kind: string;
   fetched_at: number;
 }
+/** Current Xbox Store price in the target country (1.5.0). */
+export interface StorePrice {
+  cents: number;
+  list_cents: number | null;
+  until: number | null;
+  observed_at: number;
+  stale: boolean;
+}
 export interface PriceBadgeData {
+  store?: StorePrice | null;
   cents: number | null;
   state: 'price' | 'unknown' | 'no_offer' | 'review' | 'error';
   observed_at: number | null;

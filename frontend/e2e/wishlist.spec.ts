@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { fetchBudget, mockPriceBadges, signInToFixture, navTo } from './helpers';
+import { openFilters, fetchBudget, mockPriceBadges, signInToFixture, navTo } from './helpers';
 import { detailsButton, openWishlistRow, removeCurrent, wishlistHeading, wishlistRows, wishlistTable } from './detail-helpers';
 
 // The wishlist page of design v4: KPI tiles from real data only, filter chips, sorting and the game as its own page.
@@ -32,7 +32,7 @@ async function removeAll(page: Page) {
   await expect(page.getByText(/^0 Spiele ·/)).toBeVisible();
 }
 const kpi = (page: Page, label: string) => page.locator('.kpi').filter({ has: page.locator('.label', { hasText: new RegExp(`^${label}$`) }) });
-const chip = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Filter', exact: true }).getByRole('radio', { name: new RegExp(`^${name}`) });
+const chip = (page: Page, name: string) => page.getByRole('radiogroup', { name: 'Anzeigen', exact: true }).getByRole('radio', { name: new RegExp(`^${name}`) });
 
 test('KPI tiles, filter chips, row details and row → game → back keep filter, sort and scroll', async ({ page }) => {
   const errors: string[] = [];
@@ -192,22 +192,29 @@ test('KPI tiles, filter chips, row details and row → game → back keep filter
   await expect(row(fresh).locator('.c-status')).toHaveText('Kein Angebot');
   await expect(row(fresh).locator('.c-target')).toHaveText('–');
 
-  // Filter chips with counts
-  await expect(chip(page, 'Alle')).toHaveText('Alle3');
-  await expect(chip(page, 'Ziel erreicht')).toHaveText('Ziel erreicht1');
-  await expect(chip(page, 'Mit VPN günstiger')).toHaveText('Mit VPN günstiger1');
-  await expect(chip(page, 'Ohne Preis')).toHaveText('Ohne Preis1');
+  await openFilters(page);
+  await expect(chip(page, 'Alle').locator('..')).toHaveText('Alle3');
+  await expect(chip(page, 'Ziel erreicht').locator('..')).toHaveText('Ziel erreicht1');
+  await expect(chip(page, 'Mit VPN günstiger').locator('..')).toHaveText('Mit VPN günstiger1');
+  await expect(chip(page, 'Ohne Preis').locator('..')).toHaveText('Ohne Preis1');
   await chip(page, 'Ohne Preis').click();
-  await expect(chip(page, 'Ohne Preis')).toHaveAttribute('aria-checked', 'true');
+  await expect(chip(page, 'Ohne Preis')).toBeChecked();
+  await page.keyboard.press('Escape');
   await expect(wishlistRows(page)).toHaveCount(1);
   await expect(wishlistRows(page)).toContainText('Neuer Treffer');
+  await openFilters(page);
   await chip(page, 'Mit VPN günstiger').click();
+  await page.keyboard.press('Escape');
   await expect(wishlistRows(page)).toHaveCount(1);
   await expect(wishlistRows(page)).toContainText('Forza Horizon 5');
+  await openFilters(page);
   await chip(page, 'Ziel erreicht').click();
+  await page.keyboard.press('Escape');
   await page.getByLabel('Liste filtern').fill('Neuer');
   await expect(page.getByText('Kein Spiel passt zu diesem Filter.')).toBeVisible();
+  await openFilters(page);
   await chip(page, 'Alle').click();
+  await page.keyboard.press('Escape');
   await expect(wishlistRows(page)).toHaveCount(1);
 
   // Row → game → back: filter, sort and scroll position are kept, the row gets the focus again
@@ -221,10 +228,13 @@ test('KPI tiles, filter chips, row details and row → game → back keep filter
   // At 1024 px the table scrolls inside its panel; nothing (not even screen-reader labels) widens the page
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.setViewportSize({ width: 390, height: 640 });
-  // Cards; the headers stay as a row of sort buttons above them, the price column is still the sorted one
-  await expect(wishlistTable(page).locator('thead')).toBeVisible();
-  await expect(wishlistTable(page).locator('thead').getByRole('button')).toHaveCount(7);
+  await page.setViewportSize({ width: 390, height: 520 });
+  // 1.5.0: the panel takes over from the column headers on cards.
+  await expect(wishlistTable(page).locator('thead')).toBeHidden();
+  await openFilters(page);
+  await expect(page.getByRole('radiogroup', { name: 'Sortieren' }).getByRole('radio', { name: /^Preis [A-Z]{2}$/ })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Aufsteigend' })).toBeChecked();
+  await page.keyboard.press('Escape');
   await expect(wishlistTable(page).locator('thead th[aria-sort="ascending"]')).toHaveText(/^Preis [A-Z]{2}/);
   await expect(row(forza).locator('.c-save')).toBeHidden();
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

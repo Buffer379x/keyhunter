@@ -9,7 +9,7 @@ export const PRIORITIES: { value: Priority; label: string; hint: string }[] = [
   { value: 'low', label: 'Niedrig', hint: 'Dreimal so lange Abstände' },
   { value: 'lowest', label: 'Sehr niedrig', hint: 'Achtmal so lange Abstände' },
 ];
-const priorityOf = (item: Pick<WishlistItem, 'priority'>): Priority => item.priority ?? 'normal';
+export const priorityOf = (item: Pick<WishlistItem, 'priority'>): Priority => item.priority ?? 'normal';
 /** "Niedrig", "Sehr niedrig" or "Normal". */
 export const priorityLabel = (item: Pick<WishlistItem, 'priority'>) => PRIORITIES.find(p => p.value === priorityOf(item))!.label;
 /** "Priorität niedrig" for the pill; empty for the normal priority, which shows nothing. */
@@ -19,3 +19,6 @@ export const priorityTitle = (item: Pick<WishlistItem, 'priority'>) => {
   const p = PRIORITIES.find(entry => entry.value === priorityOf(item))!;
   return `${priorityText(item)}: ${p.hint.toLowerCase()} zwischen den Prüfungen. Die Spieleseite ändert sie.`;
 };
+
+/** A priority filter accepts any selected priority, or all if empty (1.5.0). */
+export const matchesPriority = (item: Pick<WishlistItem, 'priority'>, chosen: Priority[]) => !chosen.length || chosen.includes(priorityOf(item));

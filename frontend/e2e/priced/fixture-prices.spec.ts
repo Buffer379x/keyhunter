@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { navTo, saveSettings, settingsCountry, signInToFixture } from '../helpers';
+import { openFilters, navTo, saveSettings, settingsCountry, signInToFixture } from '../helpers';
 import { backToList, openWishlistRow, wishlistRows, wishlistTable } from '../detail-helpers';
 
 // FUNC-06: the price surface against the real backend with seeded price data (backend/examples/catalog_fixture.rs,
@@ -141,7 +141,7 @@ test('PERF-06: the first load reads the wishlist once and its price badges not a
   expect(reads).toEqual({ list: 1, badges: 0 });
 });
 
-test('PERF-05: with paused wishes the chip row has its final size while the list loads, the table does not move (1366 px)', async ({ page }) => {
+test('PERF-05: with paused wishes the filter toolbar has its final size while the list loads, the table does not move (1366 px)', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 900 });
   // The list was read once: the browser knows there are paused wishes.
   await targetCountry(page, 'DE');
@@ -150,12 +150,16 @@ test('PERF-05: with paused wishes the chip row has its final size while the list
     await route.fallback();
   });
   await page.reload();
-  const chips = page.getByRole('radiogroup', { name: 'Filter', exact: true });
+  await openFilters(page);
+  const chips = page.getByRole('radiogroup', { name: 'Anzeigen' });
   await expect(chips.getByRole('radio', { name: /^Pausiert/ })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(wishlistRows(page)).toHaveCount(0);
   const body = page.getByRole('region', { name: 'Spiele', exact: true }).locator('> :nth-child(2)');
   const before = (await body.boundingBox())!.y;
   await expect(wishlistRows(page)).toHaveCount(7);
-  await expect(chips.getByRole('radio', { name: /^Pausiert/ })).toContainText('1');
+  await openFilters(page);
+  await expect(chips.getByRole('radio', { name: 'Pausiert' }).locator('..')).toContainText('1');
+  await page.keyboard.press('Escape');
   expect((await body.boundingBox())!.y, `table top while loading: ${before}`).toBe(before);
 });

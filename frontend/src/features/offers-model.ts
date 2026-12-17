@@ -1,6 +1,6 @@
 // Pure model of the offers view: rows in price order, the target-country best price against the cheapest
 // region worldwide, the validity of each offer and the verdict on the detour. No React, no DOM, so it can be unit-tested.
-type Quote = { id: string; seller: string | null; base_cents: number; estimated_total_cents: number | null };
+type Quote = { id: string; seller: string | null; base_cents: number; estimated_total_cents: number | null; list_cents?: number | null; until?: number | null };
 export type Link = {
   id: number;
   source: string;
@@ -295,7 +295,8 @@ export function validity(row: OfferRow, code: string): Validity {
   if (link.data_state === 'failed') return { tone: 'danger', icon: 'alert', text: 'Abruffehler' };
   if (link.data_state === 'stale') return { tone: 'dim', icon: 'clock', text: inSentence('Veraltet') };
   if (link.data_state === 'unknown') return { tone: 'dim', icon: 'alert', text: link.observed_at ? 'Verfügbarkeit unbekannt' : 'Noch nicht abgefragt' };
-  if (row.eligible) return { tone: 'ok', icon: 'check', text: `in ${country} aktivierbar` };
+  // 1.5.0: the Xbox Store of the target country sells the game itself, there is no key to activate.
+  if (row.eligible) return { tone: 'ok', icon: 'check', text: `in ${country} ${link.source === 'xbox' ? 'kaufbar' : 'aktivierbar'}` };
   if (link.reasons?.includes('activation_unknown')) return { tone: 'warn', icon: 'alert', text: `Aktivierung in ${country} ungeklärt` };
   const reason = reasonList(link, country)[0];
   if (reason) return { tone: 'dim', icon: 'x', text: inSentence(reason) };

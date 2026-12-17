@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { navTo, navItem, signInToFixture } from './helpers';
+import { openFilters, navTo, navItem, signInToFixture } from './helpers';
 
 const libraryList = (page: Page) => page.getByRole('list', { name: 'Meine Spiele', exact: true });
 const addDialog = (page: Page) => page.getByRole('dialog', { name: 'Zur Bibliothek hinzufügen', exact: true });
@@ -64,13 +64,19 @@ test('the library switches between tiles and a list, and keeps the choice', asyn
   await write(page, 'POST', '/api/v1/library', { igdb_id: 1001, platform_id: 169 });
   await write(page, 'POST', '/api/v1/library', { manual_title: 'Altes Disc-Spiel', platform_id: 49 });
   await navTo(page, 'Bibliothek');
-  const view = page.getByRole('group', { name: 'Ansicht', exact: true });
-  await expect(view.getByRole('button', { name: 'Kacheln', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await openFilters(page);
+  const view = page.getByRole('radiogroup', { name: 'Ansicht' });
+  const tiles = view.getByRole('radio', { name: 'Kacheln' });
+  const list = view.getByRole('radio', { name: 'Liste' });
+  await expect(tiles).toBeChecked();
+  await page.keyboard.press('Escape');
   // 0.9.0: the tiles name the system under the title too, like the list.
   await expect(libraryList(page).locator('.lib-sub')).toHaveText(['Xbox One', 'Xbox Series X|S']);
 
-  await view.getByRole('button', { name: 'Liste', exact: true }).click();
-  await expect(view.getByRole('button', { name: 'Liste', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await openFilters(page);
+  await list.check();
+  await expect(list).toBeChecked();
+  await page.keyboard.press('Escape');
   const rows = libraryList(page).getByRole('listitem');
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('Altes Disc-Spiel');
@@ -86,11 +92,10 @@ test('the library switches between tiles and a list, and keeps the choice', asyn
   expect(remove!.x + remove!.width).toBeGreaterThan(row!.x + row!.width - 24);
 
   await page.reload();
-  await expect(page.getByRole('group', { name: 'Ansicht', exact: true }).getByRole('button', { name: 'Liste', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  );
-  await page.getByRole('group', { name: 'Ansicht', exact: true }).getByRole('button', { name: 'Kacheln', exact: true }).click();
+  await openFilters(page);
+  await expect(list).toBeChecked();
+  await tiles.check();
+  await page.keyboard.press('Escape');
 });
 
 test('on a phone the library head has its own add button', async ({ page }) => {

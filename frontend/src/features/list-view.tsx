@@ -89,12 +89,14 @@ export function Pager({
   page,
   perPage,
   onPage,
+  onPerPage,
 }: {
   label: string;
   total: number;
   page: number;
   perPage: number;
   onPage: (page: number) => void;
+  onPerPage?: (size: number) => void;
 }) {
   const pages = pageCount(total, perPage);
   const from = total === 0 ? 0 : (page - 1) * perPage + 1;
@@ -105,6 +107,7 @@ export function Pager({
         {from}–{to} von {total}
       </span>
       <span className="spacer" />
+      {onPerPage && <PageSize value={perPage} onChange={onPerPage} />}
       <IconButton label="Erste Seite" disabled={page <= 1} onClick={() => onPage(1)}>
         <Icon name="first" />
       </IconButton>

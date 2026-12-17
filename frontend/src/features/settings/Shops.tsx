@@ -126,6 +126,8 @@ function ShopPanel({
   const feeActive = source.enabled && source.fee_estimation_enabled;
   const feeInvalid = feeActive && parseFeePercent(feeText) === null;
   const intervalId = `${source.id}-interval`;
+  // 1.5.0: the official Xbox Store of the target country, read like a shop; it has no fees and no product pages to map.
+  const store = source.id === 'xbox';
   return (
     <div className="form-grid">
       <div className="set-actions">
@@ -135,11 +137,25 @@ function ShopPanel({
       </div>
       <div className="form-row">
         <span className="with-help">
-          <label htmlFor={intervalId}>{source.mode === 'browser' ? 'Intervall für die Preisfrische' : 'Produktseiten abfragen alle'}</label>
-          <Help label="Hilfe zum Intervall">
-            Empfohlen: 8 Stunden pro Produktseite; neue Produkte und manuelle Abfragen kommen früher dran. Bei Fehlern oder einer Pausenbitte des Shops wartet
-            KeyHunter automatisch. Ein Preis gilt als aktuell, bis er doppelt so alt ist wie sein Abfrageintervall, mindestens 24 Stunden lang.
-          </Help>
+          <label htmlFor={intervalId}>
+            {source.mode === 'browser' ? 'Intervall für die Preisfrische' : store ? 'Store-Preise abfragen alle' : 'Produktseiten abfragen alle'}
+          </label>
+          {store ? (
+            <Help label="Hilfe zum Intervall">
+              <span>
+                Empfohlen: 8 Stunden pro Spiel. KeyHunter fragt immer den Xbox Store deines Ziellands ab, über den offiziellen Microsoft-Katalog; nach einem
+                Wechsel des Ziellands sofort neu.
+              </span>
+              <span>
+                Der Store-Preis zählt wie ein Key-Angebot für dein Zielland, ohne Gebühren. Rabattaktionen erscheinen mit dem regulären Preis und ihrem Ende.
+              </span>
+            </Help>
+          ) : (
+            <Help label="Hilfe zum Intervall">
+              Empfohlen: 8 Stunden pro Produktseite; neue Produkte und manuelle Abfragen kommen früher dran. Bei Fehlern oder einer Pausenbitte des Shops wartet
+              KeyHunter automatisch. Ein Preis gilt als aktuell, bis er doppelt so alt ist wie sein Abfrageintervall, mindestens 24 Stunden lang.
+            </Help>
+          )}
         </span>
         <select
           id={intervalId}
@@ -155,39 +171,43 @@ function ShopPanel({
         </select>
       </div>
       {source.mode === 'browser' ? <Bookmarklet /> : <DailyJobs source={source} status={status} change={change} />}
-      <div className="form-row" role="group" aria-labelledby={`${source.id}-fee-title`}>
-        <span className="with-help">
-          <span id={`${source.id}-fee-title`}>Geschätzte Gebühren</span>
-          <FeeHelp />
-        </span>
-        <div className="set-fee">
-          <Switch checked={source.fee_estimation_enabled} disabled={!source.enabled} onChange={on => change({ fee_estimation_enabled: on })}>
-            <span className="sr-only">Geschätzte Gebühren berücksichtigen, </span>
-            {source.fee_estimation_enabled ? 'an' : 'aus'}
-          </Switch>
-          <span className="field set-fee-input">
-            <input
-              inputMode="decimal"
-              autoComplete="off"
-              aria-label="Geschätzte Gebühren (%)"
-              value={feeText}
-              disabled={!feeActive}
-              aria-invalid={feeInvalid && feeBlurred ? true : undefined}
-              aria-describedby={feeInvalid && feeBlurred ? `${source.id}-fee-help` : undefined}
-              onChange={event => editFee(source.id, event.target.value)}
-              onBlur={() => setFeeBlurred(true)}
-            />
-            <span className="muted" aria-hidden="true">
-              %
+      {store ? (
+        <p className="hint">Keine Gebühren: Der Xbox Store verkauft das Spiel selbst, der Preis zählt in „Mit Gebühren“ unverändert.</p>
+      ) : (
+        <div className="form-row" role="group" aria-labelledby={`${source.id}-fee-title`}>
+          <span className="with-help">
+            <span id={`${source.id}-fee-title`}>Geschätzte Gebühren</span>
+            <FeeHelp />
+          </span>
+          <div className="set-fee">
+            <Switch checked={source.fee_estimation_enabled} disabled={!source.enabled} onChange={on => change({ fee_estimation_enabled: on })}>
+              <span className="sr-only">Geschätzte Gebühren berücksichtigen, </span>
+              {source.fee_estimation_enabled ? 'an' : 'aus'}
+            </Switch>
+            <span className="field set-fee-input">
+              <input
+                inputMode="decimal"
+                autoComplete="off"
+                aria-label="Geschätzte Gebühren (%)"
+                value={feeText}
+                disabled={!feeActive}
+                aria-invalid={feeInvalid && feeBlurred ? true : undefined}
+                aria-describedby={feeInvalid && feeBlurred ? `${source.id}-fee-help` : undefined}
+                onChange={event => editFee(source.id, event.target.value)}
+                onBlur={() => setFeeBlurred(true)}
+              />
+              <span className="muted" aria-hidden="true">
+                %
+              </span>
             </span>
-          </span>
+          </div>
+          {feeInvalid && feeBlurred && (
+            <span id={`${source.id}-fee-help`} className="hint bad">
+              Bitte eine Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen eingeben.
+            </span>
+          )}
         </div>
-        {feeInvalid && feeBlurred && (
-          <span id={`${source.id}-fee-help`} className="hint bad">
-            Bitte eine Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen eingeben.
-          </span>
-        )}
-      </div>
+      )}
     </div>
   );
 }

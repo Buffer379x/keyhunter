@@ -226,7 +226,7 @@ pub(crate) async fn queue_search(
     sqlx::query("INSERT OR IGNORE INTO shop_job(source,wish_id,due,initial)
         SELECT s.id,w.id,?,? FROM wishlist_item w
         CROSS JOIN source_settings s LEFT JOIN custom_shop c ON c.id=s.id
-        WHERE w.id=? AND w.state!='owned' AND (s.id='eneba' OR c.mode='server' AND c.discovery='search')")
+        WHERE w.id=? AND w.state!='owned' AND (s.id IN ('eneba','xbox') OR c.mode='server' AND c.discovery='search')")
         .bind(now()).bind(direct).bind(id).execute(conn).await?;
     Ok(())
 }
@@ -615,6 +615,7 @@ mod tests {
                 id: "q".into(),
                 cents: 999,
                 seller: None,
+                ..Default::default()
             }],
             availability: Availability::InStock,
         };

@@ -57,10 +57,10 @@ test('the settings are tabs behind the symbol button below the fetch status; bot
   await expect(columns.getByRole('list', { name: 'Spaltenreihenfolge der Angebote', exact: true })).toBeVisible();
   await expect(columns.getByRole('list', { name: 'Spaltenreihenfolge der Wunschliste', exact: true })).toHaveCount(0);
 
-  // Key-Shops: one tab per shop.
+  // Key-Shops: one tab per shop (1.5.0: Eneba, Driffle and the Xbox Store).
   await navTo(page, 'Key-Shops');
   await expect(navItem(page, 'Key-Shops')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('tablist', { name: 'Key-Shops', exact: true }).getByRole('tab')).toHaveCount(2);
+  await expect(page.getByRole('tablist', { name: 'Key-Shops', exact: true }).getByRole('tab')).toHaveCount(3);
   await expect(page.locator('[id^="shops-panel-"]:not([hidden])')).toHaveCount(1);
 });
 

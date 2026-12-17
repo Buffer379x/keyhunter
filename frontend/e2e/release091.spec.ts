@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { navTo, signInToFixture } from './helpers';
+import { openFilters, navTo, signInToFixture } from './helpers';
 import { wishlistRows } from './detail-helpers';
 
 /** A write to the API as the page would send it (origin and CSRF token). */
@@ -50,19 +50,23 @@ test('the wishlist goes page by page and keeps chip, page size and page when the
   await signInToFixture(page);
   for (let n = 1; n <= 28; n++) await write(page, 'POST', '/api/v1/wishlist', { manual_title: `Seitenspiel ${String(n).padStart(2, '0')}`, platform_id: 169 });
   await page.reload();
-  await page.getByLabel('Pro Seite', { exact: true }).selectOption('25');
+  await page.getByRole('navigation', { name: 'Seiten Wunschliste' }).getByLabel('Pro Seite', { exact: true }).selectOption('25');
   await expect(wishlistRows(page)).toHaveCount(25);
   const pager = page.getByRole('navigation', { name: 'Seiten Wunschliste', exact: true });
   await expect(pager).toContainText('1–25 von 28');
   await pager.getByRole('button', { name: 'Nächste Seite', exact: true }).click();
   await expect(wishlistRows(page)).toHaveCount(3);
+  await openFilters(page);
   await page.getByRole('radio', { name: /^Ohne Preis/ }).click();
+  await page.keyboard.press('Escape');
   await expect(pager).toContainText('1–25 von 28');
   await pager.getByRole('button', { name: 'Letzte Seite', exact: true }).click();
   // Away and back: the chip, the page size and the page are kept.
   await navTo(page, 'Warenkorb');
   await navTo(page, 'Wunschliste');
-  await expect(page.getByRole('radio', { name: /^Ohne Preis/ })).toHaveAttribute('aria-checked', 'true');
+  await openFilters(page);
+  await expect(page.getByRole('radio', { name: 'Ohne Preis' })).toBeChecked();
+  await page.keyboard.press('Escape');
   await expect(page.getByLabel('Pro Seite', { exact: true })).toHaveValue('25');
   await expect(pager).toContainText('26–28 von 28');
   // The first and last page buttons show a bar at the side they lead to.

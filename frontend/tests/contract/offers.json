@@ -693,6 +693,12 @@
                 ]
               }
             },
+            "store": {
+              "required": true,
+              "shape": {
+                "nullable": true
+              }
+            },
             "trend": {
               "required": true,
               "shape": {

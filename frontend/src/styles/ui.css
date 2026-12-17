@@ -698,6 +698,15 @@ tbody tr.click:hover td {
 .big-price.world {
   color: var(--world);
 }
+/* (1.5.0) The regular price of an Xbox Store discount, struck after the big price. */
+.big-price .big-was {
+  margin-left: 12px;
+  font-size: var(--t-lg);
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--muted);
+  vertical-align: 0.35em;
+}
 
 /* Status dot, bar, note, empty state */
 .dot {

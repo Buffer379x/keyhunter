@@ -170,8 +170,11 @@ Die Shop-Leser hängen an der Seitenstruktur der Shops (siehe [data-sources.md](
 ```sh
 KEYHUNTER_CANARY_CONSENT=1 sh deploy/parser-canary.sh \
   "https://www.eneba.com/de/xbox-<Produkt>-key-<Region>" \
-  "https://driffle.com/de/<Produkt>-xbox-live-digital-<…>-p<Nummer>"
+  "https://driffle.com/de/<Produkt>-xbox-live-digital-<…>-p<Nummer>" \
+  "https://www.xbox.com/games/store/-/<Produkt-ID>"
 ```
+
+Ein Xbox-Store-Link (seit 1.5.0) wird nicht als Webseite gelesen, sondern über den Microsoft-Katalog (`displaycatalog.mp.microsoft.com`, Markt DE), ohne `robots.txt`.
 
 Als Links nimmst du je einen Produktlink aus der App (Spieldetail → Angebote). `KEYHUNTER_IMAGE` wählt das Image (Voreinstellung: das Release-Image auf GHCR; lokal zum Beispiel `keyhunter:1.0.0`). Das Skript nennt zuerst, welche Adressen der Lauf kontaktiert (`https://<Shop>/robots.txt and <Link>`). Ohne `KEYHUNTER_CANARY_CONSENT=1` endet es danach mit `Refused: nothing was contacted. …` und Exit-Code 2, ohne Abruf. Mit Zustimmung nennt die App die Adressen vor dem ersten Abruf noch einmal. Die Ausgabe je Shop (englisch, wie die App sie schreibt): `ok: "<Produkt>", <n> offer(s), from <Cent> cents` heißt bestanden. Nicht bestanden sind `page read, "<Produkt>" but no price found: the parser may be broken`, `page read, "<Produkt>" is sold out; no price to compare, try another link` und `failed (<Fehlercode>): the page or the parser changed, or the shop refused`; dann endet das Skript mit Exit-Code 1. Es speichert nichts und öffnet die Datenbank nicht (der Container läuft ohne Datenvolume). Einen ausverkauften Treffer (`is sold out`) wertet es als nicht bestanden, weil kein Preis zu prüfen ist: nimm dann einen anderen Link.
 

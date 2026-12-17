@@ -364,12 +364,15 @@ async fn wishlist_searches_are_persistent_idempotent_prioritized_and_cascade() {
     .unwrap();
     schedule_wish(&pool, "wish").await.unwrap();
     schedule_wish(&pool, "wish").await.unwrap();
+    // One search per searching source: Eneba and, since 1.5.0, the Xbox Store.
     assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM shop_job WHERE wish_id='wish'")
-            .fetch_one(&pool)
-            .await
-            .unwrap(),
-        1
+        sqlx::query_scalar::<_, String>(
+            "SELECT group_concat(source) FROM (SELECT source FROM shop_job WHERE wish_id='wish' ORDER BY source)"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        "eneba,xbox"
     );
     let claimed = claim(&pool, Shop::Eneba, "search", now(), 120)
         .await
@@ -581,6 +584,7 @@ async fn budget_keeps_every_region_of_active_wishes_fresh_alike() {
             id: "q".into(),
             cents: 2000,
             seller: None,
+            ..Default::default()
         }],
         availability: Availability::InStock,
     };
@@ -861,6 +865,7 @@ pub(super) fn priced(valid: bool) -> Product {
             id: "q".into(),
             cents: 2000,
             seller: None,
+            ..Default::default()
         }],
         availability: Availability::InStock,
     }

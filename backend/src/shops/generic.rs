@@ -618,6 +618,7 @@ fn read_prices(
                 id: offer.id.unwrap_or_else(|| "lowest".to_owned()),
                 cents,
                 seller: offer.seller,
+                ..Default::default()
             },
             *currency_source,
             stock.is_some(),

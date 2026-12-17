@@ -98,6 +98,13 @@
   text-wrap: balance;
   line-height: 1.5;
 }
+/* (1.5.0) A running Xbox Store discount: the green % after the title, as in the wishlist. */
+.game-meta h1 .wish-sale {
+  display: inline-flex;
+  margin-left: 10px;
+  color: var(--ok);
+  vertical-align: -1px;
+}
 .game-meta .row {
   display: flex;
   gap: 8px;

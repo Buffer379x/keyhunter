@@ -311,6 +311,7 @@ mod tests {
                 id: "offer".into(),
                 cents: 2392,
                 seller: None,
+                ..Default::default()
             }],
             availability: Availability::InStock,
         }

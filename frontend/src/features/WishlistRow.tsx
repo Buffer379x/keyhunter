@@ -6,6 +6,7 @@ import { relativeTime } from '../time';
 import { DlcTag, itemName, kindName, platformName } from './catalog-ui';
 import { countryData } from './regions';
 import { WishFlags } from './WishFlags';
+import { saleShort, storeSale } from './store-sale';
 import { badgeTitle } from './price-badge-text';
 import { WORLD_SHARE, sparkHeights } from './wishlist-model';
 import type { RowFacts } from './wishlist-model';
@@ -164,6 +165,7 @@ export default function WishlistRow({
   openRef,
   onOpen,
   onReview,
+  storeMode = false,
 }: {
   item: WishlistItem;
   badge?: PriceBadgeData;
@@ -185,6 +187,8 @@ export default function WishlistRow({
   onOpen: () => void;
   /** The warning triangle: opens the game on the Zuordnungen tab (1.1, PROD-03). */
   onReview: () => void;
+  /** Filter "Store-Preise" (1.5.0): Preis DE is the Xbox Store price, with its discount or "kein Rabatt". */
+  storeMode?: boolean;
 }) {
   const title = itemName(item);
   const world = facts.world;
@@ -218,6 +222,26 @@ export default function WishlistRow({
   const worldShop = world?.source ? (shopNames[world.source] ?? world.source) : '';
   const worldOther = world ? ` ${otherText(facts, world.other, worldShop) ?? ''}`.trimEnd() : '';
   const cover = <Cover src={item.game?.cover_url} title={title} />;
+  /** A running Xbox Store discount (1.5.0): struck regular price under Preis DE when the store is that price. */
+  const sale = storeSale(badge?.store);
+  const storePrice = facts.source === 'xbox' && facts.price !== null && !facts.stale;
+  const priceSub = storeMode ? (
+    <div className="wl-sub">
+      {sale ? (
+        <>
+          <Price cents={sale.list} struck className="was" />
+          <span className="store-sub">{saleShort(sale)}</span>
+        </>
+      ) : (
+        'kein Rabatt'
+      )}
+    </div>
+  ) : origin ? (
+    <div className="wl-sub">
+      {storePrice && sale && <Price cents={sale.list} struck className="was" />}
+      {origin}
+    </div>
+  ) : null;
   /** No price on either side yet: the card shows only the status pill, not the same statement a second time in the price cells (1.0). */
   const noPrices = facts.price === null && world === null && !!badge && badge.state !== 'price';
   const cells: Record<WishlistColumn, ReactNode> = {
@@ -241,7 +265,7 @@ export default function WishlistRow({
                 <b>{title}</b>
               )}
               <DlcTag game={item.game} />
-              <WishFlags item={item} showCart onReview={onReview} />
+              <WishFlags item={badge ? { ...item, price_badge: badge } : item} showCart onReview={onReview} />
             </span>
             <small>{subline(item)}</small>
             {!!item.tags?.length && (
@@ -259,7 +283,7 @@ export default function WishlistRow({
       <td
         key="price"
         className="c-de r"
-        data-label={code ? `Preis ${code}` : 'Preis'}
+        data-label={storeMode ? `Xbox Store${code ? ` ${code}` : ''}` : code ? `Preis ${code}` : 'Preis'}
         title={
           feesUnknown
             ? `Gebühren unbekannt: Für ${badgeShop || 'diesen Shop'} ist keine Gebührenschätzung eingestellt (Einstellungen › Key-Shops).`
@@ -273,7 +297,7 @@ export default function WishlistRow({
               <Price cents={facts.price} tone={facts.stale ? 'stale' : 'default'} />
               {facts.change && <Change price={facts.price} change={facts.change} arrows={arrows} />}
             </span>
-            {origin && <div className="wl-sub">{origin}</div>}
+            {priceSub}
           </>
         ) : feesUnknown ? (
           <span className="wl-note muted">Gebühren unbekannt</span>

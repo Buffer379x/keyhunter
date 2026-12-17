@@ -201,6 +201,24 @@ fn product(
         "purchase_country":"DE","offers":offers,"availability":availability})
 }
 
+/// A synthetic Xbox Store product (1.5.0) of the target country DE: one price, with the regular price and the end of a
+/// running discount when `regular` is given.
+fn store_product(
+    id: &str,
+    title: &str,
+    cents: i64,
+    regular: Option<(i64, i64)>,
+) -> serde_json::Value {
+    let mut quote = serde_json::json!({"id":"0010","cents":cents,"seller":"Microsoft"});
+    if let Some((list, until)) = regular {
+        quote["list_cents"] = list.into();
+        quote["until"] = until.into();
+    }
+    serde_json::json!({"id":id,"name":format!("{title} Standard Edition"),"title":format!("{title} Standard Edition"),
+        "platform_ids":[169],"key_game":true,"region":"DE","allowed":["DE"],"blocked":[],
+        "purchase_country":"DE","offers":[quote],"availability":"in_stock"})
+}
+
 /// One link of a seeded wish: the product it points at, when it was read, and the error of its latest fetch.
 struct SeedLink<'a> {
     source: &'a str,
@@ -217,7 +235,9 @@ struct SeedLink<'a> {
 /// - "Leerlauf Legende": a confirmed link without any offer yet (nothing read, no error);
 /// - "Funkstille Frontier": a link whose latest fetch failed and has no price at all;
 /// - "Lichtungsfall": a price whose latest fetch failed, next to a current Indian one;
-/// - "Pausenzeit Odyssee" (paused) and "Suchlauf Saga": the same pending search, the first one on hold.
+/// - "Pausenzeit Odyssee" (paused) and "Suchlauf Saga": the same pending search, the first one on hold;
+/// - Xbox Store (1.5.0): "Forza Horizon 5" on sale (17,49 € instead of 69,99 €, cheapest in DE), "Lichtungsfall" on sale
+///   (29,99 € instead of 99,99 €) and "Teststadt Chroniken" at its regular 29,99 €.
 ///
 /// Target country becomes DE. Off by default because the browser suite expects an empty wishlist.
 async fn seed_prices(data_dir: &std::path::Path) -> anyhow::Result<()> {
@@ -304,6 +324,17 @@ async fn seed_prices(data_dir: &std::path::Path) -> anyhow::Result<()> {
                     error: None,
                 },
                 SeedLink {
+                    source: "xbox",
+                    product: store_product(
+                        "9NKX70BBCDRN",
+                        "Forza Horizon 5",
+                        1749,
+                        Some((6999, today + 21 * day)),
+                    ),
+                    read_ago: 7200,
+                    error: None,
+                },
+                SeedLink {
                     source: "driffle",
                     product: product(
                         "fixture-fh5-in",
@@ -332,6 +363,12 @@ async fn seed_prices(data_dir: &std::path::Path) -> anyhow::Result<()> {
                         "in_stock",
                     ),
                     read_ago: 3 * day,
+                    error: None,
+                },
+                SeedLink {
+                    source: "xbox",
+                    product: store_product("9FIXTURE1031", "Teststadt Chroniken", 2999, None),
+                    read_ago: 7200,
                     error: None,
                 },
                 SeedLink {
@@ -398,6 +435,17 @@ async fn seed_prices(data_dir: &std::path::Path) -> anyhow::Result<()> {
                     error: Some("network"),
                 },
                 SeedLink {
+                    source: "xbox",
+                    product: store_product(
+                        "9FIXTURE1034",
+                        "Lichtungsfall",
+                        2999,
+                        Some((9999, today + 16 * day)),
+                    ),
+                    read_ago: 7200,
+                    error: None,
+                },
+                SeedLink {
                     source: "driffle",
                     product: product(
                         "fixture-1034-in",
@@ -429,7 +477,11 @@ async fn seed_prices(data_dir: &std::path::Path) -> anyhow::Result<()> {
                 .as_str()
                 .unwrap_or_default()
                 .to_string();
-            let url = format!("https://www.{}.com/de/{id}", link.source);
+            let url = if link.source == "xbox" {
+                format!("https://www.xbox.com/games/store/-/{id}")
+            } else {
+                format!("https://www.{}.com/de/{id}", link.source)
+            };
             let link_id: i64 = sqlx::query_scalar(
                 "INSERT INTO offer_link(wish_id,source,url,review,fingerprint,latest,observed_at,attempted_at,last_error,confirmed_name)
                 VALUES(?,?,?,'confirmed',?,?,?,?,?,?) RETURNING id",

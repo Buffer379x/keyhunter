@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { mockPriceBadges, signInToFixture } from './helpers';
+import { openFilters, mockPriceBadges, signInToFixture } from './helpers';
 import { openTab, wishlistRows } from './detail-helpers';
 import { withState } from './offer-state';
 
@@ -130,15 +130,19 @@ test('the wishlist shows prices without or with fees; without, the title of a pr
         },
   }));
   await page.goto('/?view=wishlist');
-  const switcher = page.getByRole('radiogroup', { name: 'Preise', exact: true });
-  await expect(switcher.getByRole('radio', { name: 'Ohne Gebühren', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await openFilters(page);
+  const switcher = page.getByRole('switch', { name: 'Gebühren einrechnen' });
+  await expect(switcher).not.toBeChecked();
+  await page.keyboard.press('Escape');
   const row = wishlistRows(page).first();
   await expect(row.locator('.c-de')).toContainText('28,90');
   await expect(row.locator('.c-de')).toHaveAttribute('title', /^Mit Gebühren geschätzt: 31,47\s€ · Tiefster aktivierbarer Grundpreis/);
   await expect(row.locator('.c-world .world-cell')).toHaveAttribute('title', /Mit Gebühren geschätzt: 14,05\s€$/);
 
   // With fees: estimated totals, the cheapest total may come from another shop; the title names the base price.
-  await switcher.getByRole('radio', { name: 'Mit Gebühren', exact: true }).click();
+  await openFilters(page);
+  await switcher.check();
+  await page.keyboard.press('Escape');
   await expect(row.locator('.c-de')).toContainText('31,00');
   await expect(row.locator('.c-de .wl-sub')).toHaveText('Driffle');
   await expect(row.locator('.c-de')).toHaveAttribute('title', /^Tiefster aktivierbarer Gesamtpreis mit geschätzten Gebühren .* · Grundpreis 30,00\s€$/);
@@ -148,13 +152,14 @@ test('the wishlist shows prices without or with fees; without, the title of a pr
   // The choice stays; without any fee estimate the totals are unknown, not the base prices.
   fees = false;
   await page.reload();
-  await expect(page.getByRole('radiogroup', { name: 'Preise', exact: true }).getByRole('radio', { name: 'Mit Gebühren', exact: true })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
+  await openFilters(page);
+  await expect(switcher).toBeChecked();
+  await page.keyboard.press('Escape');
   await expect(row.locator('.c-de')).toContainText('Gebühren unbekannt');
   await expect(row.locator('.c-de')).toHaveAttribute('title', /keine Gebührenschätzung eingestellt/);
-  await page.getByRole('radiogroup', { name: 'Preise', exact: true }).getByRole('radio', { name: 'Ohne Gebühren', exact: true }).click();
+  await openFilters(page);
+  await switcher.uncheck();
+  await page.keyboard.press('Escape');
   await expect(row.locator('.c-de')).toContainText('28,90');
   await expect(row.locator('.c-de')).toHaveAttribute('title', /^Mit Gebühren: unbekannt, für Eneba ist keine Gebührenschätzung eingestellt · /);
 });

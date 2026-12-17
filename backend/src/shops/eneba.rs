@@ -138,6 +138,7 @@ pub(super) fn parse(url: &Url, body: &str) -> Result<Product, ShopError> {
                 id: offer_id.to_string(),
                 cents,
                 seller: None,
+                ..Default::default()
             })
         })
         .collect();

@@ -44,6 +44,8 @@ pub(crate) struct PriceBadge {
     pub estimate_cents: Option<i64>,
     /// The same view compared by estimated totals, for the wishlist switch "Mit Gebühren".
     pub with_fees: FeeView,
+    /// The Xbox Store price of the target country (1.5.0): the store has no fees, so it is the same in both views.
+    pub store: Option<StorePrice>,
     /// Offers of the wish by [`offers::Link::offer_count`] (FUNC-11); the wishlist item carries it as `offer_count`.
     #[serde(skip)]
     pub offer_count: i64,
@@ -74,6 +76,17 @@ pub(crate) struct FeeView {
 pub(crate) struct PriceChange {
     pub previous_cents: i64,
     pub changed_at: Option<i64>,
+}
+
+/// The Xbox Store price of a wish in the target country (1.5.0): the lowest confirmed store product, with the regular
+/// price and the end of a running discount. `stale` marks a last known price (as for [`PriceBadge::stale`]).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub(crate) struct StorePrice {
+    pub cents: i64,
+    pub list_cents: Option<i64>,
+    pub until: Option<i64>,
+    pub observed_at: i64,
+    pub stale: bool,
 }
 
 /// Number of UTC days in [`PriceBadge::trend`].
@@ -586,6 +599,7 @@ fn compute(
         change: None,
         estimate_cents: None,
         with_fees: FeeView::default(),
+        store: None,
         offer_count: 0,
     };
     let mut observed = false;
@@ -680,6 +694,38 @@ fn compute(
         .map(|best| best.cents);
         (world, shown, vpn)
     };
+    // The Xbox Store of the target country (1.5.0): its current price, or the last known one marked stale.
+    let store = pricing::best(
+        candidates
+            .iter()
+            .filter(|(link, ..)| link.source == crate::shops::XBOX)
+            .map(|(link, product, verdict, _)| (*link, product, verdict)),
+        pricing::base,
+    );
+    result.store = store
+        .current
+        .map(|best| (best, false))
+        .or(store.last_known.map(|best| (best, true)))
+        .and_then(|(best, stale)| {
+            let (_, product, ..) = candidates
+                .iter()
+                .find(|(link, ..)| link.id == best.link_id)?;
+            let quote = product
+                .offers
+                .iter()
+                .filter(|q| q.cents == best.cents)
+                .min_by_key(|q| q.cents);
+            // A discount whose end has passed is over even before the store is read again.
+            let running = quote.is_some_and(|q| q.until.is_none_or(|until| until > t));
+            let list = quote.and_then(|q| q.list_cents).filter(|_| running);
+            Some(StorePrice {
+                cents: best.cents,
+                list_cents: list,
+                until: list.and(quote.and_then(|q| q.until)),
+                observed_at: best.observed_at,
+                stale,
+            })
+        });
     let (world, shown, vpn) = pick(pricing::base);
     result.world = world;
     result.vpn_cents = vpn;

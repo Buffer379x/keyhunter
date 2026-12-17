@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ReactNode } from 'react';
 import type { PriceBadgeData, WishlistItem } from '../api';
 import { api, CART_CHANGED } from '../api';
-import { Button, EmptyState, Field, Help, Icon, Inset, Notice, Panel, PanelHead, Seg } from '../components';
+import { Button, EmptyState, Field, Help, Icon, Inset, Notice, Panel, PanelHead, Switch } from '../components';
 import CatalogSearch from './CatalogSearch';
 import FirstSteps from './FirstSteps';
 import { fromList, listDepth, navigate, onRouteChange, returnToList, useRoute } from '../route';
@@ -14,9 +14,9 @@ import { mergeBadges } from './price-badges';
 import type { Rule } from './PriceAlerts';
 import { nextSort, parseSort, serializeSort, sortWishlist } from './wishlist-sort';
 import type { SortKey, WishlistSort } from './wishlist-sort';
-import { filterShops, matchesChip, matchesText, rowFacts } from './wishlist-model';
-import { shopNames } from './shop-names';
-import { PageSize, Pager, pageCount, useListView } from './list-view';
+import { cheapestShops, filterShops, matchesChip, matchesText, rowFacts, storeFacts } from './wishlist-model';
+import { shopNames, shopTitle } from './shop-names';
+import { Pager, pageCount, useListView } from './list-view';
 import type { ChipFilter, PriceBasis, Row, RowFacts } from './wishlist-model';
 import { itemName } from './catalog-ui';
 import { BADGE_POLL_MS, badgePollDelay, refreshing } from '../poll';
@@ -24,7 +24,9 @@ import { usePolled } from '../usePolled';
 import { columnOrder, openMode, visibleColumns } from './wishlist-columns';
 import type { WishlistColumn } from './wishlist-columns';
 import { notify, notifyError } from '../notify';
-import TagFilter, { hasTags, usedTags } from './TagFilter';
+import { useWishFilters } from './TagFilter';
+import { useSelection } from './filter-selection';
+import { CheckList, FilterPanel, FilterSection, RadioGroup, RadioList, selectionChips } from '../ui/FilterPanel';
 
 interface Props {
   targetCountry: string | null;
@@ -54,7 +56,7 @@ interface Props {
 
 /**
  * Sortable column header: the first click sorts in the column's natural direction, the second reverses it, the third returns to
- * "newest first". `aria-sort` tells screen readers the state; on the cards (narrow list) the headers become a row of sort buttons above them.
+ * "newest first". `aria-sort` tells screen readers the state; on cards the panel takes over sorting (1.5.0).
  */
 function SortHeader({
   id,
@@ -89,19 +91,17 @@ function SortHeader({
 const SORT_KEY = 'keyhunter.wishlist.sort';
 const BASIS_KEY = 'keyhunter.wishlist.basis';
 const PAUSED_KEY = 'keyhunter.wishlist.has-paused';
-/** Tags chosen in the tag filter (1.3.0), ids. */
-const TAGS_KEY = 'keyhunter.wishlist.tags';
-/** Key-shops the list filter knows by name (IGDB is a catalog, not a shop). */
 const scroller = () => document.getElementById('main-content');
 type AlertRules = Record<string, Rule>;
-const CHIPS: ChipFilter[] = ['alle', 'ziel', 'welt', 'offen', 'pause'];
 const chipLabels: [ChipFilter, string][] = [
   ['alle', 'Alle'],
   ['ziel', 'Ziel erreicht'],
   ['welt', 'Mit VPN günstiger'],
+  ['store', 'Store-Preise'],
   ['offen', 'Ohne Preis'],
   ['pause', 'Pausiert'],
 ];
+const CHIPS = chipLabels.map(([id]) => id);
 const count = (value: number) => value.toLocaleString('de-DE');
 
 /**
@@ -138,26 +138,9 @@ export default function Wishlist({
   const route = useRoute();
   const selectedId = route.item;
   const [filter, setFilter] = useState(() => route.filter || view.text);
-  const [chosenTags, setChosenTags] = useState<number[]>(() => {
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem(TAGS_KEY) ?? '[]');
-      return Array.isArray(stored) ? stored.filter((id): id is number => Number.isInteger(id)) : [];
-    } catch {
-      return [];
-    }
-  });
-  function storeTags(next: number[]) {
-    setChosenTags(next);
-    try {
-      localStorage.setItem(TAGS_KEY, JSON.stringify(next));
-    } catch {
-      /* Kept for this visit. */
-    }
-  }
-  function chooseTags(next: number[]) {
-    storeTags(next);
-    view.setPage(1);
-  }
+  const firstPage = () => view.setPage(1);
+  const filters = useWishFilters('wishlist', loading || listError ? null : items, firstPage);
+  const [chosenShops, chooseShops] = useSelection('keyhunter.wishlist.shops', (id): id is string => typeof id === 'string' && id.length > 0, firstPage);
   // Prices without or with the estimated shop fees (0.7.3); a view choice of this browser, like the sort.
   const [basis, setBasis] = useState<PriceBasis>(() => {
     try {
@@ -166,8 +149,7 @@ export default function Wishlist({
       return 'base';
     }
   });
-  // The chip "Pausiert" exists only with paused wishes. Whether the last list had any is kept, so the chip row has the
-  // same size while the list loads and the table does not move when the chips fill in.
+  // Keep the "Pausiert" option available while reloading a list with paused wishes.
   const [hadPaused] = useState(() => {
     try {
       return localStorage.getItem(PAUSED_KEY) === '1';
@@ -176,6 +158,7 @@ export default function Wishlist({
     }
   });
   const chooseBasis = (value: PriceBasis) => {
+    firstPage();
     setBasis(value);
     try {
       localStorage.setItem(BASIS_KEY, value);
@@ -357,7 +340,9 @@ export default function Wishlist({
     navigate({ view: 'wishlist', filter: value || null }, { replace: true });
   }
   function sortBy(key: SortKey) {
-    const value = nextSort(sort, key);
+    saveSort(nextSort(sort, key));
+  }
+  function saveSort(value: WishlistSort) {
     setSort(value);
     try {
       localStorage.setItem(SORT_KEY, serializeSort(value));
@@ -390,21 +375,35 @@ export default function Wishlist({
   // The filter matches titles, and shop names: "Eneba" keeps the games where Eneba has the cheapest price (0.7.4).
   const shopLabels = Object.fromEntries(Object.entries(shopNames).filter(([id]) => id !== 'igdb'));
   const shops = filterShops(filter, shopLabels);
-  // A tag that no game carries any more (deleted, taken off) no longer filters.
-  const tagsInUse = useMemo(() => usedTags(items), [items]);
-  const activeTags = loading ? chosenTags : chosenTags.filter(id => tagsInUse.some(tag => tag.id === id));
-  // ... and is forgotten once the list has loaded, so the stored choice never grows with deleted tags.
-  const pruned = !loading && !listError && activeTags.length < chosenTags.length;
-  useEffect(() => {
-    if (pruned) storeTags(chosenTags.filter(id => tagsInUse.some(tag => tag.id === id)));
-  }, [pruned, chosenTags, tagsInUse]);
+  const shopCounts = new Map<string, number>();
+  for (const { facts } of all) for (const id of cheapestShops(facts)) shopCounts.set(id, (shopCounts.get(id) ?? 0) + 1);
+  // A selected shop can temporarily have no results when the price basis changes.
+  const shopSelection = {
+    options: [...new Set([...shopCounts.keys(), ...chosenShops])]
+      .map(value => ({ value, label: shopTitle(value), count: shopCounts.get(value) ?? 0 }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'de')),
+    chosen: chosenShops,
+    onChange: chooseShops,
+  };
   const matching = items.filter(
     item =>
       (chip === 'pause' ? !!item.paused : matchesChip(facts[item.id], chip)) &&
-      hasTags(item, activeTags) &&
+      filters.matches(item) &&
+      (!chosenShops.length || cheapestShops(facts[item.id]).some(id => chosenShops.includes(id))) &&
       matchesText([itemName(item), ...(item.game?.aliases ?? [])], facts[item.id], filter, shops),
   );
-  const visible = sortWishlist(matching, facts, sort);
+  // "Store-Preise" (1.5.0): the price column, saving and sort follow the Xbox Store; counts and filters keep the key prices.
+  const storeMode = chip === 'store';
+  const viewFacts = useMemo(
+    () =>
+      storeMode
+        ? (Object.fromEntries(
+            items.map(item => [item.id, storeFacts(badges[item.id] ?? item.price_badge, alerts[item.id], basis, surcharge, targetCountry)]),
+          ) as Record<string, RowFacts>)
+        : facts,
+    [storeMode, items, badges, alerts, basis, surcharge, targetCountry, facts],
+  );
+  const visible = sortWishlist(matching, viewFacts, sort);
   // Page by page (0.9.1), like the log; a list that shrank shows its last page.
   const page = Math.min(view.page, pageCount(visible.length, view.perPage));
   const shown = visible.slice((page - 1) * view.perPage, page * view.perPage);
@@ -414,6 +413,7 @@ export default function Wishlist({
     alle: items.length,
     ziel: reachedCount,
     welt: all.filter(row => matchesChip(row.facts, 'welt')).length,
+    store: all.filter(row => matchesChip(row.facts, 'store')).length,
     offen: items.length - priced,
     pause: items.filter(item => item.paused).length,
   };
@@ -437,45 +437,20 @@ export default function Wishlist({
       ? `Tiefster aktivierbarer Gesamtpreis mit geschätzten Gebühren · ${targetLabel}`
       : `Tiefster aktivierbarer Grundpreis · ${targetLabel}`;
   const code = targetCountry?.toUpperCase() ?? '';
-  const priceLabel = code ? `Preis ${code}` : 'Preis';
+  const priceLabel = storeMode ? `Xbox Store${code ? ` ${code}` : ''}` : code ? `Preis ${code}` : 'Preis';
   const mode = openMode(opener);
   const order = visibleColumns(columnOrder(columns), hidden, mode);
-  const headers: Record<WishlistColumn, ReactNode> = {
-    game: (
-      <SortHeader key="game" id="title" className="c-game" sort={sort} onSort={sortBy}>
-        Spiel
-      </SortHeader>
-    ),
-    price: (
-      <SortHeader key="price" id="price" className="c-de" sort={sort} onSort={sortBy} right>
-        {priceLabel}
-      </SortHeader>
-    ),
-    world: (
-      <SortHeader key="world" id="world" className="c-world" sort={sort} onSort={sortBy}>
-        Preis VPN
-      </SortHeader>
-    ),
-    best: (
-      <SortHeader key="best" id="best" className="c-best" sort={sort} onSort={sortBy} right>
-        Bestpreis
-      </SortHeader>
-    ),
-    save: (
-      <SortHeader key="save" id="save" className="c-save" sort={sort} onSort={sortBy} right>
-        Ersparnis
-      </SortHeader>
-    ),
-    target: (
-      <SortHeader key="target" id="target" className="c-target" sort={sort} onSort={sortBy} right>
-        Ziel
-      </SortHeader>
-    ),
-    status: (
-      <SortHeader key="status" id="status" className="c-status" sort={sort} onSort={sortBy}>
-        Status
-      </SortHeader>
-    ),
+  const sortable: Partial<Record<WishlistColumn, { value: SortKey; label: string; className: string; right?: boolean }>> = {
+    game: { value: 'title', label: 'Spiel', className: 'c-game' },
+    price: { value: 'price', label: priceLabel, className: 'c-de', right: true },
+    world: { value: 'world', label: 'Preis VPN', className: 'c-world' },
+    best: { value: 'best', label: 'Bestpreis', className: 'c-best', right: true },
+    save: { value: 'save', label: 'Ersparnis', className: 'c-save', right: true },
+    target: { value: 'target', label: 'Ziel', className: 'c-target', right: true },
+    status: { value: 'status', label: 'Status', className: 'c-status' },
+  };
+  const sortOptions = order.flatMap(column => sortable[column] ?? []);
+  const headers: Partial<Record<WishlistColumn, ReactNode>> = {
     trend: (
       <th key="trend" className="no-sort c-trend">
         14 Tage
@@ -487,6 +462,26 @@ export default function Wishlist({
       </th>
     ),
   };
+
+  for (const column of order) {
+    const option = sortable[column];
+    if (option)
+      headers[column] = (
+        <SortHeader key={column} id={option.value} className={option.className} sort={sort} onSort={sortBy} right={option.right}>
+          {option.label}
+        </SortHeader>
+      );
+  }
+  const chips = [];
+  if (chip !== 'alle') chips.push({ id: 'show', label: chipLabels.find(([id]) => id === chip)![1], remove: () => setChip('alle') });
+  if (basis === 'estimate') chips.push({ id: 'basis', label: 'Mit Gebühren', remove: () => chooseBasis('base') });
+  chips.push(...filters.chips, ...selectionChips('shop', shopSelection));
+  function resetFilters() {
+    setChip('alle');
+    chooseBasis('base');
+    filters.reset();
+    chooseShops([]);
+  }
 
   const dialogs = (
     <>
@@ -556,43 +551,61 @@ export default function Wishlist({
           <Button onClick={() => void load()}>Liste erneut laden</Button>
         </Notice>
       )}
-      <Panel aria-label="Spiele">
+      <Panel aria-label="Spiele" className="wl-panel">
         <PanelHead>
-          <Seg
-            label="Filter"
-            wrap
-            value={chip}
-            onChange={setChip}
-            options={chipLabels
-              .filter(([id]) => id !== 'pause' || (ready ? chipCounts.pause > 0 : hadPaused) || chip === 'pause')
-              .map(([id, label]) => ({ value: id, label, count: ready ? chipCounts[id] : null, disabled: !ready }))}
-          />
-          {ready && tagsInUse.length > 0 && <TagFilter tags={tagsInUse} chosen={activeTags} onChange={chooseTags} />}
-          {/* Prices, filter and page size stay together: on a narrow line they move to the next one as a group (1.3.0). */}
-          <span className="wl-tools">
-            <Seg
-              className="wl-basis"
-              label="Preise"
-              value={basis}
-              onChange={chooseBasis}
-              options={[
-                { value: 'base', label: 'Ohne Gebühren' },
-                { value: 'estimate', label: 'Mit Gebühren' },
-              ]}
+          <Field icon="search" className="filter-search">
+            <input
+              type="search"
+              placeholder="Spiel oder Shop filtern …"
+              aria-label="Liste filtern"
+              value={filter}
+              maxLength={200}
+              onChange={event => filterList(event.target.value)}
+              disabled={!ready || items.length === 0}
             />
-            <Field icon="search" className="wl-q">
-              <input
-                type="search"
-                placeholder="Spiel oder Shop filtern …"
-                aria-label="Liste filtern"
-                value={filter}
-                maxLength={200}
-                onChange={event => filterList(event.target.value)}
-                disabled={!ready || items.length === 0}
-              />
-            </Field>
-            <PageSize value={view.perPage} onChange={view.setPerPage} />
-          </span>
+          </Field>
+          <FilterPanel page="Wunschliste" results={visible.length} chips={chips} reset={resetFilters}>
+            <div className="wl-card-sort">
+              <RadioList<SortKey>
+                title="Sortieren"
+                hint="Auf dem Handy statt der Spaltenköpfe"
+                value={sort.key}
+                onChange={sortBy}
+                options={[{ value: 'added', label: 'Hinzugefügt' }, ...sortOptions]}
+              >
+                <RadioGroup
+                  segments
+                  title="Reihenfolge"
+                  value={sort.dir}
+                  onChange={dir => saveSort({ ...sort, dir })}
+                  options={[
+                    { value: 'asc', label: 'Aufsteigend' },
+                    { value: 'desc', label: 'Absteigend' },
+                  ]}
+                />
+              </RadioList>
+            </div>
+            <RadioList
+              title="Anzeigen"
+              value={chip}
+              onChange={setChip}
+              options={chipLabels
+                .filter(([id]) => id !== 'pause' || (ready ? hasPaused : hadPaused) || chip === 'pause')
+                .map(([value, label]) => ({
+                  value,
+                  label,
+                  count: chipCounts[value],
+                  detail: value === 'store' ? 'nur Spiele mit aktuellem Xbox-Store-Preis' : undefined,
+                }))}
+            />
+            <FilterSection title="Preise" kind="Ein/Aus">
+              <Switch aria-label="Gebühren einrechnen" checked={basis === 'estimate'} onChange={checked => chooseBasis(checked ? 'estimate' : 'base')}>
+                Gebühren einrechnen<small>Geschätzte Shop-Gebühren zum Key-Preis addieren</small>
+              </Switch>
+            </FilterSection>
+            {filters.sections}
+            <CheckList title="Günstigster Shop" hint={shopSelection.options.length ? undefined : 'Keine Shop-Preise verfügbar'} {...shopSelection} />
+          </FilterPanel>
         </PanelHead>
         <Inset className="table-wrap wl-wrap">
           {loading ? (
@@ -634,7 +647,8 @@ export default function Wishlist({
                       key={item.id}
                       item={item}
                       badge={badges[item.id] ?? item.price_badge}
-                      facts={facts[item.id]}
+                      facts={viewFacts[item.id]}
+                      storeMode={storeMode}
                       columns={order}
                       mode={mode}
                       arrows={arrows === 'rating' ? 'rating' : 'price'}
@@ -655,7 +669,7 @@ export default function Wishlist({
             </>
           )}
         </Inset>
-        {ready && visible.length > 0 && <Pager label="Wunschliste" total={visible.length} page={page} perPage={view.perPage} onPage={view.setPage} />}
+        {ready && <Pager label="Wunschliste" total={visible.length} page={page} perPage={view.perPage} onPage={view.setPage} onPerPage={view.setPerPage} />}
       </Panel>
       {ready && (
         <FirstSteps

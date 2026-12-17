@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { AlertEvent, WishlistItem } from '../api';
-import { Button, Cover, EmptyState, Field, IconButton, Icon, Inset, Label, Notice, PageHeading, Panel, PanelHead, Reg, Seg, formatPrice } from '../components';
+import { Button, Cover, EmptyState, IconButton, Icon, Inset, Label, Notice, PageHeading, Panel, PanelHead, Reg, Seg, formatPrice } from '../components';
 import { usePolled } from '../usePolled';
 import { notifyError } from '../notify';
 import type { Rule } from './PriceAlerts';
 import WishlistKpis from './WishlistKpis';
-import TagFilter, { hasTags, usedTags } from './TagFilter';
+import { useWishFilters } from './TagFilter';
+import { FilterPanel, RadioList } from '../ui/FilterPanel';
 import { itemName, platformName } from './catalog-ui';
 import { OUTLOOK_DAYS } from './price-outlook';
 import { RADAR_BASIS_KEY, VERDICTS, changeOver, percent, radarFacts, storedBasis, verdictLabel } from './radar-model';
 import type { RadarBasis, RadarFacts, RadarView, Verdict } from './radar-model';
+import { countryData, regionCode } from './regions';
+import { openMode } from './wishlist-columns';
+import type { OpenMode } from './wishlist-columns';
+import { SaleFlag } from './WishFlags';
 
 // Preisradar (1.4.0), the start page: a dashboard over every wished game. The wishlist's four tiles, the games to buy now,
 // where today's price stands in its 90-day range (grouped by recommendation), the share of each recommendation and the
@@ -20,6 +26,8 @@ interface Props {
   targetLabel: string;
   /** "Mit VPN günstiger" counts the VPN surcharge like the wishlist (1.3.1). */
   surcharge?: boolean;
+  /** What opens a game (settings "Detailseite öffnen über", 1.5.0): the details button, the title or the cover, as in the wishlist. */
+  opener?: string | null;
   onOpen: (item: WishlistItem) => void;
   onOpenWishlist: () => void;
   /** The price history, read by the app for this page and the navigation count (null while loading). */
@@ -32,10 +40,7 @@ interface Props {
 
 /** The price history changes with new observations only; the list and the spans are read again every five minutes. */
 const RADAR_POLL_MS = 5 * 60_000;
-const TAGS_KEY = 'keyhunter.radar.tags';
-const PRIORITY_KEY = 'keyhunter.radar.priority';
 const PERIOD_KEY = 'keyhunter.radar.period';
-type PriorityFilter = 'all' | 'normal' | 'low' | 'lowest';
 type Period = '7' | '30' | '90';
 const read = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
   try {
@@ -63,6 +68,48 @@ interface Entry {
   item: WishlistItem;
   facts: RadarFacts | null;
 }
+
+/** Region of today's price on the chosen basis (1.5.0): the target-country key, or on "Bestpreis" the cheaper of it and the VPN price. */
+function priceRegion(item: WishlistItem, basis: RadarBasis): string | null {
+  const badge = item.price_badge;
+  const home = badge?.state === 'price' && !badge.stale && badge.cents !== null ? { cents: badge.cents, region: badge.region ?? null } : null;
+  const world = badge?.world ?? null;
+  if (basis === 'home') return home?.region ?? null;
+  return world && (!home || world.cents < home.cents) ? world.region : (home?.region ?? null);
+}
+/** The flag of a region, the target country marked as home; nothing without a region. */
+function Flag({ region, code }: { region: string | null | undefined; code: string }) {
+  if (!region?.trim()) return null;
+  const reg = regionCode(region);
+  return <Reg code={reg} home={reg === code} title={countryData(region).name} />;
+}
+
+/** The parts of a game that may open it, as the setting says: only one of them is a button (1.5.0, like the wishlist). */
+function Opener({ mode, name, onOpen, children }: { mode: OpenMode; name: string; onOpen: () => void; children: { cover: ReactNode; title: ReactNode } }) {
+  return (
+    <>
+      {mode === 'cover' ? (
+        <button type="button" className="cover-open" aria-label={`Details zu ${name}`} title="Details öffnen" onClick={onOpen}>
+          {children.cover}
+        </button>
+      ) : (
+        children.cover
+      )}
+      {mode === 'title' ? (
+        <button type="button" className="title-open" title="Details öffnen" onClick={onOpen}>
+          {children.title}
+        </button>
+      ) : (
+        children.title
+      )}
+    </>
+  );
+}
+const DetailsButton = ({ name, onOpen }: { name: string; onOpen: () => void }) => (
+  <IconButton label={`Details zu ${name}`} className="rd-open" onClick={onOpen}>
+    <Icon name="details" />
+  </IconButton>
+);
 
 /** The marker of a recommendation: its own shape, so it never depends on colour alone. */
 function Mark({ verdict, className = '', left }: { verdict: Verdict; className?: string; left?: string }) {
@@ -107,7 +154,7 @@ function Spark({ facts, verdict }: { facts: RadarFacts; verdict: Verdict }) {
   );
 }
 
-function BuyTile({ entry, code, onOpen }: { entry: Entry; code: string; onOpen: () => void }) {
+function BuyTile({ entry, code, mode, onOpen }: { entry: Entry; code: string; mode: OpenMode; onOpen: () => void }) {
   const { item, facts } = entry;
   const name = itemName(item);
   const badge = item.price_badge;
@@ -118,14 +165,21 @@ function BuyTile({ entry, code, onOpen }: { entry: Entry; code: string; onOpen: 
   return (
     <article className="rd-tile" aria-label={name}>
       <div className="rd-tile-head">
-        <Cover src={item.game?.cover_url} title={name} />
-        <div className="rd-tile-name">
-          <b>{name}</b>
-          <small>{platformName(item.platform_id)}</small>
-        </div>
-        <IconButton label={`Details zu ${name}`} onClick={onOpen}>
-          <Icon name="details" />
-        </IconButton>
+        <Opener mode={mode} name={name} onOpen={onOpen}>
+          {{
+            cover: <Cover src={item.game?.cover_url} title={name} />,
+            title: (
+              <span className="rd-tile-name">
+                <span className="rd-name-line">
+                  <b>{name}</b>
+                  <SaleFlag badge={badge} />
+                </span>
+                <small>{platformName(item.platform_id)}</small>
+              </span>
+            ),
+          }}
+        </Opener>
+        {mode === 'button' && <DetailsButton name={name} onOpen={onOpen} />}
       </div>
       {outlook && facts?.now != null && (
         <div className="rd-tile-big">
@@ -137,12 +191,12 @@ function BuyTile({ entry, code, onOpen }: { entry: Entry; code: string; onOpen: 
       <div className="rd-tile-prices">
         <span>
           <Label>Preis {code}</Label>
-          {badge?.region && <Reg code={badge.region} />}
+          {home !== null && <Flag region={badge?.region} code={code} />}
           <b>{home !== null && home !== undefined ? money(home) : '–'}</b>
         </span>
         <span>
           <Label>Preis VPN</Label>
-          {world?.region && <Reg code={world.region} />}
+          {world && <Flag region={world.region} code={code} />}
           <b className="world">{world ? money(world.cents) : '–'}</b>
         </span>
       </div>
@@ -152,24 +206,28 @@ function BuyTile({ entry, code, onOpen }: { entry: Entry; code: string; onOpen: 
 }
 
 /** One game in the Preislage: today's price within its own 90-day range, the usual price as a tick. */
-function RangeRow({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
+function RangeRow({ entry, code, basis, mode, onOpen }: { entry: Entry; code: string; basis: RadarBasis; mode: OpenMode; onOpen: () => void }) {
   const { item, facts } = entry;
   const name = itemName(item);
+  const open = mode === 'button' && <DetailsButton name={name} onOpen={onOpen} />;
   const verdict = facts?.judgement?.verdict ?? 'few';
   const outlook = facts?.result?.kind === 'outlook' ? facts.result.outlook : null;
   const values = facts?.daily.filter((cents): cents is number => cents !== null) ?? [];
   const title = (
-    <button type="button" className="rd-row-name" onClick={onOpen} title={facts?.judgement?.reason}>
-      <Cover size="xs" src={item.game?.cover_url} title={name} />
-      <b>{name}</b>
-    </button>
+    <span className="rd-row-name" title={facts?.judgement?.reason}>
+      <Opener mode={mode} name={name} onOpen={onOpen}>
+        {{ cover: <Cover size="xs" src={item.game?.cover_url} title={name} />, title: <b>{name}</b> }}
+      </Opener>
+      <SaleFlag badge={item.price_badge} />
+    </span>
   );
   if (!outlook || facts?.now == null || !values.length)
     return (
-      <li className="rd-row">
+      <li className={`rd-row${open ? ' with-open' : ''}`}>
         {title}
         <span className="rd-track rd-track-none">{facts?.judgement?.reason ?? 'Noch kein Preis.'}</span>
         <span className="rd-row-value faint">–</span>
+        {open}
       </li>
     );
   const lo = Math.min(...values, facts.now),
@@ -178,7 +236,7 @@ function RangeRow({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
   const share = (facts.now - outlook.usual) / outlook.usual;
   const trend = outlook.perWeek === null || Math.abs(outlook.perWeek) < 0.015 ? 'flat' : outlook.perWeek < 0 ? 'falling' : 'rising';
   return (
-    <li className="rd-row">
+    <li className={`rd-row${open ? ' with-open' : ''}`}>
       {title}
       <span
         className="rd-track"
@@ -194,16 +252,29 @@ function RangeRow({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
         <small className="rd-hi">{money(hi)}</small>
       </span>
       <span className={`rd-row-value${share <= -0.1 ? ' good' : share >= 0.05 ? ' bad' : ''}`}>
+        <Flag region={priceRegion(item, basis)} code={code} />
         {percent(share)}
         <span className={`rd-trend ${trend}`} title={trend === 'flat' ? 'Trend: kaum Bewegung' : trend === 'falling' ? 'Trend: fallend' : 'Trend: steigend'}>
           <Icon name="arrow" size={12} />
         </span>
       </span>
+      {open}
     </li>
   );
 }
 
-export default function Radar({ targetCountry, targetLabel, surcharge = true, radar: polled, radarError, onOpen, onOpenWishlist, onCountChange }: Props) {
+export default function Radar({
+  targetCountry,
+  targetLabel,
+  surcharge = true,
+  opener,
+  radar: polled,
+  radarError,
+  onOpen,
+  onOpenWishlist,
+  onCountChange,
+}: Props) {
+  const mode = openMode(opener);
   // A history of another target country (the country changed, its new read failed) recommends nothing.
   const radar = polled && (!targetCountry || polled.target_country.toUpperCase() === targetCountry.toUpperCase()) ? polled : null;
   const [items, setItems] = useState<WishlistItem[] | null>(null);
@@ -211,17 +282,8 @@ export default function Radar({ targetCountry, targetLabel, surcharge = true, ra
   const [alerts, setAlerts] = useState<Record<string, Rule>>({});
   const [events, setEvents] = useState<AlertEvent[] | null>(null);
   const [basis, setBasis] = useState<RadarBasis>(storedBasis);
-  const [priority, setPriority] = useState<PriorityFilter>(() => read(PRIORITY_KEY, ['all', 'normal', 'low', 'lowest'] as const, 'all'));
   const [period, setPeriod] = useState<Period>(() => read(PERIOD_KEY, ['7', '30', '90'] as const, '30'));
   const [focus, setFocus] = useState<Verdict | null>(null);
-  const [chosenTags, setChosenTags] = useState<number[]>(() => {
-    try {
-      const stored: unknown = JSON.parse(localStorage.getItem(TAGS_KEY) ?? '[]');
-      return Array.isArray(stored) ? stored.filter((id): id is number => Number.isInteger(id)) : [];
-    } catch {
-      return [];
-    }
-  });
   usePolled<WishlistItem[]>('/wishlist', {
     every: RADAR_POLL_MS,
     retry: RADAR_POLL_MS,
@@ -257,9 +319,8 @@ export default function Radar({ targetCountry, targetLabel, surcharge = true, ra
     if (ready) onCountChange(buys);
   }, [ready, buys, onCountChange]);
 
-  const tagsInUse = useMemo(() => usedTags(items ?? []), [items]);
-  const activeTags = chosenTags.filter(id => tagsInUse.some(tag => tag.id === id));
-  const shown = entries.filter(({ item }) => hasTags(item, activeTags) && (priority === 'all' || (item.priority ?? 'normal') === priority));
+  const filters = useWishFilters('radar', items);
+  const shown = entries.filter(({ item }) => filters.matches(item));
   const judged = shown.filter(entry => entry.facts?.judgement);
   const byVerdict = (verdict: Verdict) =>
     judged
@@ -280,43 +341,40 @@ export default function Radar({ targetCountry, targetLabel, surcharge = true, ra
     setBasis(value);
     store(RADAR_BASIS_KEY, value);
   };
-  const choosePriority = (value: PriorityFilter) => {
-    setPriority(value);
-    store(PRIORITY_KEY, value);
-  };
   const choosePeriod = (value: Period) => {
     setPeriod(value);
     store(PERIOD_KEY, value);
   };
-  const chooseTags = (next: number[]) => {
-    setChosenTags(next);
-    store(TAGS_KEY, JSON.stringify(next));
-  };
+  const homeLabel = code ? `Preis ${code}` : 'Preis Zielland';
+  const chips = [...filters.chips];
+  if (basis === 'home') chips.unshift({ id: 'basis', label: homeLabel, remove: () => chooseBasis('best') });
 
   const sub = !ready
     ? waiting
     : `${count(items.length)} ${items.length === 1 ? 'Spiel' : 'Spiele'} · ${targetCountry ? `Zielland ${targetLabel}` : 'Kein Zielland gewählt'} · ${stand(radar.now)}`;
   const tools = ready && items.length > 0 && (
-    <>
-      <Seg
-        label="Preisbasis"
+    <FilterPanel
+      page="Preisradar"
+      results={shown.length}
+      chips={chips}
+      reset={() => {
+        chooseBasis('best');
+        filters.reset();
+      }}
+    >
+      <RadioList
+        segments
+        title="Preisbasis"
+        hint="Welcher Preis bewertet wird: weltweit günstigster oder der fürs Zielland"
         value={basis}
         onChange={chooseBasis}
         options={[
           { value: 'best', label: 'Bestpreis' },
-          { value: 'home', label: code ? `Preis ${code}` : 'Preis Zielland' },
+          { value: 'home', label: homeLabel },
         ]}
       />
-      {tagsInUse.length > 0 && <TagFilter tags={tagsInUse} chosen={activeTags} onChange={chooseTags} />}
-      <Field className="rd-priority">
-        <select aria-label="Nach Priorität filtern" value={priority} onChange={event => choosePriority(event.target.value as PriorityFilter)}>
-          <option value="all">Alle Prioritäten</option>
-          <option value="normal">Priorität normal</option>
-          <option value="low">Priorität niedrig</option>
-          <option value="lowest">Priorität sehr niedrig</option>
-        </select>
-      </Field>
-    </>
+      {filters.sections}
+    </FilterPanel>
   );
 
   return (
@@ -388,7 +446,7 @@ export default function Radar({ targetCountry, targetLabel, surcharge = true, ra
             ) : tiles.length ? (
               <div className="rd-tiles">
                 {tiles.map(entry => (
-                  <BuyTile key={entry.item.id} entry={entry} code={code || 'Ziel'} onOpen={() => onOpen(entry.item)} />
+                  <BuyTile key={entry.item.id} entry={entry} code={code || 'Ziel'} mode={mode} onOpen={() => onOpen(entry.item)} />
                 ))}
               </div>
             ) : (
@@ -430,7 +488,7 @@ export default function Radar({ targetCountry, targetLabel, surcharge = true, ra
                         </div>
                         <ul>
                           {list.map(entry => (
-                            <RangeRow key={entry.item.id} entry={entry} onOpen={() => onOpen(entry.item)} />
+                            <RangeRow key={entry.item.id} entry={entry} code={code} basis={basis} mode={mode} onOpen={() => onOpen(entry.item)} />
                           ))}
                         </ul>
                       </section>
@@ -502,14 +560,21 @@ export default function Radar({ targetCountry, targetLabel, surcharge = true, ra
                   {moves.length ? (
                     <ol className="rd-moves">
                       {moves.map(({ entry, change }) => (
-                        <li key={entry.item.id}>
-                          <button type="button" onClick={() => onOpen(entry.item)}>
-                            {itemName(entry.item)}
-                          </button>
+                        <li key={entry.item.id} className={mode === 'button' ? 'with-open' : undefined}>
+                          <span className="rd-move-name">
+                            <Flag region={priceRegion(entry.item, basis)} code={code} />
+                            <Opener mode={mode} name={itemName(entry.item)} onOpen={() => onOpen(entry.item)}>
+                              {{
+                                cover: mode === 'cover' ? <Cover size="xs" src={entry.item.game?.cover_url} title={itemName(entry.item)} /> : null,
+                                title: <span className="rd-move-title">{itemName(entry.item)}</span>,
+                              }}
+                            </Opener>
+                          </span>
                           <span className="rd-bar" aria-hidden="true">
                             <i className={change < 0 ? 'down' : 'up'} style={{ width: `${(Math.abs(change) / biggest) * 50}%` }} />
                           </span>
                           <span className={`mono ${change < 0 ? 'good' : 'bad'}`}>{percent(change)}</span>
+                          {mode === 'button' && <DetailsButton name={itemName(entry.item)} onOpen={() => onOpen(entry.item)} />}
                         </li>
                       ))}
                     </ol>

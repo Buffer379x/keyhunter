@@ -1,9 +1,11 @@
 import { useCallback, useState } from 'react';
 import { api, CART_CHANGED } from '../api';
 import type { LibraryItem, WishlistItem } from '../api';
-import { Button, ConfirmDialog, Cover, EmptyState, Field, Icon, IconButton, Inset, Notice, PageHeading, Panel, PanelHead, Seg } from '../components';
+import { Button, ConfirmDialog, Cover, EmptyState, Field, Icon, IconButton, Inset, Notice, PageHeading, Panel, PanelHead } from '../components';
 import { DlcTag, itemName, platformName } from './catalog-ui';
 import CatalogSearch from './CatalogSearch';
+import { CheckList, FilterPanel, RadioList, selectionChips } from '../ui/FilterPanel';
+import { numericId, useSelection } from './filter-selection';
 import { libraryItems } from './library-sort';
 import { notify, notifyError } from '../notify';
 import { usePolled } from '../usePolled';
@@ -54,23 +56,23 @@ export default function Library({ addOpen, onAddOpen, onRestored, onOpenWishlist
   const [error, setError] = useState('');
   /** The cover buttons (restore, delete) only show after the lock in the page head is opened; every visit starts locked. */
   const [unlocked, setUnlocked] = useState(false);
-  const [system, setSystem] = useState(() => stored('keyhunter.library.system', 'all'));
+  const [selectedSystems, chooseSystems] = useSelection('keyhunter.library.system', numericId);
   // A–Z is the default (0.6.5); a new key, so the earlier default "Zuletzt gekauft" does not stick.
   const [sort, setSort] = useState<Order>(() => (stored(SORT_KEY, 'name') === 'added' ? 'added' : 'name'));
   const [view, setView] = useState<View>(() => (stored(VIEW_KEY, 'tiles') === 'rows' ? 'rows' : 'tiles'));
   /** Full-text filter of the tiles and the list (0.9.0): title, edition and system; empty shows everything. */
   const [query, setQuery] = useState('');
   const systems = [...new Set(items.map(item => item.platform_id))].sort((a, b) => platformName(a).localeCompare(platformName(b), 'de'));
-  const activeSystem = system === 'all' || systems.some(id => String(id) === system) ? system : 'all';
+  const systemSelection = {
+    options: systems.map(value => ({ value, label: platformName(value), count: items.filter(item => item.platform_id === value).length })),
+    chosen: selectedSystems.filter(id => systems.includes(id)),
+    onChange: chooseSystems,
+  };
   const words = fold(query).split(/\s+/).filter(Boolean);
-  const visible = libraryItems(items, activeSystem, sort).filter(item => {
+  const visible = libraryItems(items, systemSelection.chosen, sort).filter(item => {
     const text = fold(`${itemName(item)} ${platformName(item.platform_id)}`);
     return words.every(word => text.includes(word));
   });
-  const filter = (value: string) => {
-    setSystem(value);
-    store('keyhunter.library.system', value);
-  };
   const order = (value: Order) => {
     setSort(value);
     store(SORT_KEY, value);
@@ -89,7 +91,7 @@ export default function Library({ addOpen, onAddOpen, onRestored, onOpenWishlist
       setItems(rows);
       onCountChange(rows.length);
     }
-    if (activeSystem !== 'all' && activeSystem !== String(entry.platform_id)) filter('all');
+    if (systemSelection.chosen.length && !systemSelection.chosen.includes(entry.platform_id)) chooseSystems([]);
     notify(created ? `${itemName(entry)} ist jetzt in der Bibliothek.` : `${itemName(entry)} ist bereits in der Bibliothek.`);
   }
 
@@ -194,25 +196,7 @@ export default function Library({ addOpen, onAddOpen, onRestored, onOpenWishlist
           <Panel aria-label="Gekaufte Spiele" className="lib-panel">
             {items.length > 0 && (
               <PanelHead className="lib-tools-row">
-                <Seg
-                  label="Bibliothek sortieren"
-                  value={sort}
-                  onChange={order}
-                  options={[
-                    { value: 'name', label: 'A–Z' },
-                    { value: 'added', label: 'Zuletzt gekauft' },
-                  ]}
-                />
-                <div className="seg lib-view" role="group" aria-label="Ansicht">
-                  <button type="button" aria-pressed={view === 'tiles'} aria-label="Kacheln" title="Kacheln" onClick={() => show('tiles')}>
-                    <Icon name="tiles" size={15} />
-                  </button>
-                  <button type="button" aria-pressed={view === 'rows'} aria-label="Liste" title="Liste" onClick={() => show('rows')}>
-                    <Icon name="rows" size={15} />
-                  </button>
-                </div>
-                <span className="spacer" />
-                <Field icon="search" className="lib-q">
+                <Field icon="search" className="filter-search">
                   <input
                     type="search"
                     placeholder="Bibliothek filtern …"
@@ -222,14 +206,34 @@ export default function Library({ addOpen, onAddOpen, onRestored, onOpenWishlist
                     onChange={event => setQuery(event.target.value)}
                   />
                 </Field>
-                <select className="lib-system" aria-label="Bibliothek nach System filtern" value={activeSystem} onChange={event => filter(event.target.value)}>
-                  <option value="all">Alle Systeme</option>
-                  {systems.map(id => (
-                    <option key={id} value={id}>
-                      {platformName(id)}
-                    </option>
-                  ))}
-                </select>
+                <FilterPanel
+                  title="Filter & Sortierung"
+                  page="Bibliothek"
+                  results={visible.length}
+                  chips={selectionChips('system', systemSelection)}
+                  reset={() => chooseSystems([])}
+                >
+                  <RadioList
+                    title="Sortieren"
+                    value={sort}
+                    onChange={order}
+                    options={[
+                      { value: 'name', label: 'A–Z' },
+                      { value: 'added', label: 'Zuletzt gekauft' },
+                    ]}
+                  />
+                  <CheckList title="System" hint="Nichts gewählt = alle" {...systemSelection} />
+                  <RadioList
+                    segments
+                    title="Ansicht"
+                    value={view}
+                    onChange={show}
+                    options={[
+                      { value: 'tiles', label: 'Kacheln' },
+                      { value: 'rows', label: 'Liste' },
+                    ]}
+                  />
+                </FilterPanel>
                 <IconButton
                   className={`lib-lock${unlocked ? ' open' : ''}`}
                   aria-pressed={unlocked}

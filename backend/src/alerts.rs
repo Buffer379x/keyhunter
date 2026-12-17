@@ -648,6 +648,7 @@ mod tests {
                 id: "one".into(),
                 cents: 2600,
                 seller: None,
+                ..Default::default()
             }],
             availability: crate::shops::Availability::InStock,
         };
@@ -879,6 +880,7 @@ mod tests {
                     id: "one".into(),
                     cents: 2600,
                     seller: None,
+                    ..Default::default()
                 }],
                 availability: crate::shops::Availability::InStock,
             };

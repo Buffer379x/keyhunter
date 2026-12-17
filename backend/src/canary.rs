@@ -18,7 +18,7 @@ fn targets(args: &[String]) -> Result<Vec<(Shop<'static>, Url)>> {
     for arg in args {
         let Some((shop, url)) = crate::shops::product_link(arg) else {
             bail!(
-                "{arg:?} is no product link of a supported shop (https://www.eneba.com/de/xbox-…-key-…, https://driffle.com/de/…-xbox-live-digital-…-p<number>)"
+                "{arg:?} is no product link of a supported shop (https://www.eneba.com/de/xbox-…-key-…, https://driffle.com/de/…-xbox-live-digital-…-p<number>, https://www.xbox.com/…/games/store/…/<id>)"
             );
         };
         if targets.iter().any(|(known, _)| *known == shop) {
@@ -42,6 +42,15 @@ fn announcement(targets: &[(Shop<'static>, Url)]) -> String {
         "KeyHunter parser canary. This contacts, with the user agent \"Keyhunter\", respecting robots.txt and the crawl delay:\n",
     );
     for (shop, url) in targets {
+        if *shop == Shop::Xbox {
+            // 1.5.0: no web page, the official catalog API for the market DE.
+            text.push_str(&format!(
+                "  {}: https://displaycatalog.mp.microsoft.com/v7.0/products (market DE) for {}\n",
+                shop.name(),
+                url
+            ));
+            continue;
+        }
         text.push_str(&format!(
             "  {}: https://{}/robots.txt and {}\n",
             shop.name(),
@@ -108,7 +117,8 @@ pub async fn run(args: &[String], consent: Option<&str>) -> Result<bool> {
     print!("{}", announcement(&targets));
     let mut all = true;
     for (shop, url) in &targets {
-        let (passed, text) = verdict(&shop.product(url).await);
+        // The Xbox Store is read for the market DE, the shops ignore the country.
+        let (passed, text) = verdict(&shop.product(url, "DE").await);
         all &= passed;
         println!("{}: {text}", shop.name());
     }

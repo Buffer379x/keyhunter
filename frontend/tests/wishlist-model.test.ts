@@ -4,6 +4,7 @@ import {
   addedTicks,
   alarmSentToday,
   cheaperKpi,
+  cheapestShops,
   fetchKpi,
   filterShops,
   matchesChip,
@@ -14,7 +15,7 @@ import {
   sparkHeights,
 } from '../src/features/wishlist-model.ts';
 import type { Row, TargetRule } from '../src/features/wishlist-model.ts';
-import type { FetchBudget, FetchShopStatus, PriceBadgeData, WishlistItem } from '../src/api.ts';
+import type { FetchBudget, FetchShopStatus, PriceBadgeData, StorePrice, WishlistItem } from '../src/api.ts';
 
 const item = (id: string, created_at = 1000, title = id): WishlistItem => ({
   id,
@@ -360,4 +361,27 @@ test('list filter: titles, and shop names keep the rows where that shop is cheap
   );
   assert.equal(matchesText(['Halo'], fees, 'Driffle', ['driffle']), false);
   assert.equal(matchesText(['Halo'], fees, 'Eneba', ['eneba']), true);
+});
+
+test('1.5.0: Store-Preise requires a current store observation on either key price basis', () => {
+  const store: StorePrice = { cents: 0, list_cents: 1299, until: 123, observed_at: 1, stale: false };
+  for (const basis of ['base', 'estimate'] as const) {
+    const matches = (price?: StorePrice | null) => matchesChip(rowFacts(badge(null, null, { store: price }), undefined, basis), 'store');
+    assert.equal(matches(store), true);
+    assert.equal(matches({ ...store, stale: true }), false);
+    assert.equal(matches(null), false);
+    assert.equal(matches(), false);
+  }
+  assert.equal(matchesChip(rowFacts(undefined, undefined), 'store'), false);
+});
+
+test('1.5.0: count a shop once per wish and only for the target or best price on this basis', () => {
+  const world = { cents: 1200, source: 'driffle', region: 'IN', observed_at: 1, fits_target: false, activation: 'unknown' as const };
+  const prices = badge(2000, null, { source: 'eneba', world });
+  const sources = (data: PriceBadgeData) => cheapestShops(rowFacts(data, undefined));
+  assert.deepEqual(sources(prices), ['eneba', 'driffle']);
+  assert.deepEqual(sources({ ...prices, cents: 1200 }), ['eneba']);
+  assert.deepEqual(sources({ ...prices, source: 'driffle' }), ['driffle']);
+  assert.deepEqual(sources(badge(null, null, { world })), ['driffle']);
+  assert.deepEqual(cheapestShops(rowFacts(prices, undefined, 'estimate')), []);
 });

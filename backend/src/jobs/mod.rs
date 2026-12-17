@@ -626,7 +626,8 @@ async fn execute(
                 let keys = wish.keys();
                 let known:Vec<String> = sqlx::query_scalar("SELECT url FROM shop_candidate WHERE source=? AND title_key IN (SELECT value FROM json_each(?))")
                     .bind(shop.id()).bind(serde_json::to_string(&keys)?).fetch_all(pool).await?;
-                shop.search_page(&keys, &known, job.search_page)
+                let country = offers::target(pool).await.unwrap_or_default();
+                shop.search_page(&keys, &known, job.search_page, &country)
                     .await
                     .map(Work::Search)
             }
@@ -638,7 +639,12 @@ async fn execute(
             .fetch_optional(pool)
             .await?;
         match raw.as_deref().and_then(|raw| shop.product_url(raw)) {
-            Some(url) => shop.product(&url).await.map(|p| Work::Product(Box::new(p))),
+            Some(url) => {
+                let country = offers::target(pool).await.unwrap_or_default();
+                shop.product(&url, &country)
+                    .await
+                    .map(|p| Work::Product(Box::new(p)))
+            }
             None if raw.is_none() || matches!(shop, Shop::Custom(_)) => Err(ShopError::NotFound),
             None => Err(ShopError::Denied),
         }
