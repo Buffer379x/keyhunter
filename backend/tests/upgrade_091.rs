@@ -307,6 +307,27 @@ async fn k13_k14_database_of_091_upgrades_to_the_current_schema_without_losing_a
             .await
             .unwrap();
     assert!(version >= 29, "{version}");
+    // 1.5.0 (migration 0036): the Xbox Store joins as a new source, with its settings, its state and a search for each
+    // open wish. Those rows are new; everything that was there stays as it was.
+    let xbox: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT COUNT(*) FROM source_settings WHERE id='xbox'),(SELECT COUNT(*) FROM shop_state WHERE source='xbox'),
+            (SELECT COUNT(*) FROM shop_job WHERE source='xbox' AND link_id IS NULL)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let open: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM wishlist_item WHERE state!='owned'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(xbox, (1, 1, open));
+    for statement in [
+        "DELETE FROM shop_job WHERE source='xbox'",
+        "DELETE FROM shop_state WHERE source='xbox'",
+        "DELETE FROM source_settings WHERE id='xbox'",
+    ] {
+        sqlx::query(statement).execute(&pool).await.unwrap();
+    }
     for (table, rows_before, cols) in &before {
         assert_eq!(&rows(&pool, table, cols).await, rows_before, "{table}");
     }

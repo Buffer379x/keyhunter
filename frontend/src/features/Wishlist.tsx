@@ -649,6 +649,7 @@ export default function Wishlist({
                       badge={badges[item.id] ?? item.price_badge}
                       facts={viewFacts[item.id]}
                       storeMode={storeMode}
+                      keyFacts={storeMode ? facts[item.id] : undefined}
                       columns={order}
                       mode={mode}
                       arrows={arrows === 'rating' ? 'rating' : 'price'}

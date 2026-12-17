@@ -185,8 +185,9 @@ export function filterShops(text: string, names: Record<string, string>): string
 
 /** Shops shown in the target and best price columns (1.5.0). Count a shared source once per game. */
 export function cheapestShops(facts: RowFacts): string[] {
-  const best = facts.best?.source;
-  const shops = facts.source ? [facts.source] : [];
+  // Only current prices: a last-known price is no cheapest shop (1.5.0).
+  const best = facts.best && !facts.best.stale ? facts.best.source : null;
+  const shops = facts.source && !facts.stale ? [facts.source] : [];
   if (best && best !== facts.source) shops.push(best);
   return shops;
 }

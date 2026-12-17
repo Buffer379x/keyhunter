@@ -34,18 +34,22 @@ test.beforeEach(async ({ page }) => {
 test('the list shows target price, INT price and saving by the market rule', async ({ page }) => {
   await targetCountry(page, 'DE');
   const forza = row(page, 'Forza Horizon 5');
-  await expect(forza.locator('.c-de')).toContainText('23,99');
+  // 1.5.0: the Xbox Store of Germany is the best price in DE (17,49 € instead of 69,99 €).
+  await expect(forza.locator('.c-de')).toContainText('17,49');
+  await expect(forza.locator('.c-de')).toContainText('Xbox Store');
   await expect(forza.locator('.c-world')).toContainText('12,99');
-  await expect(forza.locator('.c-save')).toContainText('11,00');
+  await expect(forza.locator('.c-save')).toContainText('4,50');
   await expect(forza.locator('.spark i')).toHaveCount(14);
-  await expect(forza).toContainText('3 Angebote');
+  await expect(forza).toContainText('4 Angebote');
 });
 
 test('FUNC-02: with an EU target country (AT) the current price, the trend and the history stay', async ({ page }) => {
   await targetCountry(page, 'AT');
   await expect(wishlistTable(page).locator('thead th.c-de')).toHaveText('Preis AT');
   const forza = row(page, 'Forza Horizon 5');
+  // 1.5.0: the German Xbox Store is no offer for Austria; its prices are dropped and the best EU key counts.
   await expect(forza.locator('.c-de')).toContainText('23,99');
+  await expect(forza.locator('.c-de')).not.toContainText('Xbox Store');
   await expect(forza.locator('.c-world')).toContainText('12,99');
   await expect(forza.locator('.c-save')).toContainText('11,00');
   await expect(forza.locator('.spark i')).toHaveCount(14);

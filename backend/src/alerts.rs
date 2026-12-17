@@ -279,7 +279,7 @@ async fn check(
         .bind(id).fetch_one(&mut *conn).await?;
     let wish = offers::Wish::from_parts(platform, title, payload);
     let estimate_settings: Vec<(String, i64)> = if rule.basis == "estimate" {
-        sqlx::query_as("SELECT id,fee_basis_points FROM source_settings WHERE kind='shop' AND enabled AND fee_estimation_enabled ORDER BY id")
+        sqlx::query_as("SELECT id,fee_basis_points FROM source_settings WHERE kind='shop' AND enabled AND fee_estimation_enabled AND id!='xbox' ORDER BY id")
             .fetch_all(&mut *conn).await?
     } else {
         vec![]

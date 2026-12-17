@@ -6,6 +6,8 @@ import { navTo, openFilters, saveSettings, signInToFixture } from '../helpers';
 // 1.5.0: the Xbox Store of the target country as an offer source with its discounts, the filter "Store-Preise" and the
 // Preisradar that opens games like the wishlist and shows flags. Seeded prices (no route mocks): Forza Horizon 5 at
 // 17,49 € instead of 69,99 €, Lichtungsfall 29,99 € instead of 99,99 €, Teststadt Chroniken 29,99 € without a discount.
+// The file name puts it first: fixture-prices.spec.ts switches the target country, which drops the store prices of the
+// old market for good (the fixture runs no shop workers that would read the store again).
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

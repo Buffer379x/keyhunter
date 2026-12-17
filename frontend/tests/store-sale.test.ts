@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { saleShort, saleText, storeSale } from '../src/features/store-sale.ts';
 import { wishFlags } from '../src/features/wish-pause.ts';
-import { rowFacts, storeFacts } from '../src/features/wishlist-model.ts';
+import { cheapestShops, rowFacts, storeFacts } from '../src/features/wishlist-model.ts';
 import type { PriceBadgeData } from '../src/api.ts';
 
 const NOW = Date.UTC(2026, 11, 17, 12);
@@ -58,4 +58,10 @@ test('1.5.0: Store-Preise shows the store price in Preis DE and keeps Bestpreis 
   // A stale or missing store price leaves the row as it is.
   assert.equal(storeFacts(badge({ ...store, stale: true }), null, 'base', true, 'DE').price, 2399);
   assert.equal(storeFacts(badge(null), null, 'base', true, 'DE').source, 'eneba');
+});
+
+test('1.5.0: a last-known price names no cheapest shop', () => {
+  const stale = { ...badge(null), stale: true, world: null };
+  assert.deepEqual(cheapestShops(rowFacts(stale, null, 'base', true)), []);
+  assert.deepEqual(cheapestShops(rowFacts({ ...badge(null), world: null }, null, 'base', true)), ['eneba']);
 });

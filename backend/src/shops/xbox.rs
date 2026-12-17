@@ -104,7 +104,15 @@ async fn get_json(url: Url) -> Result<Value, ShopError> {
                     .headers()
                     .get(reqwest::header::RETRY_AFTER)
                     .and_then(|v| v.to_str().ok())
-                    .and_then(|v| v.parse::<i64>().ok())
+                    .and_then(|v| {
+                        v.parse::<i64>().ok().or_else(|| {
+                            httpdate::parse_http_date(v).ok().map(|date| {
+                                date.duration_since(SystemTime::now())
+                                    .unwrap_or_default()
+                                    .as_secs() as i64
+                            })
+                        })
+                    })
                     .unwrap_or(900);
                 return Err(ShopError::Throttled(wait.clamp(60, 86400)));
             }
@@ -175,15 +183,22 @@ fn unix_now() -> i64 {
 }
 
 /// Seconds of an ISO time of the catalog ("2027-01-07T09:59:59.0000000Z", UTC); `None` for the "open end" years 9998
-/// and 9999 and for anything that is no such time.
+/// and 9999 and for anything that is no such time (only UTC, written with "Z", an optional fraction before it).
 fn time_of(value: &Value) -> Option<i64> {
     let raw = value.as_str()?.as_bytes();
-    if raw.len() < 19
+    if raw.len() < 20
         || raw[4] != b'-'
         || raw[7] != b'-'
         || raw[10] != b'T'
         || raw[13] != b':'
         || raw[16] != b':'
+        || raw.last() != Some(&b'Z')
+    {
+        return None;
+    }
+    let rest = &raw[19..raw.len() - 1];
+    if !(rest.is_empty()
+        || rest[0] == b'.' && rest.len() > 1 && rest[1..].iter().all(u8::is_ascii_digit))
     {
         return None;
     }
@@ -236,6 +251,19 @@ fn platforms(product: &Value) -> Vec<i64> {
     ids
 }
 
+/// The end of an offer's window: `Ok(None)` without one (missing, null or the catalog's open end in 9998/9999),
+/// `Err(())` for a value that is no time, so a malformed restriction never counts as unrestricted.
+fn window(value: &Value) -> Result<Option<i64>, ()> {
+    match value {
+        Value::Null => Ok(None),
+        Value::String(text) if text.starts_with("9998-") || text.starts_with("9999-") => Ok(None),
+        _ => time_of(value).map(Some).ok_or(()),
+    }
+}
+
+/// An SKU id longer than this is no catalog id; it is never copied (bounded work on odd answers).
+const MAX_SKU_ID: usize = 64;
+
 /// An offer of the store: a purchase for an Xbox console, without a membership condition, in force now.
 struct Offer {
     sku: String,
@@ -247,30 +275,45 @@ struct Offer {
 
 fn offers(product: &Value, now: i64) -> Vec<Offer> {
     let mut found = vec![];
+    // Every full SKU counts (the cheapest euro offer wins in `parse`); trials and odd ids never.
     for sku in product["DisplaySkuAvailabilities"]
         .as_array()
         .into_iter()
         .flatten()
     {
-        if sku["Sku"]["Properties"]["IsTrial"].as_bool() == Some(true) {
+        let trial = &sku["Sku"]["Properties"]["IsTrial"];
+        if !(trial.is_null() || trial.as_bool() == Some(false)) {
             continue;
         }
-        let sku_id = sku["Sku"]["SkuId"].as_str().unwrap_or_default().to_string();
+        let Some(sku_id) = sku["Sku"]["SkuId"]
+            .as_str()
+            .filter(|id| !id.is_empty() && id.len() <= MAX_SKU_ID)
+        else {
+            continue;
+        };
         for availability in sku["Availabilities"].as_array().into_iter().flatten() {
             let purchase = availability["Actions"]
                 .as_array()
                 .is_some_and(|actions| actions.iter().any(|a| a == "Purchase"));
-            let console = availability["Conditions"]["ClientConditions"]["AllowedPlatforms"]
-                .as_array()
-                .is_none_or(|all| all.iter().any(|p| p["PlatformName"] == "Windows.Xbox"));
+            let platforms = &availability["Conditions"]["ClientConditions"]["AllowedPlatforms"];
+            // No list: the offer holds on every platform; a list must name the console; anything else is malformed.
+            let console = platforms.is_null()
+                || platforms
+                    .as_array()
+                    .is_some_and(|all| all.iter().any(|p| p["PlatformName"] == "Windows.Xbox"));
             let conditions = &availability["Conditions"];
-            let started = time_of(&conditions["StartDate"]).is_none_or(|start| start <= now);
-            let running = time_of(&conditions["EndDate"]).is_none_or(|end| end > now);
+            let (Ok(start), Ok(end)) = (
+                window(&conditions["StartDate"]),
+                window(&conditions["EndDate"]),
+            ) else {
+                continue;
+            };
+            let remediation = &availability["RemediationRequired"];
             if !purchase
                 || !console
-                || availability["RemediationRequired"].as_bool() == Some(true)
-                || !started
-                || !running
+                || !(remediation.is_null() || remediation.as_bool() == Some(false))
+                || start.is_some_and(|start| start > now)
+                || end.is_some_and(|end| end <= now)
             {
                 continue;
             }
@@ -278,20 +321,24 @@ fn offers(product: &Value, now: i64) -> Vec<Offer> {
             let Some(list) = cents(&price["ListPrice"]) else {
                 continue;
             };
-            found.push(Offer {
-                sku: sku_id.clone(),
+            let currency = price["CurrencyCode"].as_str().unwrap_or_default();
+            // Keep only the cheapest offer per currency, so an answer with thousands of offers stays small.
+            let offer = Offer {
+                sku: sku_id.to_string(),
                 cents: list,
                 msrp: cents(&price["MSRP"]),
-                end: time_of(&conditions["EndDate"]),
-                currency: price["CurrencyCode"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .to_string(),
-            });
-        }
-        // The first full SKU is the product itself; further SKUs are other configurations.
-        if !found.is_empty() {
-            break;
+                end,
+                currency: currency.chars().take(3).collect(),
+            };
+            match found
+                .iter()
+                .position(|o: &Offer| o.currency == offer.currency)
+            {
+                Some(at) if found[at].cents <= offer.cents => {}
+                Some(at) => found[at] = offer,
+                None if found.len() < 8 => found.push(offer),
+                None => {}
+            }
         }
     }
     found
@@ -320,11 +367,7 @@ fn parse(product: &Value, market: &str, now: i64) -> Result<Product, ShopError> 
     let best = euro.iter().min_by_key(|o| o.cents);
     let offers = best
         .map(|best| {
-            let regular = euro
-                .iter()
-                .filter_map(|o| o.msrp)
-                .max()
-                .filter(|m| *m > best.cents);
+            let regular = best.msrp.filter(|m| *m > best.cents);
             vec![Quote {
                 id: best.sku.clone(),
                 cents: best.cents,
@@ -403,9 +446,11 @@ pub(super) async fn search_page(keys: &[String], country: &str) -> Result<Search
     })
 }
 
-/// Store ids of the search answer whose title starts with one of the keys (as whole words), games and add-ons only.
+/// Store ids of the search answer whose title starts with one of the keys (as whole words), games and add-ons only;
+/// only the exact titles when there are any.
 fn suggested(data: &Value, keys: &[String]) -> Vec<String> {
     let mut ids: Vec<String> = vec![];
+    let mut exact: Vec<String> = vec![];
     for product in data["Results"]
         .as_array()
         .into_iter()
@@ -422,6 +467,13 @@ fn suggested(data: &Value, keys: &[String]) -> Vec<String> {
             .any(|key| title == *key || title.starts_with(&format!("{key} ")));
         if valid_id(id)
             && matches!(product["Type"].as_str(), Some("Game" | "Durable"))
+            && keys.contains(&title)
+            && !exact.iter().any(|known| known.eq_ignore_ascii_case(id))
+        {
+            exact.push(id.to_ascii_uppercase());
+        }
+        if valid_id(id)
+            && matches!(product["Type"].as_str(), Some("Game" | "Durable"))
             && fits
             && !ids.iter().any(|known| known.eq_ignore_ascii_case(id))
         {
@@ -431,7 +483,10 @@ fn suggested(data: &Value, keys: &[String]) -> Vec<String> {
             break;
         }
     }
-    ids
+    // A product named exactly like the wish wins: the base game does not reserve its editions and add-ons, which
+    // would then be held for the wishes of those editions (one game per product, 1.1.4).
+    let exact: Vec<String> = exact.into_iter().filter(|id| ids.contains(id)).collect();
+    if exact.is_empty() { ids } else { exact }
 }
 
 #[cfg(test)]
@@ -535,6 +590,10 @@ mod tests {
         assert_eq!(time_of(&json!("2024-02-29T12:00:00Z")), Some(1_709_208_000));
         assert_eq!(time_of(&json!("9998-12-30T00:00:00.0000000Z")), None);
         assert_eq!(time_of(&json!("soon")), None);
+        // Only UTC: an offset or a missing zone is no catalog time.
+        assert_eq!(time_of(&json!("2027-01-07T09:59:59+01:00")), None);
+        assert_eq!(time_of(&json!("2027-01-07T09:59:59")), None);
+        assert_eq!(time_of(&json!("2027-01-07T09:59:59.Z")), None);
     }
 
     #[test]
@@ -579,5 +638,62 @@ mod tests {
             ["9MTLKM2DJMZ2", "9NKX70BBCDRN", "9PCR7TSM1S96"]
         );
         assert!(suggested(&answer, &["forza horizon 50".into()]).is_empty());
+        // The exact title wins: the base game (its keys name the standard edition) holds no edition or add-on.
+        assert_eq!(
+            suggested(
+                &answer,
+                &[
+                    "forza horizon 5".into(),
+                    "forza horizon 5 standard edition".into()
+                ]
+            ),
+            ["9NKX70BBCDRN"]
+        );
+    }
+
+    #[test]
+    fn every_sku_counts_and_the_cheapest_euro_offer_wins() {
+        let mut two = catalog("Game");
+        let mut dollars = two["DisplaySkuAvailabilities"][0].clone();
+        dollars["Sku"]["SkuId"] = json!("0001");
+        dollars["Availabilities"][0]["OrderManagementData"]["Price"]["CurrencyCode"] = json!("USD");
+        let mut cheaper = two["DisplaySkuAvailabilities"][0].clone();
+        cheaper["Sku"]["SkuId"] = json!("0020");
+        cheaper["Availabilities"][0]["OrderManagementData"]["Price"] =
+            json!({"CurrencyCode": "EUR", "ListPrice": 24.99, "MSRP": 59.99});
+        two["DisplaySkuAvailabilities"] =
+            json!([dollars, two["DisplaySkuAvailabilities"][0], cheaper]);
+        let quote = parse(&two, "DE", NOW).unwrap().offers.remove(0);
+        // Its own regular price, not the highest of all SKUs.
+        assert_eq!(
+            (quote.id.as_str(), quote.cents, quote.list_cents),
+            ("0020", 2499, Some(5999))
+        );
+    }
+
+    #[test]
+    fn malformed_restrictions_never_count_as_unrestricted() {
+        fn first(product: &mut Value) -> &mut Value {
+            &mut product["DisplaySkuAvailabilities"][0]["Availabilities"][0]
+        }
+        for (field, value) in [
+            ("EndDate", json!("2027-01-07T09:59:59+05:00")),
+            ("EndDate", json!("someday")),
+            ("StartDate", json!(17)),
+        ] {
+            let mut odd = catalog("Game");
+            first(&mut odd)["Conditions"][field] = value;
+            assert!(parse(&odd, "DE", NOW).unwrap().offers.is_empty(), "{field}");
+        }
+        let mut odd = catalog("Game");
+        first(&mut odd)["Conditions"]["ClientConditions"]["AllowedPlatforms"] =
+            json!("Windows.Xbox");
+        assert!(parse(&odd, "DE", NOW).unwrap().offers.is_empty());
+        let mut odd = catalog("Game");
+        odd["DisplaySkuAvailabilities"][0]["Sku"]["Properties"]["IsTrial"] = json!("true");
+        assert!(parse(&odd, "DE", NOW).unwrap().offers.is_empty());
+        let mut odd = catalog("Game");
+        odd["DisplaySkuAvailabilities"][0]["Sku"]["SkuId"] = json!("x".repeat(1000));
+        assert!(parse(&odd, "DE", NOW).unwrap().offers.is_empty());
     }
 }

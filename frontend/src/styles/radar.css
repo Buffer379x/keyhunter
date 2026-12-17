@@ -247,6 +247,13 @@
   min-width: 0;
   color: var(--text);
 }
+.rd-row-name .title-open {
+  display: block;
+  overflow: hidden;
+}
+.rd-row-name .title-open b {
+  display: block;
+}
 .rd-row-name b {
   font-weight: 500;
   font-size: var(--t-sm);

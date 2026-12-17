@@ -144,6 +144,22 @@ pub(super) async fn complete(
         // The lease was revoked or expired; another run owns the job now.
         return Ok(());
     }
+    // 1.5.0: a discount of the Xbox Store ends at a known time; the price is read again a minute after the end, not
+    // only at the next interval, so the regular price follows soon (until then the old price counts as stale).
+    if let Ok(Work::Product(product)) = &result
+        && let Some(end) = product
+            .offers
+            .iter()
+            .filter_map(|quote| quote.until)
+            .filter(|end| *end > t)
+            .min()
+    {
+        sqlx::query("UPDATE shop_job SET due=MIN(due,?) WHERE id=?")
+            .bind(end + 60)
+            .bind(job.id)
+            .execute(&mut *tx)
+            .await?;
+    }
 
     sqlx::query(
         "UPDATE shop_job SET checked_at=?,last_error=?,relevance=COALESCE(?,relevance),pace=COALESCE(?,pace) WHERE id=?",

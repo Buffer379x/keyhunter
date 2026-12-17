@@ -166,6 +166,7 @@ export default function WishlistRow({
   onOpen,
   onReview,
   storeMode = false,
+  keyFacts,
 }: {
   item: WishlistItem;
   badge?: PriceBadgeData;
@@ -189,18 +190,22 @@ export default function WishlistRow({
   onReview: () => void;
   /** Filter "Store-Preise" (1.5.0): Preis DE is the Xbox Store price, with its discount or "kein Rabatt". */
   storeMode?: boolean;
+  /** In store mode the row's facts of the key prices, for Preis VPN. */
+  keyFacts?: RowFacts;
 }) {
   const title = itemName(item);
   const world = facts.world;
   // A price DE that is only the last known one is no comparison (1.2.3): the cheapest region then shows plainly.
-  const worldCheaper = world !== null && (facts.price === null || facts.stale || world.cents < facts.price);
+  // "Store-Preise" (1.5.0): Preis VPN compares with the best key price of the target country, not with the store price.
+  const keys = keyFacts ?? facts;
+  const worldCheaper = world !== null && (keys.price === null || keys.stale || world.cents < keys.price);
   const reg = world ? regCode(world.region) : null;
   /** The target country itself is the cheapest worldwide: shown like every other region, only slightly highlighted. */
-  const homeCheapest = !worldCheaper && compare && world !== null && facts.price !== null;
+  const homeCheapest = !worldCheaper && compare && world !== null && keys.price !== null;
   // Under each price only the shop; both regions show as a flag (the target-country one since 1.2.3: it may be Europe or Global).
   const homeReg = facts.price !== null ? regCode(facts.region) : null;
   /** The green box names the key without VPN; on a tie the cheapest region may be another one at the same price (1.2.3). */
-  const boxReg = homeReg ?? reg;
+  const boxReg = (keys.price !== null ? regCode(keys.region) : null) ?? reg;
   /** "Bestpreis" (1.3.0): the cheaper of both prices with its region, shop and whether it needs a VPN. */
   const best = facts.best;
   const bestReg = best ? regCode(best.region) : null;

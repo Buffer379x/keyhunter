@@ -197,7 +197,10 @@ export default function OffersTab({
                 const speed = tempo(row.link.score);
                 // 1.5.0: the official Xbox Store of the target country, bought there without a key; its discount struck and as a pill.
                 const store = row.link.source === 'xbox';
-                const sale = store && row.quote ? storeSale({ cents: row.quote.base_cents, list_cents: row.quote.list_cents, until: row.quote.until }) : null;
+                const sale =
+                  store && row.quote && row.current
+                    ? storeSale({ cents: row.quote.base_cents, list_cents: row.quote.list_cents, until: row.quote.until })
+                    : null;
                 const cells: Record<OffersColumn, ReactNode> = {
                   shop: (
                     <td key="shop" className="c-shop">

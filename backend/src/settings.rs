@@ -313,12 +313,20 @@ pub(crate) async fn put_settings(
         .await?;
     if previous_country != input.target_country {
         // 1.5.0: the Xbox Store is read for the target country only. Its prices of the old country are no offer for the
-        // new one (another store needs an account there), so they are dropped until the store of the new country is read,
-        // which happens at once; the history keeps them under their market.
+        // new one (another store needs an account there), so they are dropped, also from the history (the EU market rule
+        // would count a German store price for Austria), and the store of the new country is read at once. A check still
+        // running loses its lease, so its answer for the old market is never stored.
         sqlx::query("UPDATE offer_link SET latest=NULL,observed_at=NULL,last_error=NULL WHERE source='xbox'")
             .execute(&mut *tx)
             .await?;
-        sqlx::query("UPDATE shop_job SET due=0,failures=0 WHERE source='xbox'")
+        sqlx::query(
+            "DELETE FROM price_observation WHERE link_id IN (SELECT id FROM offer_link WHERE source='xbox')
+                AND upper(COALESCE(market,'')) != upper(COALESCE(?,''))",
+        )
+        .bind(&input.target_country)
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query("UPDATE shop_job SET due=0,failures=0,lease_until=0,lease_token=NULL WHERE source='xbox'")
             .execute(&mut *tx)
             .await?;
     }

@@ -15,7 +15,8 @@ Der **Xbox Store** zählt jetzt im Preisvergleich mit, Rabattaktionen sind auf e
 - **Preisradar öffnet wie die Wunschliste:** Kacheln, Preislage und „Größte Veränderungen“ folgen der Einstellung **Detailseite öffnen über**: Button, Titel oder Cover.
 - **Flaggen im Preisradar:** Die Kacheln zeigen wieder Flaggen statt Regionsnamen, Preislage und „Größte Veränderungen“ zeigen die Flagge der Region des bewerteten Preises.
 - **„Pro Seite“** steht jetzt unter der Liste neben den Seitenzahlen.
-- **Zielland gewechselt:** Die Store-Preise des alten Markts verfallen sofort, der Xbox Store des neuen Ziellands wird gleich abgefragt.
+- **Zielland gewechselt:** Die Store-Preise des alten Markts und ihr Verlauf verfallen sofort, der Xbox Store des neuen Ziellands wird gleich abgefragt.
+- **Ende einer Aktion:** Ab dem Ende einer Rabattaktion zählt ihr Preis als veraltet, KeyHunter liest den Store eine Minute später neu.
 
 ## 1.4.0 – 2026-12-11
 
