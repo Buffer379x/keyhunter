@@ -456,17 +456,29 @@ table.wl .row-open:hover:not(:disabled) {
   color: var(--warn);
 }
 /* (0.9.1) Mappings to review: a warning triangle after the title, next to basket and pause. A button since 1.1 (PROD-03):
- * it opens the Zuordnungen tab. On touch a 44 px hit area around the box, laid over it so the title line keeps its layout. */
+ * it opens the Zuordnungen tab. On touch the button is 44 px and draws the box inside, its margin keeps the layout of the title line. */
 .game-cell .wish-review {
   position: relative;
   margin: 0;
   color: var(--warn);
 }
 @media (pointer: coarse) {
-  .game-cell .wish-review::after {
+  .game-cell .wish-review {
+    width: 44px;
+    height: 44px;
+    margin: -12px;
+    border: 0;
+    background: none;
+    isolation: isolate;
+  }
+  .game-cell .wish-review::before {
     content: '';
     position: absolute;
-    inset: -13px;
+    z-index: -1;
+    inset: 12px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    background: var(--panel-3);
   }
 }
 
