@@ -341,7 +341,18 @@ async fn logout_revokes_cookie_and_login_issues_new_session() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_ne!(data["csrf_token"], csrf);
-    assert!(!new_cookie.unwrap().starts_with(&cookie));
+    let new_cookie = new_cookie.unwrap();
+    assert!(!new_cookie.starts_with(&cookie));
+    assert!(new_cookie.split("; ").any(|attr| attr == "Max-Age=2592000"));
+
+    let options =
+        sqlx::sqlite::SqliteConnectOptions::new().filename(f.config.data_dir.join("keyhunter.db"));
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    let lifetime: i64 = sqlx::query_scalar("SELECT expires_at - created_at FROM session")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(lifetime, 2_592_000);
 }
 
 #[tokio::test]

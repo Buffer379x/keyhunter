@@ -94,6 +94,7 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
     item,
     viewed,
     preview,
+    editions,
     variants,
     editionItems,
     editionError,
@@ -153,7 +154,8 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
     { id: 'preis', label: 'Preis' },
     { id: 'angebote', label: 'Angebote', count: view ? view.offer_count : null },
     { id: 'verlauf', label: 'Verlauf' },
-    { id: 'editionen', label: 'Editionen', count: item.game ? variants.length : null },
+    // 1.5.2: Einstellungen → Spieleindex switches the comparison of editions.
+    ...(editions ? [{ id: 'editionen', label: 'Editionen', count: item.game ? variants.length : null }] : []),
     { id: 'alarm', label: 'Alarm' },
     // PROD-03: the facts and the shop mappings to review; named after the task, the count shows what is open.
     { id: 'zuordnungen', label: 'Zuordnungen', count: reviews > 0 ? reviews : null },
@@ -178,7 +180,9 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
               <SaleFlag badge={badges[viewed.id] ?? viewed.price_badge} size={16} />
             </h1>
             <div className="row">
-              {item.game ? (
+              {item.game && !editions ? (
+                <Pill>{savedName}</Pill>
+              ) : item.game ? (
                 <select
                   className="edition-select"
                   aria-label="Edition"
@@ -435,23 +439,25 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
       <TabPanel id="gd" tab="verlauf" value={tab}>
         {view ? <HistoryTab view={view} summary={summary} code={code || 'Zielland'} land={land} target={rule?.basis === 'base' ? target : null} /> : loading}
       </TabPanel>
-      <TabPanel id="gd" tab="editionen" value={tab}>
-        {item.game ? (
-          <EditionComparison
-            gameId={item.game.igdb_id}
-            platformId={item.platform_id}
-            games={variants}
-            savedId={item.game.igdb_id}
-            viewedId={game?.igdb_id}
-            code={code || 'Zielland'}
-            badgeOf={badgeOf}
-            canView={canView}
-            onView={onView}
-          />
-        ) : (
-          <Notice>Für diesen manuellen Titel liegen keine bestätigten Editionen vor.</Notice>
-        )}
-      </TabPanel>
+      {editions && (
+        <TabPanel id="gd" tab="editionen" value={tab}>
+          {item.game ? (
+            <EditionComparison
+              gameId={item.game.igdb_id}
+              platformId={item.platform_id}
+              games={variants}
+              savedId={item.game.igdb_id}
+              viewedId={game?.igdb_id}
+              code={code || 'Zielland'}
+              badgeOf={badgeOf}
+              canView={canView}
+              onView={onView}
+            />
+          ) : (
+            <Notice>Für diesen manuellen Titel liegen keine bestätigten Editionen vor.</Notice>
+          )}
+        </TabPanel>
+      )}
       <TabPanel id="gd" tab="alarm" value={tab}>
         <AlarmTab id={item.id} alert={alert} editionName={savedName} code={code || 'Zielland'} hasEstimates={hasEstimates} />
       </TabPanel>

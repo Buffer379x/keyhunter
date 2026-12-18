@@ -1,5 +1,15 @@
 # Änderungen
 
+## 1.5.2 – 2026-12-18
+
+Du bleibst jetzt **30 Tage statt 12 Stunden** angemeldet. Nach dem Update meldest du dich noch einmal an, wenn deine aktuelle Sitzung abläuft. Mit **Überall abmelden** unter **Einstellungen → System** beendest du weiterhin alle Sitzungen auf einmal, etwa wenn du ein Gerät verloren hast. Außerdem lässt sich der Editionsvergleich abschalten. Eine kleine Migration ergänzt diese Einstellung, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts.
+
+### Neu
+- **Schalter „Editionen vergleichen“:** Unter **Einstellungen → Spieleindex**, standardmäßig an. Ausgeschaltet entfällt im Spiel der Reiter **Editionen**, und KeyHunter fragt keine Preise für andere Editionen mehr ab, das lässt mehr vom Tagesbudget für deine gemerkten Spiele. Deine gemerkte Edition wird weiter geprüft, gespeicherte Preise der anderen bleiben erhalten. Der Schalter ersetzt den bisherigen Hinweis „Editionsinhalte von Microsoft / Xbox“.
+
+### Geändert
+- **Abhängigkeiten aktualisiert:** Schrift Inter 5.3.2, flag-icons 7.8.0 (einige Flaggen mit leicht angepassten Farben und Formen), getrandom 0.4.4, dazu für Entwicklung und Tests eslint 10.17.0, knip 6.55.0 und Playwright 1.66.0.
+
 ## 1.5.1 – 2026-12-18
 
 Der Xbox Store ist jetzt auch im **Warenkorb** eine eigene Kaufart, **Preisalarme** gelten wahlweise nur für dein Zielland oder auch mit VPN, und Suche und Filter sitzen in Wunschliste und Bibliothek an derselben Stelle. Eine kleine Migration ergänzt die Preisalarme, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.

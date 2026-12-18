@@ -266,6 +266,9 @@ async fn verify_passphrase(state: &Shared, password: String) -> ApiResult<bool> 
     .map_err(|_| internal())
 }
 
+/// Fixed session lifetime in seconds from sign-in.
+const SESSION_LIFETIME_SECONDS: i64 = 30 * 24 * 60 * 60;
+
 async fn issue_session(state: &Shared, status: StatusCode, secure: bool) -> ApiResult<Response> {
     let token = random_token().map_err(|_| internal())?;
     let csrf = random_token().map_err(|_| internal())?;
@@ -274,11 +277,20 @@ async fn issue_session(state: &Shared, status: StatusCode, secure: bool) -> ApiR
         .bind(now())
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO session (token_hash, owner_id, csrf_token, created_at, expires_at) VALUES (?, 1, ?, ?, ?)")
-        .bind(hex::encode(digest(&token))).bind(&csrf).bind(now()).bind(now() + 43200).execute(&mut *tx).await?;
+    let created_at = now();
+    sqlx::query(
+        "INSERT INTO session (token_hash, owner_id, csrf_token, created_at, expires_at) \
+         VALUES (?, 1, ?, ?, ?)",
+    )
+    .bind(hex::encode(digest(&token)))
+    .bind(&csrf)
+    .bind(created_at)
+    .bind(created_at + SESSION_LIFETIME_SECONDS)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
     let cookie = format!(
-        "keyhunter_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=43200{}",
+        "keyhunter_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_LIFETIME_SECONDS}{}",
         if secure { "; Secure" } else { "" }
     );
     let mut response = (status, Json(json!({"csrf_token":csrf}))).into_response();

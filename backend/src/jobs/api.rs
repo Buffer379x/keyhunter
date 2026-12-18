@@ -157,12 +157,15 @@ pub(crate) async fn status(State(state): State<Shared>) -> ApiResult<Json<Value>
             continue;
         };
         let (due, oldest, requested, products, searches) = backlog(&state.pool, shop, t).await?;
-        let next_due: Option<i64> =
-            sqlx::query_scalar("SELECT MIN(due) FROM shop_job WHERE source=? AND due>?")
-                .bind(&source)
-                .bind(t)
-                .fetch_one(&state.pool)
-                .await?;
+        // Only jobs the scheduler runs at all (1.5.2), not resting previews or rejected links.
+        let next_due: Option<i64> = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT MIN(j.due) FROM {JOBS} WHERE j.source=?1 AND j.due>?2 AND {}",
+            queued()
+        )))
+        .bind(&source)
+        .bind(t)
+        .fetch_one(&state.pool)
+        .await?;
         shops.push(json!({
             "source": source,
             "name": shop.name(),

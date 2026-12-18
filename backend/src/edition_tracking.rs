@@ -33,8 +33,29 @@ async fn anchor(state: &Shared, id: &str) -> ApiResult<WishlistItem> {
     }
     wishlist::item(&state.pool, id).await
 }
+/// Einstellungen → Spieleindex → "Editionen vergleichen" (1.5.2).
+pub(crate) async fn enabled<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT editions_enabled FROM app_settings WHERE id=1")
+        .fetch_one(executor)
+        .await
+}
 async fn snapshot(state: &Shared, id: &str) -> ApiResult<Prepared> {
-    let saved = anchor(state, id).await?;
+    let mut saved = anchor(state, id).await?;
+    if !enabled(&state.pool).await? {
+        // Switched off: only the saved edition; the stored previews are neither shown nor marked as viewed.
+        let target = crate::offers::target(&state.pool).await?;
+        let ids = [saved.id.clone()];
+        saved.price_badge = crate::price_badges::load_many(state, &ids, &target)
+            .await?
+            .remove(&saved.id);
+        return Ok(Prepared {
+            items: vec![saved],
+            preparing: false,
+            error: None,
+        });
+    }
     // Opening a game counts as viewing its editions: their previews keep being fetched.
     let t = now();
     sqlx::query("UPDATE wishlist_item SET viewed_at=? WHERE state='preview' AND COALESCE(viewed_at,0)<? AND id IN (SELECT track_id FROM edition_watch WHERE wish_id=?)")
@@ -88,6 +109,9 @@ pub(crate) async fn prepare(
 
 async fn prepare_one(state: &Shared, id: &str) -> ApiResult<()> {
     let saved = anchor(state, id).await?;
+    if !enabled(&state.pool).await? {
+        return Ok(());
+    }
     let Some(game) = saved.game else {
         return Ok(());
     };
@@ -106,6 +130,12 @@ async fn prepare_one(state: &Shared, id: &str) -> ApiResult<()> {
         catalog::save_games(state,&games).await?;
         let mut tx=state.pool.begin().await?;
         if sqlx::query_scalar::<_,String>(ACTIVE).bind(id).fetch_optional(&mut *tx).await?.is_none(){return Err(MISSING);}
+        if !enabled(&mut *tx).await? {
+            // Switched off while the catalog answered (1.5.2): nothing is stored, and the next preparation may start at once.
+            sqlx::query("UPDATE edition_scan SET lease_until=0 WHERE wish_id=?").bind(id).execute(&mut *tx).await?;
+            tx.commit().await?;
+            return Ok(());
+        }
         for entry in games {
             let track=wishlist::track_edition(&mut tx,&entry,saved.platform_id).await?;
             if track!=id {sqlx::query("INSERT OR IGNORE INTO edition_watch(wish_id,track_id) VALUES(?,?)").bind(id).bind(&track).execute(&mut *tx).await?;}
@@ -144,7 +174,7 @@ pub(crate) fn start(state: &Shared) {
     tokio::spawn(async move {
         loop {
             if state.catalog.status().await.configured {
-                let id=sqlx::query_scalar::<_,String>("SELECT w.id FROM wishlist_item w JOIN game g ON g.id=w.game_id LEFT JOIN edition_scan e ON e.wish_id=w.id WHERE g.igdb_id IS NOT NULL AND w.state='wished' AND COALESCE(e.lease_until,0)<=? AND COALESCE(e.next_attempt,0)<=? AND EXISTS(SELECT 1 FROM source_settings WHERE id='igdb' AND enabled) ORDER BY COALESCE(e.next_attempt,0),w.created_at LIMIT 1")
+                let id=sqlx::query_scalar::<_,String>("SELECT w.id FROM wishlist_item w JOIN game g ON g.id=w.game_id LEFT JOIN edition_scan e ON e.wish_id=w.id WHERE g.igdb_id IS NOT NULL AND w.state='wished' AND COALESCE(e.lease_until,0)<=? AND COALESCE(e.next_attempt,0)<=? AND EXISTS(SELECT 1 FROM source_settings WHERE id='igdb' AND enabled) AND EXISTS(SELECT 1 FROM app_settings WHERE id=1 AND editions_enabled) ORDER BY COALESCE(e.next_attempt,0),w.created_at LIMIT 1")
                     .bind(now()).bind(now()).fetch_optional(&state.pool).await;
                 if let Ok(Some(id)) = id
                     && prepare_one(&state, &id).await.is_err()

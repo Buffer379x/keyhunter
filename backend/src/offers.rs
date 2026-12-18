@@ -548,7 +548,7 @@ pub(crate) async fn list(
     let target = target(&state.pool).await?;
     let t = now();
     // Refresh the activity window of a currently viewed preview; saved wishes are unaffected.
-    sqlx::query("UPDATE wishlist_item SET viewed_at=? WHERE id=? AND state='preview' AND COALESCE(viewed_at,0)<?")
+    sqlx::query("UPDATE wishlist_item SET viewed_at=? WHERE id=? AND state='preview' AND COALESCE(viewed_at,0)<? AND EXISTS(SELECT 1 FROM app_settings WHERE id=1 AND editions_enabled)")
         .bind(t)
         .bind(&id)
         .bind(t - 300)

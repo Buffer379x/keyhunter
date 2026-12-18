@@ -896,9 +896,9 @@ pub(crate) async fn shop_offers(
     Ok(result)
 }
 
-/// The wishes and the watched previews that get a badge. The watched previews are an uncorrelated list, built once per
+/// The wishes and, unless the comparison of editions is off (1.5.2), the watched previews that get a badge. The watched previews are an uncorrelated list, built once per
 /// request: as a correlated `EXISTS(…)` SQLite walked every active wish for each preview (as in the scheduler, 1.1.1).
-pub(crate) const BADGE_IDS: &str = "SELECT w.id FROM wishlist_item w WHERE w.state!='owned' AND (w.state='wished' OR w.id IN(SELECT e.track_id FROM edition_watch e JOIN wishlist_item a ON a.id=e.wish_id WHERE (?1 IS NULL OR a.id=?1) AND a.state='wished'))";
+pub(crate) const BADGE_IDS: &str = "SELECT w.id FROM wishlist_item w WHERE w.state!='owned' AND (w.state='wished' OR (SELECT editions_enabled FROM app_settings WHERE id=1)=1 AND w.id IN(SELECT e.track_id FROM edition_watch e JOIN wishlist_item a ON a.id=e.wish_id WHERE (?1 IS NULL OR a.id=?1) AND a.state='wished'))";
 
 #[derive(Deserialize)]
 pub(crate) struct BadgeQuery {

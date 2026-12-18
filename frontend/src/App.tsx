@@ -477,6 +477,7 @@ export default function App() {
               opener={auto.saved?.wishlist_open}
               arrows={auto.saved?.trend_arrows}
               surcharge={auto.saved?.vpn_surcharge !== false}
+              editions={auto.saved?.editions_enabled !== false}
               offersColumns={auto.saved?.offers_columns}
               offersHidden={auto.saved?.offers_hidden}
               targetLabel={targetLabel ?? 'Noch nicht gewählt'}

@@ -49,5 +49,5 @@ start $((port + 1))
 # Same absolute path inside the container, so the bootstrap-token path matches. Host user, so files stay owned by you.
 docker run --rm --network host --user "$(id -u):$(id -g)" -e HOME=/tmp -e CI \
   -e KEYHUNTER_E2E_BASE_URL="$origin" -e KEYHUNTER_TEST_DATA_DIR="$data_dir" \
-  -v "$PWD":"$PWD" -w "$PWD/frontend" mcr.microsoft.com/playwright:v1.65.1-noble \
+  -v "$PWD":"$PWD" -w "$PWD/frontend" mcr.microsoft.com/playwright:v1.66.0-noble \
   npx playwright test --project=webkit --reporter=line

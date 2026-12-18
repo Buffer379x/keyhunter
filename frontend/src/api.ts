@@ -28,6 +28,8 @@ export interface Settings {
   trend_arrows?: 'price' | 'rating';
   /** "Ersparnis" also shows in red how much more the cheapest offer with VPN costs when the target country is cheapest (1.3.1). */
   vpn_surcharge?: boolean;
+  /** Other editions of a wish are prepared, fetched and compared: the tab "Editionen" (1.5.2, on unless switched off). */
+  editions_enabled?: boolean;
   /** Order and hidden columns of the offers table on the game page (0.8.2). */
   offers_columns: string[];
   offers_hidden: string[];
