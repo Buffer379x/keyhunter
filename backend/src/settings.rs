@@ -132,6 +132,9 @@ pub(crate) struct Settings {
     /// Absent on PUT keeps it.
     #[serde(default)]
     vpn_surcharge: Option<bool>,
+    /// Other editions of a wish are prepared, fetched and compared (1.5.2). Absent on PUT keeps it.
+    #[serde(default)]
+    editions_enabled: Option<bool>,
     /// Order and hidden columns of the offers table (0.8.2). Absent on PUT keeps the stored ones.
     #[serde(default)]
     offers_columns: Option<Vec<String>>,
@@ -146,7 +149,7 @@ pub(crate) struct Settings {
 
 async fn load(state: &Shared) -> ApiResult<Settings> {
     let row = sqlx::query(
-        "SELECT target_country, currency, wishlist_columns, wishlist_hidden, wishlist_open, trend_arrows, vpn_surcharge, offers_columns, offers_hidden FROM app_settings WHERE id = 1",
+        "SELECT target_country, currency, wishlist_columns, wishlist_hidden, wishlist_open, trend_arrows, vpn_surcharge, editions_enabled, offers_columns, offers_hidden FROM app_settings WHERE id = 1",
     )
     .fetch_one(&state.pool)
     .await?;
@@ -166,6 +169,7 @@ async fn load(state: &Shared) -> ApiResult<Settings> {
         wishlist_open: Some(row.get("wishlist_open")),
         trend_arrows: Some(row.get("trend_arrows")),
         vpn_surcharge: Some(row.get::<i64, _>("vpn_surcharge") != 0),
+        editions_enabled: Some(row.get::<i64, _>("editions_enabled") != 0),
         offers_columns: Some(offers_order(row.get("offers_columns"))),
         offers_hidden: Some(
             row.get::<String, _>("offers_hidden")
@@ -347,6 +351,21 @@ pub(crate) async fn put_settings(
             .bind(surcharge)
             .execute(&mut *tx)
             .await?;
+    }
+    if let Some(enabled) = input.editions_enabled {
+        sqlx::query("UPDATE app_settings SET editions_enabled = ? WHERE id = 1")
+            .bind(enabled)
+            .execute(&mut *tx)
+            .await?;
+        if !enabled {
+            // A check of a preview that still runs loses its lease, so its answer is not stored.
+            sqlx::query(
+                "UPDATE shop_job SET lease_until=0,lease_token=NULL WHERE lease_until>0
+                    AND COALESCE(wish_id,(SELECT wish_id FROM offer_link WHERE id=link_id)) IN (SELECT id FROM wishlist_item WHERE state='preview')",
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
     }
     if let Some(arrows) = &input.trend_arrows {
         sqlx::query("UPDATE app_settings SET trend_arrows = ? WHERE id = 1")

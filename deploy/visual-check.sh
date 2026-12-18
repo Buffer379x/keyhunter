@@ -4,7 +4,7 @@
 # official image so fonts and rendering are identical on every machine. --update rewrites the baselines.
 set -eu
 cd "$(dirname "$0")/.."
-image=mcr.microsoft.com/playwright:v1.65.1-noble
+image=mcr.microsoft.com/playwright:v1.66.0-noble
 update=
 case "${1:-}" in
   --update) update=--update-snapshots=all ;; # all, not only those above the threshold (else old pixels survive)

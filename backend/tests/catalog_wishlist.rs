@@ -1443,6 +1443,58 @@ async fn the_vpn_surcharge_in_the_saving_column_is_a_setting() {
 }
 
 #[tokio::test]
+async fn the_comparison_of_editions_can_be_switched_off() {
+    let f = Fixture::new().await;
+    let (_, mut settings) = f.call("GET", "/api/v1/settings", Value::Null).await;
+    assert_eq!(settings["editions_enabled"], true, "1.5.2 default: on");
+    settings["editions_enabled"] = json!(false);
+    let (code, saved) = f.call("PUT", "/api/v1/settings", settings.clone()).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(saved["editions_enabled"], false);
+    // Off: opening a game prepares nothing and answers with the saved edition alone.
+    let (_, wish) = f
+        .call(
+            "POST",
+            "/api/v1/wishlist",
+            json!({"igdb_id":1,"platform_id":169}),
+        )
+        .await;
+    let id = wish["item"]["id"].as_str().unwrap();
+    let path = format!("/api/v1/wishlist/{id}/editions");
+    let (code, off) = f.call("POST", &path, json!({})).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(off["items"].as_array().unwrap().len(), 1);
+    assert_eq!(off["items"][0]["id"], id);
+    assert_eq!(off["preparing"], false);
+    // A client that does not send it (an older page) keeps it.
+    settings.as_object_mut().unwrap().remove("editions_enabled");
+    let (_, kept) = f.call("PUT", "/api/v1/settings", settings.clone()).await;
+    assert_eq!(kept["editions_enabled"], false);
+    // On again: the same request prepares the other edition; off hides it without deleting it.
+    settings["editions_enabled"] = json!(true);
+    f.call("PUT", "/api/v1/settings", settings.clone()).await;
+    let (_, on) = f.call("POST", &path, json!({})).await;
+    assert_eq!(on["items"].as_array().unwrap().len(), 2);
+    settings["editions_enabled"] = json!(false);
+    f.call("PUT", "/api/v1/settings", settings.clone()).await;
+    let (_, hidden) = f.call("GET", &path, Value::Null).await;
+    assert_eq!(hidden["items"].as_array().unwrap().len(), 1);
+    let (_, badges) = f
+        .call("GET", "/api/v1/wishlist/price-badges", Value::Null)
+        .await;
+    assert_eq!(badges.as_object().unwrap().len(), 1);
+    let preview = format!("/api/v1/wishlist/{id}/preview");
+    assert_eq!(
+        f.call("POST", &preview, json!({"igdb_id":2})).await.0,
+        StatusCode::CONFLICT
+    );
+    settings["editions_enabled"] = json!(true);
+    f.call("PUT", "/api/v1/settings", settings).await;
+    let (_, back) = f.call("GET", &path, Value::Null).await;
+    assert_eq!(back["items"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn wishlist_column_order_defaults_saves_and_validates() {
     let f = Fixture::new().await;
     let (_, mut settings) = f.call("GET", "/api/v1/settings", Value::Null).await;

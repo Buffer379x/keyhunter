@@ -573,6 +573,12 @@ pub(crate) async fn preview(
     ApiPath(id): ApiPath<String>,
     ApiJson(input): ApiJson<PreviewInput>,
 ) -> ApiResult<Json<serde_json::Value>> {
+    if !crate::edition_tracking::enabled(&state.pool).await? {
+        return Err(ApiError(
+            StatusCode::CONFLICT,
+            "Der Editionsvergleich ist in den Einstellungen ausgeschaltet.",
+        ));
+    }
     let row = sqlx::query(items_sql!(" WHERE w.id=? AND w.state='wished'"))
         .bind(&id)
         .fetch_optional(&state.pool)

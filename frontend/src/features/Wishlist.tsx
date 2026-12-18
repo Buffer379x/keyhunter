@@ -40,6 +40,8 @@ interface Props {
   arrows?: 'price' | 'rating';
   /** "Ersparnis" also shows the surcharge with VPN when the target country is cheapest (1.3.1, on unless switched off). */
   surcharge?: boolean;
+  /** The game page compares the other editions (1.5.2, on unless switched off). */
+  editions?: boolean;
   /** Order and hidden columns of the offers table on the game page (0.8.2). */
   offersColumns?: string[];
   offersHidden?: string[];
@@ -119,6 +121,7 @@ export default function Wishlist({
   opener,
   arrows,
   surcharge = true,
+  editions = true,
   offersColumns,
   offersHidden,
   addOpen,
@@ -292,6 +295,7 @@ export default function Wishlist({
   // The game's page: its editions, tab and actions; a wish that leaves the list closes it.
   const wish = useWishDetail(selected, {
     targetCountry,
+    editions,
     badges,
     updateBadges,
     patch: (id, fields) => setItems(current => current.map(item => (item.id === id ? { ...item, ...fields } : item))),

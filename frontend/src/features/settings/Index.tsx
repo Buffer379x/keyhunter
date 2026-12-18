@@ -1,6 +1,6 @@
 import IgdbAccess from '../IgdbAccess';
 import type { Settings } from '../../api';
-import { Help } from '../../components';
+import { Help, Switch } from '../../components';
 import { SettingsPanel } from './parts';
 import type { SettingsDraft } from './draft';
 
@@ -28,17 +28,25 @@ export default function Index({
         onChanged={onChanged}
       />
       <SettingsPanel
-        title="Editionsinhalte von Microsoft / Xbox"
-        titleId="edition-contents-title"
+        title="Editionen vergleichen"
+        titleId="editions-title"
         aside={
-          <Help label="Hilfe zu den Editionsinhalten">
-            Offizielle Bundle-Inhalte ergänzen den Spieleindex für die Vergleichstabelle. Die Zuordnung erfolgt über die bei IGDB belegte Xbox-Store-Version.
-            Zugangsdaten sind dafür nicht nötig.
+          <Help label="Hilfe zum Editionsvergleich">
+            <span>
+              Zu jedem Spiel der Wunschliste beobachtet KeyHunter auch die anderen Editionen und zeigt im Reiter „Editionen“ ihre Preise und die offiziellen
+              Inhalte von Microsoft / Xbox.
+            </span>
+            <span>
+              Aus: Der Reiter entfällt, und für andere Editionen laufen keine Abrufe mehr. Das lässt mehr vom Tagesbudget für deine gemerkten Spiele. Deine
+              gemerkte Edition wird weiter geprüft, bisherige Preise der anderen bleiben gespeichert.
+            </span>
           </Help>
         }
       >
         <div className="form-grid">
-          <p className="hint">Wird beim Editionsvergleich geladen · mit Quellenangabe</p>
+          <Switch checked={settings.editions_enabled !== false} onChange={on => edit(current => ({ ...current, editions_enabled: on }))}>
+            Andere Editionen beobachten und vergleichen
+          </Switch>
         </div>
       </SettingsPanel>
     </>

@@ -15,6 +15,8 @@ import type { TagChange } from './TagEditor';
 /** What the open game shares with the wishlist it belongs to. */
 interface WishList {
   targetCountry: string | null;
+  /** The other editions are compared (settings, 1.5.2); off: no previews and no tab "Editionen". */
+  editions: boolean;
   badges: Record<string, PriceBadgeData>;
   updateBadges: (entries: Record<string, PriceBadgeData>) => void;
   /** Fields of the wish changed by an action (cart, pause). */
@@ -27,8 +29,10 @@ interface WishList {
  * The open game of the wishlist (`?item=`): its editions (prepared on the server on first open) and the edition
  * shown as a preview, the tab, and the actions of its page with their confirmations (remove, bought).
  */
-export function useWishDetail(selected: WishlistItem | undefined, { targetCountry, badges, updateBadges, patch, drop }: WishList) {
-  const { tab } = useRoute();
+export function useWishDetail(selected: WishlistItem | undefined, { targetCountry, editions, badges, updateBadges, patch, drop }: WishList) {
+  const route = useRoute();
+  // An old link to the tab of the editions opens the price while they are switched off.
+  const tab: TabId = route.tab === 'editionen' && !editions ? 'preis' : route.tab;
   const [preview, setPreview] = useState<WishlistItem | null>(null);
   const [editionItems, setEditionItems] = useState<WishlistItem[]>([]);
   const [editionError, setEditionError] = useState('');
@@ -45,7 +49,7 @@ export function useWishDetail(selected: WishlistItem | undefined, { targetCountr
   const updateBadge = useCallback((id: string, badge: PriceBadgeData) => updateBadges({ [id]: badge }), [updateBadges]);
 
   // A new game starts without editions and without a preview.
-  const identity = [selected?.id, selected?.game?.igdb_id, selected?.platform_id] as const;
+  const identity = [selected?.id, selected?.game?.igdb_id, selected?.platform_id, editions] as const;
   useEffect(() => {
     setPreview(null);
     setEditionItems([]);
@@ -53,7 +57,7 @@ export function useWishDetail(selected: WishlistItem | undefined, { targetCountr
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the game's identity, not every field of `selected`
   }, identity);
   // The server prepares the editions on the first open (POST), then the page reads every 3 s while it works.
-  usePolled<EditionsView>(selected?.game ? `/wishlist/${selected.id}/editions` : null, {
+  usePolled<EditionsView>(selected?.game && editions ? `/wishlist/${selected.id}/editions` : null, {
     start: { method: 'POST', body: {} },
     fastWhen: data => data.preparing,
     restart: identity,
@@ -202,6 +206,7 @@ export function useWishDetail(selected: WishlistItem | undefined, { targetCountr
     item: selected,
     viewed: preview ?? selected,
     preview: !!preview,
+    editions,
     variants,
     editionItems,
     editionError,

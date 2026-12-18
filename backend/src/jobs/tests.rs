@@ -731,6 +731,32 @@ async fn budget_keeps_every_region_of_active_wishes_fresh_alike() {
     );
 }
 
+/// 1.5.2: with the comparison of editions switched off no preview job runs or waits; switched on again it is due as before.
+#[tokio::test]
+async fn previews_rest_while_the_comparison_of_editions_is_off() {
+    let pool = empty_queue().await;
+    let t = now();
+    add_item(&pool, "p", "preview").await;
+    sqlx::query("INSERT INTO edition_watch VALUES('w','p')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let preview = add_link(&pool, "p", 0, t - 4000).await;
+    for (enabled, expected) in [(false, None), (true, Some(preview))] {
+        sqlx::query("UPDATE app_settings SET editions_enabled=? WHERE id=1")
+            .bind(enabled)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            upcoming(&pool, t, false).await.unwrap().len(),
+            usize::from(enabled)
+        );
+        let job = claim(&pool, Shop::Eneba, "aa", t, 1000).await.unwrap();
+        assert_eq!(job.and_then(|job| job.link_id), expected);
+    }
+}
+
 /// SCORE-05 (1.1): every fourth job goes to classes 2, 3, 4 and 5 in turn, not to the oldest due among them; the
 /// status page predicts the same job. Up to 1.0 the preview (oldest due) took every fourth job here.
 #[tokio::test]

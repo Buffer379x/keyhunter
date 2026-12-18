@@ -28,7 +28,7 @@ test('settings separate key shops from games index and persist source intervals'
   await expect(driffle.getByRole('button', { name: 'Hilfe zu Gebühren', exact: true })).toBeVisible();
   await navTo(page, 'Spieleindex');
   await expect(page.getByRole('region', { name: 'IGDB-Zugang' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Editionsinhalte von Microsoft / Xbox' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Editionen vergleichen' })).toBeVisible();
 });
 
 test('edition previews keep the saved version, offers keep price order and history connects scoped minima', async ({ page }) => {

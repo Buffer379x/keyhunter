@@ -100,7 +100,7 @@ Compose liest `KEYHUNTER_UID`, `KEYHUNTER_GID`, `KEYHUNTER_PORT` und `KEYHUNTER_
 | Anfragen | Body höchstens 16 KiB, Daten innerhalb von 15 s, Antwort innerhalb von 60 s |
 | Wunschlisten-Import | höchstens 100 Einträge und 128 KiB je Anfrage, die 128 KiB nur mit Sitzungscookie (sonst 16 KiB); die Seite teilt längere Dateien (bis 1000 Einträge, 2 MB) auf |
 | Anmeldeversuche | 5 Fehlversuche je Adresse und 100 insgesamt in 15 Minuten |
-| Sitzung | 12 Stunden |
+| Sitzung | 30 Tage ab Anmeldung |
 
 Das Prüftempo (häufig, normal, selten) einer Preisbeobachtung und die Frischeregel sind in [data-sources.md](data-sources.md) beschrieben.
 
