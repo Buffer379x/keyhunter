@@ -437,21 +437,15 @@ table.wl .row-open:hover:not(:disabled) {
   min-width: 0;
 }
 .game-cell .in-cart {
-  display: inline-flex;
-  flex: none;
   color: var(--accent);
 }
 /* (1.5.0) A running Xbox Store discount: a green % after the title (tooltip: percent, end, regular price). */
 .game-cell .wish-sale {
-  display: inline-flex;
-  flex: none;
   color: var(--ok);
 }
 /* (1.3.1) A lowered check priority: the gauge after the title; 1.3.2: amber like the warning for "Niedrig", red for
  * "Sehr niedrig", so neither reads as the orange basket. */
 .game-cell .wish-priority {
-  display: inline-flex;
-  flex: none;
   color: var(--warn);
 }
 .game-cell .wish-priority.lowest {
@@ -459,30 +453,32 @@ table.wl .row-open:hover:not(:disabled) {
 }
 /* (0.9.0) A wish paused on its own: the yellow pause symbol after the title, like the basket of the cart. */
 .game-cell .wish-paused {
-  display: inline-flex;
-  flex: none;
   color: var(--warn);
 }
 /* (0.9.1) Mappings to review: a warning triangle after the title, next to basket and pause. A button since 1.1 (PROD-03):
- * it opens the Zuordnungen tab. On touch a 44 px hit area around the 14 px symbol, with negative margins so the title line
- * keeps its layout (like the "?" of Help). */
+ * it opens the Zuordnungen tab. On touch the button is 44 px and draws the box inside, its margin keeps the layout of the title line. */
 .game-cell .wish-review {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
+  position: relative;
   margin: 0;
-  border: 0;
-  border-radius: 3px;
-  background: none;
   color: var(--warn);
 }
 @media (pointer: coarse) {
   .game-cell .wish-review {
-    min-width: 44px;
-    min-height: 44px;
-    margin: -15px;
+    width: 44px;
+    height: 44px;
+    margin: -12px;
+    border: 0;
+    background: none;
+    isolation: isolate;
+  }
+  .game-cell .wish-review::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 12px;
+    border: 1px solid var(--line-2);
+    border-radius: 4px;
+    background: var(--panel-3);
   }
 }
 

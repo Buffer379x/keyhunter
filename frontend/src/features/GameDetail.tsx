@@ -8,7 +8,7 @@ import InfosTab, { reviewLinks } from './InfosTab';
 import OffersTab from './Offers';
 import { fetchFailed, offerRows, summarize } from './offers-model';
 import type { Basis, OffersView, Summary } from './offers-model';
-import { ruleTarget, targetReached, useAlertRule } from './PriceAlerts';
+import { rulePrice, ruleTarget, targetReached, useAlertRule } from './PriceAlerts';
 import type { AlertState, Rule } from './PriceAlerts';
 import PriceTab from './PriceTab';
 import Popover from './Popover';
@@ -73,7 +73,9 @@ function StatusPill({
 }) {
   if (!view) return null;
   const target = ruleTarget(rule);
-  const cents = rule?.basis === 'estimate' ? view.best_estimate : view.best_base;
+  const cents = rulePrice(rule, view);
+  if (targetReached(rule, cents)) return <StatePill state="reached" />;
+  if (target !== null && rule?.enabled && cents !== null) return <Pill>{money(cents - target)} über Ziel</Pill>;
   if (summary.targetCents === null) {
     if (searching && summary.pricedCount === 0) return <StatePill state="searching" />;
     if (failed) return <StatePill state="error" />;
@@ -83,8 +85,6 @@ function StatusPill({
       </StatePill>
     );
   }
-  if (targetReached(rule, cents)) return <StatePill state="reached" />;
-  if (target !== null && rule?.enabled && cents !== null) return <Pill>{money(cents - target)} über Ziel</Pill>;
   return null;
 }
 
@@ -175,7 +175,7 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
             <span className="label">{meta}</span>
             <h1 id="game-title">
               {itemName(viewed)}
-              <SaleFlag badge={badges[viewed.id] ?? viewed.price_badge} size={18} />
+              <SaleFlag badge={badges[viewed.id] ?? viewed.price_badge} size={16} />
             </h1>
             <div className="row">
               {item.game ? (

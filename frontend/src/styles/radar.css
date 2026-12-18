@@ -311,8 +311,6 @@
   min-width: 0;
 }
 .radar-page .wish-sale {
-  display: inline-flex;
-  flex: none;
   color: var(--ok);
 }
 .rd-row.with-open {

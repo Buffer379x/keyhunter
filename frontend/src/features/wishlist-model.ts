@@ -15,6 +15,8 @@ export interface TargetRule {
   basis: 'base' | 'estimate';
   target_cents: number | null;
   enabled: boolean;
+  /** 'world': the cheapest region counts too, also with a VPN (1.5.1); missing like 'home'. */
+  reach?: 'home' | 'world';
 }
 
 /** Prices of the list: base prices ("Ohne Gebühren") or estimated totals with the shop fee ("Mit Gebühren", 0.7.3). */
@@ -69,7 +71,9 @@ export interface RowFacts {
   surchargeShare: number | null;
   /** Alarm target in cents (target rules only, enabled or not). */
   target: number | null;
-  /** Enabled base-price target met by the current price. */
+  /** The price the alarm looks at: `price`, or the cheaper of it and Preis VPN for "auch mit VPN" (1.5.1). */
+  watched: number | null;
+  /** Enabled target on this basis met by the current watched price. */
   reached: boolean;
   /** Cents above an enabled base-price target ("4,99 € über Ziel"), null when reached or not comparable. */
   over: number | null;
@@ -113,7 +117,6 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
   const days = basis === 'estimate' ? fees?.trend : badge?.trend;
   const trend = days && days.some(value => value !== null) ? days : null;
   const change = (basis === 'estimate' ? fees?.change : badge?.change) ?? null;
-  const reachable = price !== null && comparable(rule, basis);
   const source = price === null ? null : ((basis === 'estimate' ? fees?.source : badge?.source) ?? null);
   const region = price === null ? null : ((basis === 'estimate' ? fees?.region : badge?.region) ?? null);
   const lastChange = price !== null && !stale ? change : null;
@@ -123,6 +126,10 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
       : price !== null
         ? { cents: price, other, region, source, vpn: false, stale, change: lastChange }
         : null;
+  // 1.5.1: an alarm "auch mit VPN" compares the cheaper of both prices, the others the target-country price.
+  const watched = rule?.reach === 'world' ? bestPrice && { cents: bestPrice.cents, stale: bestPrice.stale } : price !== null ? { cents: price, stale } : null;
+  const compared = comparable(rule, basis) && watched ? watched.cents : null;
+  const goal = rule?.target_cents ?? 0;
   return {
     hasStorePrice: badge?.store != null && !badge.store.stale,
     price,
@@ -137,8 +144,10 @@ export function rowFacts(badge: PriceBadgeData | undefined, rule: TargetRule | n
     surcharge,
     surchargeShare: surcharge !== null ? surcharge / price! : null,
     target,
-    reached: reachable && price <= rule!.target_cents!,
-    over: reachable && price > rule!.target_cents! ? price - rule!.target_cents! : null,
+    watched: watched?.cents ?? null,
+    // A price that is only the last known one reaches nothing: the alarm does not fire on it either (1.5.1).
+    reached: compared !== null && compared <= goal && !watched!.stale,
+    over: compared !== null && compared > goal ? compared - goal : null,
     trend,
     change: lastChange,
     basis,
@@ -168,7 +177,9 @@ export function storeFacts(
     estimate_cents: store.cents,
     with_fees: badge.with_fees && { ...badge.with_fees, ...own, base_cents: store.cents },
   };
-  return { ...rowFacts(priced, rule, basis, showSurcharge), best: facts.best };
+  const shown = rowFacts(priced, rule, basis, showSurcharge);
+  // The alarm looks at every offer, whatever the column shows.
+  return { ...shown, best: facts.best, watched: facts.watched, reached: facts.reached, over: facts.over };
 }
 
 /**
@@ -251,6 +262,8 @@ const reachedOn = (row: Row, rule: TargetRule | null | undefined, day: number) =
  * (null when no row carries a trend), `ticks` = reached items per day of the last `days` days (empty without a trend).
  */
 export function reachedTrend(rows: Row[], rules: Record<string, TargetRule | undefined>, days = 9): { since: number | null; ticks: number[] } {
+  // The trend holds target-country prices only: an alarm "auch mit VPN" has no past to compare with (1.5.1).
+  rows = rows.filter(row => rules[row.item.id]?.reach !== 'world');
   const withTrend = rows.filter(row => row.facts.trend !== null);
   if (!withTrend.length) return { since: null, ticks: [] };
   const length = Math.max(...withTrend.map(row => row.facts.trend!.length));

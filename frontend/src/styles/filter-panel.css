@@ -1,8 +1,13 @@
-/* Live filters (1.5.0). Keep the trigger, chips and search in the page's wrapping toolbar. */
+/* Live filters (1.5.0). One toolbar on every list (1.5.1): the search fills the row, then other buttons, the filter last. */
+.panel-head:has(> .filter-search) {
+  flex-wrap: nowrap;
+}
 .field.filter-search {
-  flex: 1 1 155px;
+  flex: 1 1 0;
   min-width: 0;
-  max-width: 420px;
+}
+.filter-trigger {
+  flex: none;
 }
 .btn.filter-trigger.on {
   color: var(--accent-2);
@@ -16,23 +21,6 @@
   background: var(--accent);
   color: var(--on-accent);
   font: 500 var(--t-xs)/19px var(--f-mono);
-}
-.filter-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  padding-left: 10px;
-  border-radius: 999px;
-  border: 1px solid var(--line-2);
-  background: var(--panel-2);
-  font-size: var(--t-xs);
-  overflow-wrap: anywhere;
-}
-.filter-chip .icon-btn {
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
 }
 .filter-dot {
   flex: none;
@@ -176,6 +164,9 @@ dialog.filter-panel {
 .filter-section .switch {
   flex-direction: row-reverse;
   justify-content: space-between;
+}
+.filter-section .switch + .switch {
+  margin-top: 12px;
 }
 .filter-section .switch input {
   width: 44px;

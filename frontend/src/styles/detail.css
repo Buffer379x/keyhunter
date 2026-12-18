@@ -100,10 +100,11 @@
 }
 /* (1.5.0) A running Xbox Store discount: the green % after the title, as in the wishlist. */
 .game-meta h1 .wish-sale {
-  display: inline-flex;
+  width: 26px;
+  height: 26px;
   margin-left: 10px;
   color: var(--ok);
-  vertical-align: -1px;
+  vertical-align: 2px;
 }
 .game-meta .row {
   display: flex;

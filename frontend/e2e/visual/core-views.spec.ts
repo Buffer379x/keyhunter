@@ -454,7 +454,7 @@ for (const vp of viewports) {
       await panel.getByRole('switch', { name: 'Gebühren einrechnen' }).check();
       await expect(panel.getByRole('button', { name: '1 Spiel anzeigen' })).toBeVisible();
       await page.keyboard.press('Escape');
-      await expect(page.getByRole('button', { name: 'Mit Gebühren entfernen' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Filter, 1 aktiv' })).toBeVisible();
     });
     detail('', 'wishlist-preis');
     detail('angebote', 'angebote');

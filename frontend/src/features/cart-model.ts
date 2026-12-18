@@ -1,4 +1,6 @@
 import type { WishlistItem } from '../api.ts';
+import { storeSale } from './store-sale.ts';
+import type { StoreSale } from './store-sale.ts';
 
 /**
  * Shopping cart: pure sums over the offers the server sends per cart entry (each shop's best key price valid in the target
@@ -48,6 +50,8 @@ export interface CartLine {
    * (always for a target-country offer). `confirmed` here means activatable but sold in another market.
    */
   risk: 'confirmed' | 'blocked' | 'unknown' | null;
+  /** The running discount when the line counts with the Xbox Store (1.5.1). */
+  sale: StoreSale | null;
   /** The cheapest variant of this game (any shop, any region), for the comparison; null without any offer. */
   cheapest: { source: string; base: number; fee: number | null } | null;
 }
@@ -58,6 +62,8 @@ interface ShopSum {
   keys: number;
   fees: number | null;
   total: number;
+  /** Cents the running Xbox Store discounts take off the regular prices (1.5.1), 0 without any. */
+  discount: number;
 }
 
 interface CartSums {
@@ -104,6 +110,19 @@ function cheapestVariant(offers: Record<string, ShopOffers>): { source: string; 
 /** No shop and any region: the cheapest variant, what the button on the game page adds. */
 const automatic = (entry: CartEntry) => entry.source === null && entry.scope === 'world';
 
+/** The Xbox Store sells the game itself: no key, no fees, only the store of the target country (1.5.1). */
+export const STORE = 'xbox';
+/**
+ * What the cart saves for a newly chosen shop (null: the cheapest variant, shop and region independent). The Xbox Store only
+ * has the target country; a key shop keeps the scope, except after the store, when it has nothing for the target country.
+ */
+export function shopChoice(entry: CartEntry, source: string | null): { source: string | null; scope: CartScope } {
+  if (source === null) return { source, scope: 'world' };
+  if (source === STORE) return { source, scope: 'home' };
+  const offers = entry.offers?.[source];
+  return { source, scope: entry.source === STORE && !offers?.home ? 'world' : entry.scope };
+}
+
 /** The shop an entry counts with: its own, or the cheapest one (in its scope). */
 export const entryShop = (entry: CartEntry) =>
   automatic(entry) ? (cheapestVariant(entry.offers ?? {})?.source ?? null) : (entry.source ?? cheapestShop(entry.offers ?? {}, entry.scope));
@@ -114,9 +133,12 @@ export function cartLine(item: CartEntry): CartLine {
   const cheapest = variant && { source: variant.source, base: variant.offer.cents, fee: fee(variant.offer) };
   const source = entryShop(item);
   const offer = automatic(item) ? (variant?.offer ?? null) : source ? (offers[source]?.[item.scope] ?? null) : null;
-  if (!offer || offer.cents <= 0) return { item, source, region: null, base: null, fee: null, stale: false, risk: null, cheapest };
+  if (!offer || offer.cents <= 0) return { item, source, region: null, base: null, fee: null, stale: false, risk: null, sale: null, cheapest };
   const risk = offer.fits_target ? null : offer.activation;
-  return { item, source, region: offer.region, base: offer.cents, fee: fee(offer), stale: offer.stale, risk, cheapest };
+  // The badge is read a moment before the offers: its discount only belongs to the same price.
+  const store = item.price_badge?.store;
+  const sale = source === STORE && !offer.stale && store?.cents === offer.cents ? storeSale(store) : null;
+  return { item, source, region: offer.region, base: offer.cents, fee: fee(offer), stale: offer.stale, risk, sale, cheapest };
 }
 
 export function cartSums(entries: CartEntry[]): CartSums {
@@ -125,10 +147,11 @@ export function cartSums(entries: CartEntry[]): CartSums {
   const shops = new Map<string, ShopSum>();
   for (const line of priced) {
     const source = line.source ?? '';
-    const sum = shops.get(source) ?? { source, count: 0, keys: 0, fees: 0, total: 0 };
+    const sum = shops.get(source) ?? { source, count: 0, keys: 0, fees: 0, total: 0, discount: 0 };
     sum.count += 1;
     sum.keys += line.base!;
     sum.fees = sum.fees === null || line.fee === null ? null : sum.fees + line.fee;
+    sum.discount += line.sale ? line.sale.list - line.sale.cents : 0;
     shops.set(source, sum);
   }
   const shopSums = [...shops.values()]

@@ -1,5 +1,27 @@
 # Änderungen
 
+## 1.5.1 – 2026-12-18
+
+Der Xbox Store ist jetzt auch im **Warenkorb** eine eigene Kaufart, **Preisalarme** gelten wahlweise nur für dein Zielland oder auch mit VPN, und Suche und Filter sitzen in Wunschliste und Bibliothek an derselben Stelle. Eine kleine Migration ergänzt die Preisalarme, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Neu
+- **Preisalarm für DE oder auch mit VPN:** Im Reiter **Alarm** eines Spiels wählst du unter **Gilt für** zwischen **Nur DE** (Angebote, die ohne VPN funktionieren, und der Xbox Store) und **Auch mit VPN** (die günstigste Region weltweit). „Ziel erreicht“, der Abstand zum Ziel und die Seite Preisalarme rechnen mit derselben Auswahl, die Nachricht nennt Region und „mit VPN“. Bestehende Alarme gelten weiter nur für dein Zielland. Der Webhook sendet zusätzlich das Feld `vpn`.
+- **Xbox Store im Warenkorb:** In der Shop-Auswahl steht er unter **Direkt kaufen**, auch wenn er gerade keinen Preis hat. Gewählt zählt der Store-Preis deines Ziellands ohne Gebühren, der Umschalter DE/VPN entfällt. Läuft eine Aktion, stehen regulärer Preis, Rabatt und Ende dabei, und die Summe nennt den Rabatt.
+- **Filter „Nur mit Rabatt im Xbox Store“:** Ein Schalter unter **Preise** im Filter der Wunschliste. Er kommt zu jeder Anzeige dazu, also auch zu „Store-Preise“.
+
+### Geändert
+- **Suche und Filter gleich angeordnet:** Wunschliste und Bibliothek haben oben in der Box eine Zeile: Suchfeld über die ganze Breite, dann weitere Knöpfe, ganz rechts **Filter**.
+- **Preisradar ohne Filter:** Er zeigt immer alle Spiele der Wunschliste und beurteilt den Bestpreis, also den günstigeren aus Preis DE und Preis VPN. Die Auswahl von Preisbasis, Tags und Priorität entfällt dort.
+- **Aktive Filter:** Nur noch die Zahl im Filter-Knopf zeigt sie an. Die einzelnen Einträge und „Alle zurücksetzen“ daneben entfallen, zurücksetzen kannst du unten im Panel.
+- **Günstigster Shop:** Der Xbox Store steht immer zur Auswahl, auch wenn er gerade bei keinem Spiel am günstigsten ist.
+- **Symbole hinter dem Titel** (Warenkorb, Rabatt, Priorität, Pause, Warnung) stehen in einer kleinen Box wie die Tags.
+- **Bibliothek:** Die Trennlinie unter der Filterzeile ist weg.
+- **Preisalarme:** Der Knopf „Testnachricht senden“ und die Anzeige des Kanals sind entfernt, beides gibt es unter **Einstellungen → Benachrichtigungen**. Nur wenn gar kein Kanal eingerichtet ist, weist die Seite darauf hin. Die Spalte „Jetzt“ zeigt die Flagge der Region, und ein Alarm auf den geschätzten Gesamtpreis vergleicht dort jetzt auch mit diesem.
+
+### Behoben
+- **Veraltete Preise** gelten nicht mehr als „Ziel erreicht“, sie tragen stattdessen den Hinweis „Veraltet“.
+- **Wartende Alarmnachrichten** nennen das Angebot, das beim Versand gilt. Bisher konnten sie noch Shop und Preis eines inzwischen abgelösten Angebots nennen. Steigt der Preis bis dahin, bleibt aber unter dem Ziel, kommt die Nachricht trotzdem; bisher fiel sie weg.
+
 ## 1.5.0 – 2026-12-17
 
 Der **Xbox Store** zählt jetzt im Preisvergleich mit, Rabattaktionen sind auf einen Blick zu sehen, und alle Filter der Listen liegen in einem Seitenpanel. Eine kleine Migration richtet die neue Quelle ein, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.

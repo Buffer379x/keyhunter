@@ -107,14 +107,14 @@ test('wishes go into the cart once, show a basket in the list, and the cart sums
   await expect(totals).toContainText(/Gesamt mit Gebühren\s*66,79/);
   const extra = sum.locator('.cart-extra');
   await expect(extra).toContainText('Mehrkosten gegenüber der günstigsten Zusammensetzung');
-  await expect(extra).toContainText(/\+17,60\s€ mit Gebühren · \+16,00\s€ Keys/);
+  await expect(extra).toContainText(/\+17,60\s€ mit Gebühren · \+16,00\s€ ohne Gebühren/);
 
   // Another shop: DE/VPN now counts for Driffle.
   await shopOf(line).selectOption('driffle');
   await expect.poll(() => changes.at(-1)).toEqual({ source: 'driffle', scope: 'home' });
   await expect(line.locator('.c-key')).toContainText('31,00');
   await expect(line.locator('.c-fee')).toHaveText('unbekannt');
-  await expect(extra).toContainText(/\+16,81\s€ mit Gebühren · \+18,10\s€ Keys/);
+  await expect(extra).toContainText(/\+16,81\s€ mit Gebühren · \+18,10\s€ ohne Gebühren/);
   await scopeOf(line).getByRole('radio', { name: 'VPN', exact: true }).click();
   await expect.poll(() => changes.at(-1)).toEqual({ source: 'driffle', scope: 'world' });
   await expect(line.locator('.c-key')).toContainText('15,00');

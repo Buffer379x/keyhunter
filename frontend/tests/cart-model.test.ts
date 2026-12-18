@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cartLine, cartSums, entryShop } from '../src/features/cart-model.ts';
+import { cartLine, cartSums, entryShop, shopChoice } from '../src/features/cart-model.ts';
 import type { CartEntry, CartOffer, CartScope, ShopOffers } from '../src/features/cart-model.ts';
 
 const offer = (cents: number, estimate: number | null, region: string, stale = false): CartOffer => ({
@@ -95,4 +95,46 @@ test('RESP-14: an offer that is not safely activatable in the target country is 
   assert.equal(cartSums([b]).risky, null);
   // Older payloads without the flag count as fitting.
   assert.equal(cartLine(entry('d', offers())).risk, null);
+});
+
+// 1.5.1: the Xbox Store in the cart.
+const day = Math.floor(Date.now() / 1000) + 86400;
+const withStore = (source: string | null, scope: CartScope, extra: Partial<CartEntry> = {}): CartEntry => ({
+  ...entry('s', { ...offers(), xbox: { home: offer(1749, 1749, 'DE'), world: offer(1749, 1749, 'DE') } }, source, scope),
+  price_badge: {
+    state: 'price',
+    cents: 1749,
+    observed_at: 1,
+    checked_at: 1,
+    stale: false,
+    pending: false,
+    world: null,
+    trend: [],
+    store: { cents: 1749, list_cents: 6999, until: day, observed_at: 1, stale: false },
+  },
+  ...extra,
+});
+
+test('cart: the Xbox Store counts with the store price of the target country, no fees and its discount', () => {
+  const line = cartLine(withStore('xbox', 'home'));
+  assert.deepEqual([line.source, line.base, line.fee, line.sale?.list, line.sale?.percent], ['xbox', 1749, 0, 6999, 75]);
+  assert.equal(cartLine(withStore('eneba', 'home')).sale, null, 'the discount belongs to the store only');
+  const sums = cartSums([withStore('xbox', 'home'), entry('b', offers(), 'eneba', 'home')]);
+  assert.deepEqual(
+    sums.shops.map(shop => [shop.source, shop.keys, shop.fees, shop.total, shop.discount]),
+    [
+      ['eneba', 2000, 200, 2200, 0],
+      ['xbox', 1749, 0, 1749, 5250],
+    ],
+  );
+  assert.equal(sums.total, 3949);
+});
+
+test('cart: choosing a shop picks a scope that has a price', () => {
+  assert.deepEqual(shopChoice(withStore('eneba', 'world'), 'xbox'), { source: 'xbox', scope: 'home' });
+  assert.deepEqual(shopChoice(withStore('xbox', 'home'), 'eneba'), { source: 'eneba', scope: 'home' });
+  const vpnOnly = withStore('xbox', 'home', { offers: { eneba: { home: null, world: offer(1200, 1320, 'India') } } });
+  assert.deepEqual(shopChoice(vpnOnly, 'eneba'), { source: 'eneba', scope: 'world' });
+  assert.deepEqual(shopChoice(withStore('eneba', 'home'), 'driffle'), { source: 'driffle', scope: 'home' });
+  assert.deepEqual(shopChoice(withStore('eneba', 'home'), null), { source: null, scope: 'world' });
 });

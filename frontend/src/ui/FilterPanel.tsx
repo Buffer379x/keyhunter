@@ -13,29 +13,23 @@ interface Option<T extends Choice> {
   count?: number;
   detail?: string;
 }
-interface ActiveFilter {
-  id: string;
-  label: string;
-  color?: TagColor;
-  remove: () => void;
-}
-
 function Dot({ color }: { color: TagColor }) {
   return <span className={`filter-dot tag-${color}`} />;
 }
 
-/** Shared live filters (1.5.0). The native modal makes the rest of the app inert, including shell shortcuts. */
+/** Shared live filters (1.5.0), the last control of a list's toolbar (1.5.1). The native modal makes the rest of the app inert, including shell shortcuts. */
 export function FilterPanel({
   page,
   title = 'Filter',
-  chips,
+  active,
   results,
   reset,
   children,
 }: {
   page: string;
   title?: string;
-  chips: ActiveFilter[];
+  /** Number of filters that are set: the badge of the button (1.5.1: nothing else shows them outside the panel). */
+  active: number;
   results: number;
   reset: () => void;
   children: ReactNode;
@@ -46,7 +40,6 @@ export function FilterPanel({
   const first = useRef<HTMLButtonElement>(null);
   const last = useRef<HTMLButtonElement>(null);
   const heading = useId();
-  const active = chips.length;
   useLayoutEffect(() => {
     if (open) {
       dialog.current?.showModal();
@@ -77,34 +70,6 @@ export function FilterPanel({
           </>
         )}
       </Button>
-      {chips.map(chip => (
-        <span className="filter-chip" key={chip.id}>
-          {chip.color && <Dot color={chip.color} />}
-          <span>{chip.label}</span>
-          <IconButton
-            label={`${chip.label} entfernen`}
-            variant="ghost"
-            onClick={() => {
-              chip.remove();
-              trigger.current?.focus();
-            }}
-          >
-            <Icon name="x" size={13} />
-          </IconButton>
-        </span>
-      ))}
-      {active > 0 && (
-        <button
-          type="button"
-          className="text-button"
-          onClick={() => {
-            reset();
-            trigger.current?.focus();
-          }}
-        >
-          Alle zurücksetzen
-        </button>
-      )}
       {open && (
         <dialog
           ref={dialog}
@@ -178,18 +143,6 @@ export function FilterSection({
 }
 
 type Selection<T extends Choice> = { options: Option<T>[]; chosen: T[]; onChange: (next: T[]) => void };
-
-/** Derive removable chips from the same labels and selection as the checkbox rows. */
-export function selectionChips<T extends Choice>(prefix: string, { options, chosen, onChange }: Selection<T>): ActiveFilter[] {
-  return options
-    .filter(option => chosen.includes(option.value))
-    .map(({ value, label, color }) => ({
-      id: `${prefix}-${value}`,
-      label,
-      color,
-      remove: () => onChange(chosen.filter(id => id !== value)),
-    }));
-}
 
 export function CheckList<T extends Choice>({ title, hint, options, chosen, onChange }: Selection<T> & { title: string; hint?: string }) {
   const group = useId();

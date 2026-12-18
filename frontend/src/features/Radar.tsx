@@ -6,12 +6,10 @@ import { usePolled } from '../usePolled';
 import { notifyError } from '../notify';
 import type { Rule } from './PriceAlerts';
 import WishlistKpis from './WishlistKpis';
-import { useWishFilters } from './TagFilter';
-import { FilterPanel, RadioList } from '../ui/FilterPanel';
 import { itemName, platformName } from './catalog-ui';
 import { OUTLOOK_DAYS } from './price-outlook';
-import { RADAR_BASIS_KEY, VERDICTS, changeOver, percent, radarFacts, storedBasis, verdictLabel } from './radar-model';
-import type { RadarBasis, RadarFacts, RadarView, Verdict } from './radar-model';
+import { VERDICTS, changeOver, percent, radarFacts, verdictLabel } from './radar-model';
+import type { RadarFacts, RadarView, Verdict } from './radar-model';
 import { countryData, regionCode } from './regions';
 import { openMode } from './wishlist-columns';
 import type { OpenMode } from './wishlist-columns';
@@ -69,12 +67,11 @@ interface Entry {
   facts: RadarFacts | null;
 }
 
-/** Region of today's price on the chosen basis (1.5.0): the target-country key, or on "Bestpreis" the cheaper of it and the VPN price. */
-function priceRegion(item: WishlistItem, basis: RadarBasis): string | null {
+/** Region of today's best price (1.5.0): the cheaper of the target-country key and the VPN price. */
+function priceRegion(item: WishlistItem): string | null {
   const badge = item.price_badge;
   const home = badge?.state === 'price' && !badge.stale && badge.cents !== null ? { cents: badge.cents, region: badge.region ?? null } : null;
   const world = badge?.world ?? null;
-  if (basis === 'home') return home?.region ?? null;
   return world && (!home || world.cents < home.cents) ? world.region : (home?.region ?? null);
 }
 /** The flag of a region, the target country marked as home; nothing without a region. */
@@ -206,7 +203,7 @@ function BuyTile({ entry, code, mode, onOpen }: { entry: Entry; code: string; mo
 }
 
 /** One game in the Preislage: today's price within its own 90-day range, the usual price as a tick. */
-function RangeRow({ entry, code, basis, mode, onOpen }: { entry: Entry; code: string; basis: RadarBasis; mode: OpenMode; onOpen: () => void }) {
+function RangeRow({ entry, code, mode, onOpen }: { entry: Entry; code: string; mode: OpenMode; onOpen: () => void }) {
   const { item, facts } = entry;
   const name = itemName(item);
   const open = mode === 'button' && <DetailsButton name={name} onOpen={onOpen} />;
@@ -252,7 +249,7 @@ function RangeRow({ entry, code, basis, mode, onOpen }: { entry: Entry; code: st
         <small className="rd-hi">{money(hi)}</small>
       </span>
       <span className={`rd-row-value${share <= -0.1 ? ' good' : share >= 0.05 ? ' bad' : ''}`}>
-        <Flag region={priceRegion(item, basis)} code={code} />
+        <Flag region={priceRegion(item)} code={code} />
         {percent(share)}
         <span className={`rd-trend ${trend}`} title={trend === 'flat' ? 'Trend: kaum Bewegung' : trend === 'falling' ? 'Trend: fallend' : 'Trend: steigend'}>
           <Icon name="arrow" size={12} />
@@ -281,7 +278,6 @@ export default function Radar({
   const [error, setError] = useState('');
   const [alerts, setAlerts] = useState<Record<string, Rule>>({});
   const [events, setEvents] = useState<AlertEvent[] | null>(null);
-  const [basis, setBasis] = useState<RadarBasis>(storedBasis);
   const [period, setPeriod] = useState<Period>(() => read(PERIOD_KEY, ['7', '30', '90'] as const, '30'));
   const [focus, setFocus] = useState<Verdict | null>(null);
   usePolled<WishlistItem[]>('/wishlist', {
@@ -307,9 +303,9 @@ export default function Radar({
     () =>
       (items ?? []).map(item => {
         const spans = radar?.items[item.id];
-        return { item, facts: spans && radar ? radarFacts(spans, basis, radar.now, money) : null };
+        return { item, facts: spans && radar ? radarFacts(spans, 'best', radar.now, money) : null };
       }),
-    [items, radar, basis],
+    [items, radar],
   );
   const buys = entries.filter(entry => entry.facts?.judgement?.verdict === 'buy').length;
   const ready = items !== null && radar !== null;
@@ -319,15 +315,13 @@ export default function Radar({
     if (ready) onCountChange(buys);
   }, [ready, buys, onCountChange]);
 
-  const filters = useWishFilters('radar', items);
-  const shown = entries.filter(({ item }) => filters.matches(item));
-  const judged = shown.filter(entry => entry.facts?.judgement);
+  const judged = entries.filter(entry => entry.facts?.judgement);
   const byVerdict = (verdict: Verdict) =>
     judged
       .filter(entry => entry.facts!.judgement!.verdict === verdict)
       .sort((a, b) => share(a) - share(b) || itemName(a.item).localeCompare(itemName(b.item), 'de'));
   const tiles = byVerdict('buy');
-  const unpriced = shown.length - judged.length;
+  const unpriced = entries.length - judged.length;
   const back = Number(period);
   const moves = judged
     .map(entry => ({ entry, change: changeOver(entry.facts!, back) }))
@@ -337,52 +331,18 @@ export default function Radar({
   const biggest = Math.max(...moves.map(move => Math.abs(move.change)), 0.01);
   const code = targetCountry?.toUpperCase() ?? '';
 
-  const chooseBasis = (value: RadarBasis) => {
-    setBasis(value);
-    store(RADAR_BASIS_KEY, value);
-  };
   const choosePeriod = (value: Period) => {
     setPeriod(value);
     store(PERIOD_KEY, value);
   };
-  const homeLabel = code ? `Preis ${code}` : 'Preis Zielland';
-  const chips = [...filters.chips];
-  if (basis === 'home') chips.unshift({ id: 'basis', label: homeLabel, remove: () => chooseBasis('best') });
-
   const sub = !ready
     ? waiting
     : `${count(items.length)} ${items.length === 1 ? 'Spiel' : 'Spiele'} · ${targetCountry ? `Zielland ${targetLabel}` : 'Kein Zielland gewählt'} · ${stand(radar.now)}`;
-  const tools = ready && items.length > 0 && (
-    <FilterPanel
-      page="Preisradar"
-      results={shown.length}
-      chips={chips}
-      reset={() => {
-        chooseBasis('best');
-        filters.reset();
-      }}
-    >
-      <RadioList
-        segments
-        title="Preisbasis"
-        hint="Welcher Preis bewertet wird: weltweit günstigster oder der fürs Zielland"
-        value={basis}
-        onChange={chooseBasis}
-        options={[
-          { value: 'best', label: 'Bestpreis' },
-          { value: 'home', label: homeLabel },
-        ]}
-      />
-      {filters.sections}
-    </FilterPanel>
-  );
-
   return (
     <div className="page radar-page">
       <PageHeading
         title="Preisradar"
         sub={sub}
-        actions={tools || undefined}
         help={
           <>
             <span>
@@ -396,8 +356,8 @@ export default function Radar({
               läuft, gilt als neuer Normalpreis.
             </span>
             <span>
-              „Bestpreis“ beurteilt den günstigeren Preis aus Preis {code || 'Zielland'} und Preis VPN, „Preis {code || 'Zielland'}“ nur Keys ohne VPN. Die
-              Spielseite zeigt dieselbe Einschätzung für Preis {code || 'Zielland'} unter „Preistendenz“.
+              Beurteilt wird der Bestpreis, also der günstigere aus Preis {code || 'Zielland'} und Preis VPN. Die Spielseite schätzt unter „Preistendenz“ nur
+              Preis {code || 'Zielland'} ein.
             </span>
           </>
         }
@@ -450,7 +410,7 @@ export default function Radar({
                 ))}
               </div>
             ) : (
-              <Inset className="rd-note">Gerade läuft kein Rabatt und kein Spiel steht auf seinem Tiefstwert. Die Preislage zeigt, was sich bewegt.</Inset>
+              <Inset className="rd-note">Gerade gibt es hier keine Kaufempfehlung. Die Preislage zeigt, was sich bewegt.</Inset>
             )}
           </Panel>
           <div className="rd-grid">
@@ -488,7 +448,7 @@ export default function Radar({
                         </div>
                         <ul>
                           {list.map(entry => (
-                            <RangeRow key={entry.item.id} entry={entry} code={code} basis={basis} mode={mode} onOpen={() => onOpen(entry.item)} />
+                            <RangeRow key={entry.item.id} entry={entry} code={code} mode={mode} onOpen={() => onOpen(entry.item)} />
                           ))}
                         </ul>
                       </section>
@@ -497,7 +457,7 @@ export default function Radar({
                 )}
                 {ready && focus && byVerdict(focus).length === 0 && (
                   <p className="rd-note" role="status">
-                    Mit diesen Filtern steht kein Spiel auf „{verdictLabel(focus)}“.{' '}
+                    Gerade steht kein Spiel auf „{verdictLabel(focus)}“.{' '}
                     <Button size="sm" onClick={() => setFocus(null)}>
                       Alle Empfehlungen zeigen
                     </Button>
@@ -562,7 +522,7 @@ export default function Radar({
                       {moves.map(({ entry, change }) => (
                         <li key={entry.item.id} className={mode === 'button' ? 'with-open' : undefined}>
                           <span className="rd-move-name">
-                            <Flag region={priceRegion(entry.item, basis)} code={code} />
+                            <Flag region={priceRegion(entry.item)} code={code} />
                             <Opener mode={mode} name={itemName(entry.item)} onOpen={() => onOpen(entry.item)}>
                               {{
                                 cover: mode === 'cover' ? <Cover size="xs" src={entry.item.game?.cover_url} title={itemName(entry.item)} /> : null,

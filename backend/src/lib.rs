@@ -449,7 +449,6 @@ fn protected_api(state: &Shared) -> Router<Shared> {
                 .delete(alerts::remove_rule),
         )
         .route("/alerts", get(alerts::list))
-        .route("/alerts/test", post(alerts::test_message))
         .route("/alerts/channels", get(notify::api::list_channels))
         .route(
             "/alerts/channels/{kind}",

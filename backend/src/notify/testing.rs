@@ -136,6 +136,7 @@ pub(crate) fn forza() -> Alert {
         region: Some("Global".into()),
         country: Some("DE".into()),
         url: Some("https://www.eneba.com/de/xbox-forza-horizon-5-key-global".into()),
+        vpn: false,
     }
 }
 

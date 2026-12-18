@@ -27,8 +27,8 @@ const deliveryNames: Record<string, string> = {
 
 /**
  * Alarm: the rule of the saved edition (GET/PUT/DELETE /wishlist/{id}/alert) and its triggers from the delivery log.
- * Only the settings of the backend model: target price or new low, price basis, active. The backend counts offers that are
- * valid in the target country only, sends through every active channel and holds back a second message for the same game
+ * Only the settings of the backend model: target price or new low, reach (1.5.1: target country only or every region), price
+ * basis, active. The backend sends through every active channel and holds back a second message for the same game
  * within 24 hours.
  */
 export default function AlarmTab({
@@ -48,6 +48,7 @@ export default function AlarmTab({
   const [mode, setMode] = useState<Rule['mode']>('target');
   const [basis, setBasis] = useState<Rule['basis']>('base');
   const [enabled, setEnabled] = useState(true);
+  const [reach, setReach] = useState<NonNullable<Rule['reach']>>('home');
   const [target, setTarget] = useState('');
   const [busy, setBusy] = useState(false);
   /** Results and errors are popups at the bottom right (0.9.1). */
@@ -59,6 +60,7 @@ export default function AlarmTab({
     setMode(rule.mode);
     setBasis(rule.basis);
     setEnabled(rule.enabled);
+    setReach(rule.reach ?? 'home');
     setTarget(rule.target_cents !== null ? (rule.target_cents / 100).toFixed(2).replace('.', ',') : '');
   }, [ready, rule]);
   usePolled<AlertOverview>('/alerts', {
@@ -86,7 +88,7 @@ export default function AlarmTab({
       setError('Gib einen Zielpreis zwischen 0,01 und 100.000,00 Euro ein.');
       return;
     }
-    await run(() => alert.save({ mode, basis, enabled, target_cents: mode === 'target' ? cents : null }), 'Alarmregel gespeichert.');
+    await run(() => alert.save({ mode, basis, enabled, reach, target_cents: mode === 'target' ? cents : null }), 'Alarmregel gespeichert.');
   }
   const showBasis = hasEstimates || basis === 'estimate';
 
@@ -135,6 +137,23 @@ export default function AlarmTab({
                   </span>
                 </label>
               )}
+              <div className="form-row">
+                <span>Gilt für</span>
+                <Seg
+                  label="Gilt für"
+                  value={reach}
+                  onChange={setReach}
+                  options={[
+                    { value: 'home', label: `Nur ${code}` },
+                    { value: 'world', label: 'Auch mit VPN' },
+                  ]}
+                />
+                <span className="hint">
+                  {reach === 'home'
+                    ? `Keys, die in ${code} ohne VPN funktionieren, und der Xbox Store ${code}.`
+                    : `Jede Region weltweit, auch Keys, für die du in ${code} meist ein VPN brauchst. Die Nachricht nennt Region und „mit VPN“.`}
+                </span>
+              </div>
               {showBasis && (
                 <div className="form-row">
                   <span>Preisgrundlage</span>
@@ -151,8 +170,8 @@ export default function AlarmTab({
               )}
               <Switch checked={enabled} onChange={setEnabled}>
                 {mode === 'target'
-                  ? `Benachrichtigen, wenn ein in ${code} aktivierbarer Key das Ziel erreicht`
-                  : `Benachrichtigen bei einem neuen Tiefstpreis eines in ${code} aktivierbaren Keys`}
+                  ? `Benachrichtigen, wenn ein Angebot ${reach === 'home' ? `für ${code}` : 'weltweit'} das Ziel erreicht`
+                  : `Benachrichtigen bei einem neuen Tiefstpreis ${reach === 'home' ? `für ${code}` : 'weltweit'}`}
               </Switch>
               <div className="with-help">
                 <span className="hint">
@@ -165,7 +184,7 @@ export default function AlarmTab({
                   )}
                 </span>
                 <Help label="Hilfe zum Preisalarm">
-                  Es zählen nur in {code} aktivierbare Keys;{' '}
+                  {reach === 'home' ? `Es zählen nur in ${code} gültige Angebote` : 'Es zählt das günstigste Angebot aller Regionen'};{' '}
                   {mode === 'target'
                     ? 'der Alarm kommt, wenn der Preis auf oder unter das Ziel fällt'
                     : 'der Alarm kommt bei jedem neuen Tiefstpreis seit dem Speichern'}
@@ -187,6 +206,7 @@ export default function AlarmTab({
                         setMode('target');
                         setBasis('base');
                         setEnabled(true);
+                        setReach('home');
                       }, 'Alarmregel entfernt.')
                     }
                   >

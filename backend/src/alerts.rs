@@ -30,6 +30,12 @@ pub(crate) struct Rule {
     basis: String,
     target_cents: Option<i64>,
     enabled: bool,
+    /// `home`: only offers that work in the target country; `world`: every region, also with a VPN (1.5.1).
+    #[serde(default = "home")]
+    reach: String,
+}
+fn home() -> String {
+    "home".into()
 }
 #[derive(FromRow)]
 struct StoredRule {
@@ -37,6 +43,7 @@ struct StoredRule {
     basis: String,
     target_cents: Option<i64>,
     enabled: bool,
+    reach: String,
     scope: Option<String>,
     previous_cents: Option<i64>,
     lowest_cents: Option<i64>,
@@ -61,6 +68,7 @@ pub(crate) async fn get_rule(
         basis: r.basis,
         target_cents: r.target_cents,
         enabled: r.enabled,
+        reach: r.reach,
     });
     let channels = state.notifier.active_names(&state.pool).await?;
     Ok(Json(
@@ -76,6 +84,7 @@ pub(crate) async fn put_rule(
     crate::wishlist::require_unowned(&state.pool, &id).await?;
     offers::wish(&state.pool, &id).await?;
     if !matches!(input.basis.as_str(), "base" | "estimate")
+        || !matches!(input.reach.as_str(), "home" | "world")
         || !(input.mode == "target"
             && input
                 .target_cents
@@ -91,17 +100,22 @@ pub(crate) async fn put_rule(
         Some(cents) => format!("Zielpreis {}", euro(cents)),
         None => "neuer Tiefstpreis".into(),
     };
+    let summary = if input.reach == "world" {
+        format!("{summary}, auch mit VPN")
+    } else {
+        summary
+    };
     let summary = if input.enabled {
         summary
     } else {
         format!("{summary}, ausgeschaltet")
     };
     let mut tx = state.pool.begin().await?;
-    let edited = sqlx::query("INSERT INTO alert_rule(wish_id,mode,basis,target_cents,enabled) VALUES(?,?,?,?,?)
+    let edited = sqlx::query("INSERT INTO alert_rule(wish_id,mode,basis,target_cents,enabled,reach) VALUES(?,?,?,?,?,?)
         ON CONFLICT(wish_id) DO UPDATE SET mode=excluded.mode,basis=excluded.basis,target_cents=excluded.target_cents,
-        enabled=excluded.enabled,scope=NULL,previous_cents=NULL,lowest_cents=NULL,last_sent=NULL
-        WHERE mode!=excluded.mode OR basis!=excluded.basis OR target_cents IS NOT excluded.target_cents OR enabled!=excluded.enabled")
-        .bind(&id).bind(input.mode).bind(input.basis).bind(input.target_cents).bind(input.enabled)
+        enabled=excluded.enabled,reach=excluded.reach,scope=NULL,previous_cents=NULL,lowest_cents=NULL,last_sent=NULL
+        WHERE mode!=excluded.mode OR basis!=excluded.basis OR target_cents IS NOT excluded.target_cents OR enabled!=excluded.enabled OR reach!=excluded.reach")
+        .bind(&id).bind(input.mode).bind(input.basis).bind(input.target_cents).bind(input.enabled).bind(input.reach)
         .execute(&mut *tx).await?.rows_affected();
     if edited > 0 {
         sqlx::query(
@@ -153,6 +167,7 @@ struct RuleView {
     basis: String,
     enabled: bool,
     target_cents: Option<i64>,
+    reach: String,
     delivery: Option<String>,
 }
 #[derive(Serialize, FromRow)]
@@ -210,41 +225,6 @@ pub(crate) async fn list(State(state): State<Shared>) -> ApiResult<Json<Value>> 
         json!({"configured":!channels.is_empty(),"channels":channels,"rules":rules,"events":events}),
     ))
 }
-/// POST /alerts/test: queue a test message for every active channel, at most once a minute. It takes the way of an
-/// alert (outbox, one delivery per channel) and shows up in "Letzte Zustellungen".
-pub(crate) async fn test_message(State(state): State<Shared>) -> ApiResult<StatusCode> {
-    if state.notifier.active(&state.pool).await?.is_empty() {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "Es ist kein Benachrichtigungskanal eingerichtet.",
-        ));
-    }
-    let t = now();
-    let n = sqlx::query(
-        "INSERT INTO alert_outbox(observed_at,due) SELECT ?,?
-        WHERE NOT EXISTS(SELECT 1 FROM alert_outbox WHERE wish_id IS NULL AND observed_at>?)",
-    )
-    .bind(t)
-    .bind(t)
-    .bind(t - 60)
-    .execute(&state.pool)
-    .await?
-    .rows_affected();
-    if n == 0 {
-        return Err(ApiError(
-            StatusCode::CONFLICT,
-            "Eine Testnachricht ist einmal pro Minute möglich.",
-        ));
-    }
-    eventlog::record(
-        &state.pool,
-        Level::Info,
-        Area::Alerts,
-        "Testnachricht vorgemerkt",
-    )
-    .await;
-    Ok(StatusCode::ACCEPTED)
-}
 
 /// The cheapest eligible offer of a check.
 struct Best {
@@ -252,6 +232,8 @@ struct Best {
     shop: String,
     region: Option<String>,
     url: String,
+    /// The offer is not known to work in the target country without a VPN (reach `world`), as "mit VPN" in the lists.
+    vpn: bool,
     /// Freshness limit of the offer's link ([`crate::pricing::fresh_for`]).
     fresh_for: i64,
 }
@@ -286,19 +268,36 @@ async fn check(
     };
     // The series depends only on the wish, the rule and the fee settings. Newly found
     // or re-mapped offers join it instead of resetting its baseline.
-    let price_scope = crate::pricing::Scope::target(&target);
+    let home = crate::pricing::Scope::target(&target);
+    // Without a target country nothing can be told apart from "needs a VPN": no alarm, as when saving one.
+    let world = rule.reach == "world" && !target.is_empty();
     let mut best: Option<Best> = None;
     let mut sampled = false;
     for link in offers::links(&mut *conn, id, t).await? {
         let Some(product) = link.product() else {
             continue;
         };
-        if !crate::pricing::evaluate(&link, &wish, Some(&product), &price_scope, t).eligible() {
+        let fits = crate::pricing::evaluate(&link, &wish, Some(&product), &home, t).eligible();
+        let eligible = fits
+            || world
+                && crate::pricing::evaluate(
+                    &link,
+                    &wish,
+                    Some(&product),
+                    &crate::pricing::Scope::AllRegions,
+                    t,
+                )
+                .eligible();
+        if !eligible {
             continue;
         }
         if let Some(price) = price(&link, &product, rule) {
             sampled |= link_id == Some(link.id) && link.observed_at == Some(t);
-            if best.as_ref().is_none_or(|old| price < old.cents) {
+            // At the same price the offer without a VPN wins.
+            if best
+                .as_ref()
+                .is_none_or(|old| price < old.cents || price == old.cents && old.vpn && fits)
+            {
                 let shop = match Shop::from_id(&link.source) {
                     Some(shop) => shop.name().to_owned(),
                     None => sqlx::query_scalar("SELECT name FROM custom_shop WHERE id=?")
@@ -312,22 +311,27 @@ async fn check(
                     shop,
                     region: product.region.clone(),
                     url: link.url().to_owned(),
+                    vpn: !fits,
                     fresh_for: link.fresh_for(),
                 });
             }
         }
     }
-    let scope = json!([
-        id,
-        platform,
-        wish.keys(),
-        target,
-        rule.mode,
-        rule.basis,
-        rule.target_cents,
-        estimate_settings
-    ])
-    .to_string();
+    let mut scope = vec![
+        json!(id),
+        json!(platform),
+        json!(wish.keys()),
+        json!(target),
+        json!(rule.mode),
+        json!(rule.basis),
+        json!(rule.target_cents),
+        json!(estimate_settings),
+    ];
+    // Only for "auch mit VPN", so the series of the alarms from before 1.5.1 go on.
+    if rule.reach == "world" {
+        scope.push(json!(rule.reach));
+    }
+    let scope = Value::from(scope).to_string();
     Ok(Check {
         scope: hex::encode(crate::digest(&scope)),
         country: target,
@@ -385,11 +389,11 @@ pub(crate) async fn observe(
             .bind(id).fetch_one(&mut *conn).await?;
         let due = t.max(rule.last_sent.unwrap_or(0) + COOLDOWN);
         // reference_cents: the target, or for a new low the lowest price before.
-        sqlx::query("INSERT INTO alert_outbox(wish_id,scope,observed_at,cents,due,game,mode,basis,reference_cents,shop,region,country,url)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING")
+        sqlx::query("INSERT INTO alert_outbox(wish_id,scope,observed_at,cents,due,game,mode,basis,reference_cents,shop,region,country,url,vpn)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING")
             .bind(id).bind(&current.scope).bind(t).bind(cents).bind(due).bind(title).bind(&rule.mode).bind(&rule.basis)
             .bind(rule.target_cents.or(lowest)).bind(&best.shop).bind(&best.region)
-            .bind(Some(&current.country).filter(|c| !c.is_empty())).bind(&best.url)
+            .bind(Some(&current.country).filter(|c| !c.is_empty())).bind(&best.url).bind(best.vpn)
             .execute(&mut *conn).await?;
     }
     sqlx::query("UPDATE alert_rule SET scope=?,previous_cents=?,lowest_cents=? WHERE wish_id=?")
@@ -429,6 +433,7 @@ struct Outbox {
     region: Option<String>,
     country: Option<String>,
     url: Option<String>,
+    vpn: bool,
 }
 impl Outbox {
     fn alert(&self) -> Alert {
@@ -448,6 +453,7 @@ impl Outbox {
             region: self.region.clone(),
             country: self.country.clone(),
             url: self.url.clone(),
+            vpn: self.vpn,
         }
     }
 }
@@ -464,19 +470,43 @@ async fn deliver_one(pool: &SqlitePool, notifier: &Notifier) -> anyhow::Result<(
     let row: Option<Outbox> = sqlx::query_as("UPDATE alert_outbox SET lease_until=?
         WHERE id=(SELECT id FROM alert_outbox WHERE state='pending' AND due<=? AND lease_until<=?
         AND NOT EXISTS(SELECT 1 FROM alert_outbox WHERE state='pending' AND lease_until>?) ORDER BY due,id LIMIT 1)
-        RETURNING id,wish_id,scope,observed_at,cents,game,mode,basis,reference_cents,shop,region,country,url")
+        RETURNING id,wish_id,scope,observed_at,cents,game,mode,basis,reference_cents,shop,region,country,url,vpn")
         .bind(lease).bind(t).bind(t).bind(t).fetch_optional(pool).await?;
-    let Some(row) = row else {
+    let Some(mut row) = row else {
         return Ok(());
     };
     let valid = if let Some(id) = &row.wish_id {
         let mut conn = pool.acquire().await?;
         if let Some(rule) = rule(&mut conn, id).await?.filter(|r| r.enabled) {
-            let current = check(&mut conn, id, &rule, None, t).await?;
-            row.scope.as_deref() == Some(&current.scope)
-                && current.best.zip(row.cents).is_some_and(|(best, recorded)| {
-                    best.cents <= recorded && t - row.observed_at <= best.fresh_for
-                })
+            // The time of this look, not `t`: a price observed since then must not count as one from the future.
+            let current = check(&mut conn, id, &rule, None, now()).await?;
+            // A target alarm holds while the target is met, a new low only at the price that set it or below.
+            let limit = rule.target_cents.or(row.cents);
+            let best = current.best.zip(limit).filter(|(best, limit)| {
+                row.scope.as_deref() == Some(&current.scope)
+                    && best.cents <= *limit
+                    && t - row.observed_at <= best.fresh_for
+            });
+            // The message names what is for sale now (1.5.1), also when another offer took over since the alarm was
+            // queued. The log keeps the offer that a first channel has already sent.
+            if let Some((best, _)) = &best {
+                sqlx::query("UPDATE alert_outbox SET cents=?,shop=?,region=?,url=?,vpn=? WHERE id=? AND state='pending'
+                    AND NOT EXISTS(SELECT 1 FROM channel_delivery WHERE outbox_id=alert_outbox.id AND state='sent')")
+                    .bind(best.cents)
+                    .bind(&best.shop)
+                    .bind(&best.region)
+                    .bind(&best.url)
+                    .bind(best.vpn)
+                    .bind(row.id)
+                    .execute(&mut *conn)
+                    .await?;
+                row.cents = Some(best.cents);
+                row.shop = Some(best.shop.clone());
+                row.region = best.region.clone();
+                row.url = Some(best.url.clone());
+                row.vpn = best.vpn;
+            }
+            best.is_some()
         } else {
             false
         }
@@ -920,7 +950,126 @@ mod tests {
         }
     }
 
-    /// The test message of the alert page takes the outbox to every active channel.
+    /// 1.5.1: "Nur DE" ignores a key that only works with a VPN, "Auch mit VPN" takes the cheapest region and says so.
+    #[tokio::test]
+    async fn the_reach_of_an_alarm_decides_whether_a_vpn_offer_counts() {
+        for (reach, home_cents, expected) in [
+            ("home", 3000, None),
+            ("world", 3000, Some((1500, true))),
+            // At the same price the offer that works without a VPN is named.
+            ("world", 1500, Some((1500, false))),
+        ] {
+            let pool = pool().await;
+            sqlx::raw_sql(
+                "UPDATE app_settings SET target_country='DE';
+                INSERT INTO game(id,manual_title,manual_key,created_at) VALUES('g','Game','game',0);
+                INSERT INTO wishlist_item(id,game_id,platform_id,created_at) VALUES('wish','g',169,0);
+                INSERT INTO offer_link(id,wish_id,source,url,review) VALUES
+                    (1,'wish','eneba','https://www.eneba.com/de/xbox-game-key-india','confirmed'),
+                    (2,'wish','xbox','https://www.xbox.com/games/store/-/9NKX70BBCDRN','confirmed');",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO alert_rule(wish_id,mode,basis,target_cents,enabled,reach) VALUES('wish','target','base',2000,1,?)")
+                .bind(reach)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let product = |region: &str, allowed: &str, cents: i64| Product {
+                id: region.into(),
+                name: "Game".into(),
+                title: "Game".into(),
+                key_game: true,
+                platform_ids: vec![169],
+                platform_unknown: false,
+                addon: false,
+                region: Some(region.into()),
+                allowed: vec![allowed.into()],
+                blocked: vec![],
+                activation_from_title: false,
+                purchase_country: Some("DE".into()),
+                offers: vec![crate::shops::Quote {
+                    id: "one".into(),
+                    cents,
+                    seller: None,
+                    ..Default::default()
+                }],
+                availability: crate::shops::Availability::InStock,
+            };
+            let t = now() - 60;
+            let mut tx = pool.begin().await.unwrap();
+            for (id, product) in [
+                (1, product("Indien", "IN", 1500)),
+                (2, product("Deutschland", "DE", home_cents)),
+            ] {
+                sqlx::query(
+                    "UPDATE offer_link SET fingerprint=?,latest=?,observed_at=? WHERE id=?",
+                )
+                .bind(product.fingerprint())
+                .bind(serde_json::to_string(&product).unwrap())
+                .bind(t)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            }
+            observe(&mut tx, "wish", 1, t).await.unwrap();
+            observe(&mut tx, "wish", 2, t).await.unwrap();
+            tx.commit().await.unwrap();
+            let sent: Option<(i64, bool)> = sqlx::query_as("SELECT cents,vpn FROM alert_outbox")
+                .fetch_optional(&pool)
+                .await
+                .unwrap();
+            assert_eq!(sent, expected, "{reach} {home_cents}");
+            if expected != Some((1500, true)) {
+                continue;
+            }
+            // The key from India is gone before the delivery, the store is dearer but meets the target: the message names the store.
+            let hook = mock(&[]).await;
+            let dir = tempfile::tempdir().unwrap();
+            let notifier = notifier(dir.path(), "http://127.0.0.1:9");
+            configure(
+                &notifier,
+                &pool,
+                Kind::Webhook,
+                json!({"enabled": true, "secrets": {"url": format!("{}/hook", hook.url)}}),
+            )
+            .await;
+            let store = product("Deutschland", "DE", 1700);
+            sqlx::query("UPDATE offer_link SET review='rejected' WHERE id=1")
+                .execute(&pool)
+                .await
+                .unwrap();
+            sqlx::query("UPDATE offer_link SET fingerprint=?,latest=? WHERE id=2")
+                .bind(store.fingerprint())
+                .bind(serde_json::to_string(&store).unwrap())
+                .execute(&pool)
+                .await
+                .unwrap();
+            deliver_one(&pool, &notifier).await.unwrap();
+            let [request] = hook.take().try_into().ok().unwrap();
+            let body = request.json();
+            assert_eq!(
+                (&body["price_cents"], &body["shop"], &body["vpn"]),
+                (&json!(1700), &json!("Xbox Store"), &json!(false))
+            );
+            assert_eq!(body["country"], "DE");
+            // Without a target country no alarm looks at any offer.
+            sqlx::query("UPDATE app_settings SET target_country=NULL")
+                .execute(&pool)
+                .await
+                .unwrap();
+            let mut conn = pool.acquire().await.unwrap();
+            let stored = rule(&mut conn, "wish").await.unwrap().unwrap();
+            let empty = check(&mut conn, "wish", &stored, None, now())
+                .await
+                .unwrap();
+            assert!(empty.best.is_none());
+        }
+    }
+
+    /// A queued test message (until 1.5.0 the alert page had a button for it) still reaches every active channel.
     #[tokio::test]
     async fn the_queued_test_message_reaches_every_active_channel() {
         let pool = pool().await;

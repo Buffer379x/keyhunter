@@ -5,7 +5,7 @@ import { dailyStats } from './history-model';
 import { fetchFailed, nextAttempt, trendLeader, validity, verdict, verdictText } from './offers-model';
 import type { Basis, OfferRow, OffersView, Summary } from './offers-model';
 import PriceMatrix from './PriceMatrix';
-import { ruleTarget, targetReached } from './PriceAlerts';
+import { rulePrice, ruleTarget, targetReached } from './PriceAlerts';
 import type { Rule } from './PriceAlerts';
 import { dateTime, money } from './price-format';
 import { shopNames } from './shop-names';
@@ -79,8 +79,12 @@ export default function PriceTab({
   const all = view?.histories.all ?? [];
   const target = ruleTarget(rule);
   const chartTarget = rule?.basis === 'base' ? target : null;
-  const ruleCents = rule?.basis === 'estimate' ? (view?.best_estimate ?? null) : (view?.best_base ?? null);
+  const ruleCents = rulePrice(rule, view);
   const reached = targetReached(rule, ruleCents);
+  // An alarm "auch mit VPN" met only by the other region says so on that side (1.5.1).
+  const homeCents = rule?.basis === 'estimate' ? (view?.best_estimate ?? null) : (view?.best_base ?? null);
+  const homeReached = targetReached(rule, homeCents);
+  const viaVpn = rule?.reach === 'world' && ruleCents !== homeCents ? ' · VPN' : '';
   const v = verdict(summary, regionName, code);
   const text = v ? verdictText(v, land, money) : null;
   const worldValidity = world ? validity(world, code) : null;
@@ -176,7 +180,7 @@ export default function PriceTab({
                         in {code} {store ? 'kaufbar' : 'aktivierbar'}
                       </StatePill>
                     ))}
-                  {targetCents !== null && reached && <StatePill state="reached" />}
+                  {targetCents !== null && homeReached && <StatePill state="reached" />}
                   {targetCents === null && view?.last_known && <StatePill state="stale">Veraltet · {relativeTime(view.last_known.observed_at)}</StatePill>}
                   {targetCents === null && !view?.last_known && summary.pricedCount > 0 && (
                     <StatePill state="missing">{summary.currentCount === 0 ? 'Kein aktueller Preis' : `Nichts in ${code} gültig`}</StatePill>
@@ -227,6 +231,7 @@ export default function PriceTab({
                           {worldValidity.text}
                         </Pill>
                       )}
+                      {reached && !homeReached && <StatePill state="reached" />}
                     </div>
                     <span className="src">
                       {shopName(world)} · {regionName(world)}
@@ -317,9 +322,13 @@ export default function PriceTab({
             {target !== null &&
               ruleCents !== null &&
               (ruleCents <= target ? (
-                <span className="save reached">{money(target - ruleCents)} unter Ziel</span>
+                <span className="save reached">
+                  {money(target - ruleCents)} unter Ziel{viaVpn}
+                </span>
               ) : (
-                <span className="save big">{money(ruleCents - target)} über Ziel</span>
+                <span className="save big">
+                  {money(ruleCents - target)} über Ziel{viaVpn}
+                </span>
               ))}
           </PanelHead>
           <Inset className="gauge">
@@ -364,7 +373,7 @@ export default function PriceTab({
             )}
             <div className="gauge-legend">
               <div>
-                <Label>Jetzt</Label>
+                <Label>{viaVpn ? `Jetzt ${code}` : 'Jetzt'}</Label>
                 <b>{now90 !== null ? money(now90) : '–'}</b>
               </div>
               <div className="t">

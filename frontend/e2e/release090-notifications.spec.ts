@@ -96,10 +96,12 @@ test('a webhook channel is saved, tested against a local receiver and never show
     await expect(channels(page).getByLabel('Webhook-URL', { exact: true })).toHaveValue('');
     await expect(channels(page).getByLabel('Webhook-URL', { exact: true })).toHaveAttribute('placeholder', 'gespeichert · zum Ändern neu eingeben');
 
-    // Preisalarme names the active channel.
+    // Preisalarme no longer asks for a channel (1.5.1: it neither names nor tests the active ones).
     await navTo(page, 'Preisalarme');
-    await expect(page.getByText('Kanal: Webhook', { exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Testnachricht senden' })).toBeEnabled();
+    await expect(page.getByRole('heading', { name: 'Preisalarme', level: 1 })).toBeVisible();
+    await expect(page.getByText('Es liegt noch kein Zustellversuch vor.')).toBeVisible();
+    await expect(page.getByText('Kein Kanal eingerichtet', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Testnachricht senden' })).toHaveCount(0);
 
     // Switching off keeps the settings; removing forgets them.
     await navTo(page, 'Benachrichtigungen');
@@ -134,7 +136,6 @@ test('without a channel the alarm page says so and leads to the notification set
   await signInToFixture(page);
   await navTo(page, 'Preisalarme');
   await expect(page.getByText('Kein Kanal eingerichtet', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Testnachricht senden' })).toBeDisabled();
   await page.getByRole('link', { name: 'Kanal einrichten' }).click();
   await expect(page).toHaveURL(/view=settings&section=notifications/);
   await expect(navItem(page, 'Benachrichtigungen')).toHaveAttribute('aria-selected', 'true');
@@ -170,7 +171,6 @@ test('the delivery log names every channel and the reason of a failure', async (
         }),
   );
   await navTo(page, 'Preisalarme');
-  await expect(page.getByText('Kanal: Telegram, E-Mail', { exact: true })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Letzte Zustellungen' }).locator('.delivery-channels')).toHaveText(
     'Telegram zugestellt · E-Mail fehlgeschlagen (SMTP: permanent error (535))',
   );

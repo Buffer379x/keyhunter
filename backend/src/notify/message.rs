@@ -79,6 +79,8 @@ pub(crate) struct Alert {
     pub(crate) region: Option<String>,
     pub(crate) country: Option<String>,
     pub(crate) url: Option<String>,
+    /// The offer needs a VPN to activate in `country` (1.5.1, alarms "auch mit VPN").
+    pub(crate) vpn: bool,
 }
 
 impl Alert {
@@ -92,6 +94,7 @@ impl Alert {
             region: None,
             country: None,
             url: None,
+            vpn: false,
         }
     }
 
@@ -115,9 +118,10 @@ impl Alert {
         }
         let place: Vec<String> = [
             self.region.clone(),
-            self.country
-                .as_deref()
-                .map(|c| format!("gültig in {}", country_name(c))),
+            self.country.as_deref().map(|c| match self.vpn {
+                false => format!("gültig in {}", country_name(c)),
+                true => "mit VPN".into(),
+            }),
         ]
         .into_iter()
         .flatten()
@@ -193,6 +197,7 @@ impl Alert {
             "region": self.region,
             "country": self.country,
             "url": self.url,
+            "vpn": self.vpn,
         })
     }
 }
@@ -220,6 +225,15 @@ mod tests {
         assert_eq!(
             low.text(),
             "„Forza Horizon 5“ hat einen neuen Tiefstpreis: 24,90 € (geschätzter Gesamtpreis) bei Eneba (gültig in XK). Bisher am günstigsten: 26,00 €."
+        );
+        let vpn = Alert {
+            region: Some("Indien".into()),
+            vpn: true,
+            ..forza()
+        };
+        assert_eq!(
+            vpn.text(),
+            "„Forza Horizon 5“ ist bei deinem Wunschpreis angekommen: 24,90 € bei Eneba (Indien, mit VPN). Ziel: 25,00 €."
         );
         let test = Alert::test();
         assert_eq!(test.title(), "KeyHunter: Testnachricht");

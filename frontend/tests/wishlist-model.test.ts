@@ -13,6 +13,7 @@ import {
   rowFacts,
   shortTitle,
   sparkHeights,
+  storeFacts,
 } from '../src/features/wishlist-model.ts';
 import type { Row, TargetRule } from '../src/features/wishlist-model.ts';
 import type { FetchBudget, FetchShopStatus, PriceBadgeData, StorePrice, WishlistItem } from '../src/api.ts';
@@ -384,4 +385,28 @@ test('1.5.0: count a shop once per wish and only for the target or best price on
   assert.deepEqual(sources({ ...prices, source: 'driffle' }), ['driffle']);
   assert.deepEqual(sources(badge(null, null, { world })), ['driffle']);
   assert.deepEqual(cheapestShops(rowFacts(prices, undefined, 'estimate')), []);
+});
+
+test('1.5.1: an alarm "auch mit VPN" compares the cheapest region, "nur DE" the target-country price', () => {
+  const b = badge(2890, 1290);
+  const home = rowFacts(b, rule(1500));
+  assert.deepEqual([home.reached, home.over], [false, 1390]);
+  const world = rowFacts(b, rule(1500, { reach: 'world' }));
+  assert.deepEqual([world.reached, world.over], [true, null]);
+  assert.equal(rowFacts(b, rule(1000, { reach: 'world' })).over, 290);
+  // Without a price for the target country the region still counts.
+  assert.equal(rowFacts(badge(null, 1290), rule(1500, { reach: 'world' })).reached, true);
+  assert.equal(rowFacts(badge(null, 1290), rule(1500)).reached, false);
+  // The target-country trend says nothing about such an alarm.
+  const trend = { trend: [2000, 2000, 2890] };
+  const r = rule(1500, { reach: 'world' });
+  assert.deepEqual(reachedTrend([row('a', badge(2890, 1290, trend), r)], { a: r }), { since: null, ticks: [] });
+});
+
+test('1.5.1: a last known price reaches no target, and "Store-Preise" keeps the state of the alarm', () => {
+  const stale = rowFacts(badge(1200, null, { stale: true }), rule(1500));
+  assert.deepEqual([stale.reached, stale.over, stale.watched], [false, null, 1200]);
+  const b = badge(1200, null, { store: { cents: 3000, list_cents: null, until: null, observed_at: 1, stale: false } });
+  const store = storeFacts(b, rule(1500), 'base', true, 'DE');
+  assert.deepEqual([store.price, store.reached, store.over], [3000, true, null]);
 });

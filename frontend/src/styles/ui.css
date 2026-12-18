@@ -1040,6 +1040,19 @@ tbody tr.click:hover td {
   border-radius: 50%;
   background: var(--tag);
 }
+/* (1.5.1) The symbols behind a title (basket, %, gauge, pause, warning): the box of a tag around one symbol. */
+.flag-box {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line-2);
+  border-radius: 4px;
+  background: var(--panel-3);
+}
 .tag .tag-name {
   overflow: hidden;
   text-overflow: ellipsis;
