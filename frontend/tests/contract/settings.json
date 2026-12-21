@@ -165,6 +165,12 @@
                   ]
                 }
               },
+              "order_fee_cents": {
+                "required": true,
+                "shape": {
+                  "nullable": true
+                }
+              },
               "poll_interval_seconds": {
                 "required": true,
                 "shape": {

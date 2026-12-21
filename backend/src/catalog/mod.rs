@@ -1,4 +1,5 @@
 pub mod contents;
+pub mod info;
 pub mod provider;
 use crate::extract::{ApiPath, ApiQuery};
 use crate::{ApiError, ApiResult, Shared, internal, now};
@@ -78,7 +79,12 @@ pub(crate) async fn save_games(state: &Shared, games: &[CatalogGame]) -> ApiResu
             return Err(provider_error(CatalogError::InvalidResponse));
         }
         let payload = serde_json::to_string(game).map_err(|_| internal())?;
-        sqlx::query("INSERT INTO catalog_game (igdb_id, payload, fetched_at) VALUES (?, ?, ?) ON CONFLICT(igdb_id) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at")
+        // The facts of the tab "Info" (1.6.0) come only with a detail read: a search or edition answer keeps the saved ones,
+        // and so does a game read from the cache earlier, whose facts are older than the saved ones.
+        sqlx::query("INSERT INTO catalog_game (igdb_id, payload, fetched_at) VALUES (?, ?, ?) ON CONFLICT(igdb_id) DO UPDATE SET fetched_at = excluded.fetched_at,
+            payload = CASE WHEN json_type(catalog_game.payload, '$.info') = 'object'
+                AND coalesce(json_extract(excluded.payload, '$.info.fetched_at'), -1) < coalesce(json_extract(catalog_game.payload, '$.info.fetched_at'), 0)
+                THEN json_set(excluded.payload, '$.info', json(json_extract(catalog_game.payload, '$.info'))) ELSE excluded.payload END")
             .bind(game.igdb_id).bind(payload).bind(now()).execute(&mut *tx).await?;
     }
     tx.commit().await?;
@@ -103,6 +109,15 @@ pub(crate) async fn load_game(state: &Shared, id: i64) -> ApiResult<CatalogGame>
     {
         return Ok(game);
     }
+    fetch_game(state, id).await
+}
+
+/// One game from the catalog, saved.
+async fn fetch_game(state: &Shared, id: i64) -> ApiResult<CatalogGame> {
+    if id <= 0 {
+        return Err(ApiError(StatusCode::BAD_REQUEST, "Ungültige Katalog-ID."));
+    }
+    enabled(state).await?;
     let game = state
         .catalog
         .game(id)
@@ -178,6 +193,7 @@ pub(crate) async fn search(
         let games: Vec<CatalogGame> = payloads
             .iter()
             .filter_map(|payload| serde_json::from_str(payload).ok())
+            .map(|game| CatalogGame { info: None, ..game })
             .collect();
         if games.len() == ids.len() && games.iter().all(|game| game.kind != "unknown") {
             return Ok(Json(
@@ -189,7 +205,10 @@ pub(crate) async fn search(
     // that are numbers ("1942") keep working.
     let by_id = match igdb_id(text) {
         Some(id) => match load_game(&state, id).await {
-            Ok(game) if on_platform(&game, query.platform) => Some(game),
+            // Without its facts, as every answer of the search (1.6.0).
+            Ok(game) if on_platform(&game, query.platform) => {
+                Some(CatalogGame { info: None, ..game })
+            }
             Ok(_) | Err(ApiError(StatusCode::NOT_FOUND, _)) => None,
             Err(error) => return Err(error),
         },
@@ -228,6 +247,34 @@ pub(crate) struct PlatformQuery {
     #[serde(default = "default_platform")]
     platform: i64,
 }
+/// A game with its facts for the tab "Info" (1.6.0). Facts of the last day are shown as saved; older ones are read again
+/// and still serve when IGDB is off, paused or not reachable.
+async fn with_info(state: &Shared, id: i64) -> ApiResult<CatalogGame> {
+    let since = now() - crate::DAY;
+    let saved = sqlx::query_as::<_, (String, bool)>(
+        "SELECT payload,fetched_at>? FROM catalog_game WHERE igdb_id=?",
+    )
+    .bind(since)
+    .bind(id)
+    .fetch_optional(&state.pool)
+    .await?
+    .and_then(|(payload, fresh)| Some((serde_json::from_str::<CatalogGame>(&payload).ok()?, fresh)))
+    .filter(|(game, _)| game.info.is_some());
+    if let Some((game, true)) = &saved
+        && game.kind != "unknown"
+        && game
+            .info
+            .as_ref()
+            .is_some_and(|info| info.fetched_at > since)
+    {
+        return Ok(game.clone());
+    }
+    match fetch_game(state, id).await {
+        Ok(game) => Ok(game),
+        Err(error) => saved.map(|(game, _)| game).ok_or(error),
+    }
+}
+
 pub(crate) async fn game_detail(
     State(state): State<Shared>,
     ApiPath(id): ApiPath<i64>,
@@ -239,7 +286,7 @@ pub(crate) async fn game_detail(
             "Nicht unterstützte Plattform.",
         ));
     }
-    let game = load_game(&state, id).await?;
+    let game = with_info(&state, id).await?;
     if !game.platforms.iter().any(|p| p.id == query.platform) {
         return Err(ApiError(
             StatusCode::UNPROCESSABLE_ENTITY,

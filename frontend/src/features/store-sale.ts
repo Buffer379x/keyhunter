@@ -24,6 +24,16 @@ export function storeSale(quote: StoreQuote | null | undefined, nowMs = Date.now
   return { cents: quote.cents, list: quote.list_cents, percent, until: quote.until ?? null };
 }
 
+/** "Endet bald" (1.6.0): a known end within the next 48 hours. */
+const SOON = 48 * 3600;
+/** "noch 31 Std." of a discount that ends soon, else null. */
+export function endsSoon(sale: StoreSale | null, nowMs = Date.now()): string | null {
+  if (!sale?.until) return null;
+  const left = sale.until - nowMs / 1000;
+  if (left <= 0 || left > SOON) return null;
+  return left < 3600 ? 'noch unter 1 Std.' : `noch ${Math.floor(left / 3600)} Std.`;
+}
+
 const day = (seconds: number) => new Date(seconds * 1000).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
 
 /** "−75 % bis 07.01." or "−75 %" without a known end. */

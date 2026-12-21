@@ -48,10 +48,14 @@ macro_rules! items_sql {
 fn decode(row: SqliteRow) -> ApiResult<WishlistItem> {
     let platform_id: i64 = row.get("platform_id");
     let payload: Option<String> = row.get("payload");
-    let game = payload
+    let mut game = payload
         .map(|p| serde_json::from_str::<CatalogGame>(&p))
         .transpose()
         .map_err(|_| internal())?;
+    // The tab "Info" reads its facts itself; a list of wishes does not carry them.
+    if let Some(game) = &mut game {
+        game.info = None;
+    }
     let verification = match &game {
         Some(g) if g.selection_allowed() && g.platforms.iter().any(|p| p.id == platform_id) => {
             "catalog"

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseFeePercent, formatFeePercent } from '../src/fees.ts';
+import { parseFeePercent, formatFeePercent, formatOrderFee, parseOrderFee } from '../src/fees.ts';
 
 test('German decimal input preserves hundredths as integer basis points', () => {
   for (const [input, expected] of [
@@ -19,4 +19,10 @@ test('invalid, negative and excessive precision never silently round into a fee'
 test('saved fee can be edited again without changing its value', () => {
   assert.equal(formatFeePercent(101), '1,01');
   assert.equal(parseFeePercent(formatFeePercent(101)), 101);
+});
+
+test('1.6.0: the fee per order is an amount up to 100 €, empty for none', () => {
+  assert.deepEqual(['', ' ', '0,99', '1.5', '100', '0'].map(parseOrderFee), [null, null, 99, 150, 10000, 0]);
+  assert.deepEqual(['100,01', '1,234', 'x', '-1'].map(parseOrderFee), [undefined, undefined, undefined, undefined]);
+  assert.deepEqual([formatOrderFee(99), formatOrderFee(null), formatOrderFee(0)], ['0,99', '', '0,00']);
 });

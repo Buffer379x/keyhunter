@@ -33,7 +33,16 @@ pub(crate) struct SourceSettings {
     /// Shops only, read-only: `KEYHUNTER_SHOP_DAILY_JOBS` if valid, else 500.
     #[serde(default)]
     daily_jobs_default: Option<i64>,
+    /// Shops only (1.6.0): fixed fee per order in cents, part of the fee estimate; null: none. Absent on PUT keeps it.
+    #[serde(default, deserialize_with = "present")]
+    order_fee_cents: Option<Option<i64>>,
 }
+/// Tells a null from an absent value.
+fn present<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Option<Option<i64>>, D::Error> {
+    Option::deserialize(value).map(Some)
+}
+/// Most a shop may charge per order (100 €), as the check of migration 0039.
+const ORDER_FEE_MAX: i64 = 10_000;
 fn default_configured() -> bool {
     true
 }
@@ -205,6 +214,7 @@ async fn load(state: &Shared) -> ApiResult<Settings> {
                     poll_interval_seconds: r.get("poll_interval_seconds"),
                     daily_jobs: shop.then(|| crate::jobs::budget::daily_limit(r.get("daily_jobs"))),
                     daily_jobs_default: shop.then(crate::jobs::budget::daily_budget),
+                    order_fee_cents: Some(r.get("order_fee_cents")),
                 }
             })
             .collect(),
@@ -230,7 +240,7 @@ pub(crate) async fn put_settings(
     let bad = || {
         ApiError(
             StatusCode::BAD_REQUEST,
-            "Ungültige Einstellungen. Land, Gebühren (0–100 %) und Tagesbudget (20–2000 Abrufe) prüfen.",
+            "Ungültige Einstellungen. Land, Gebühren (0–100 %, je Bestellung bis 100 €) und Tagesbudget (20–2000 Abrufe) prüfen.",
         )
     };
     if input.currency != "EUR"
@@ -279,6 +289,9 @@ pub(crate) async fn put_settings(
             || !(900..=604800).contains(&s.poll_interval_seconds)
             || (kind == "catalog" && (s.fee_estimation_enabled || s.fee_basis_points != 0))
             || (kind == "catalog" && s.daily_jobs.is_some())
+            || s.order_fee_cents
+                .flatten()
+                .is_some_and(|fee| kind == "catalog" || !(0..=ORDER_FEE_MAX).contains(&fee))
             || stored_daily_jobs(s).is_some_and(|v| !crate::jobs::DAILY_JOBS_SETTING.contains(&v))
         {
             return Err(bad());
@@ -384,6 +397,14 @@ pub(crate) async fn put_settings(
             // The Xbox Store has no fees (1.5.0): its estimate stays on at 0 %, whatever the form sends.
             source.fee_estimation_enabled = true;
             source.fee_basis_points = 0;
+            source.order_fee_cents = Some(None);
+        }
+        if let Some(fee) = source.order_fee_cents {
+            sqlx::query("UPDATE source_settings SET order_fee_cents=? WHERE id=?")
+                .bind(fee)
+                .bind(&source.id)
+                .execute(&mut *tx)
+                .await?;
         }
         let (previous, previous_jobs): (i64, Option<i64>) = sqlx::query_as(
             "SELECT poll_interval_seconds,daily_jobs FROM source_settings WHERE id=?",

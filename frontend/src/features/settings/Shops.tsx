@@ -3,7 +3,8 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { FetchShopStatus, Settings, SourceSettings } from '../../api';
 import { Button, ConfirmDialog, Help, Seg, Switch, TabPanel } from '../../components';
-import { parseFeePercent } from '../../fees';
+import { parseFeePercent, parseOrderFee } from '../../fees';
+import { orderFeeKey } from './draft';
 import { SettingsPanel } from './parts';
 import { captureBookmarklet } from '../custom-shops';
 import type { CustomShop } from '../custom-shops';
@@ -100,6 +101,9 @@ function FeeHelp() {
       <span>
         Aufschlag in Prozent auf den Grundpreis. Daraus berechnete Preise werden als <b>geschätzt</b> gekennzeichnet; der tatsächliche Kaufpreis kann abweichen.
       </span>
+      <span>
+        <b>Je Bestellung</b> ist ein fester Betrag, der im Warenkorb einmal pro Shop zählt, egal wie viele Spiele du dort kaufst. Leer heißt: keiner.
+      </span>
       <span>Ein niedriger Shoppreis enthält möglicherweise noch nicht alle Kosten. Ohne Schätzung bleibt der Gesamtpreis unbekannt.</span>
       <span>Ein Schätzwert ersetzt weder die Aktivierungsprüfung noch die Angaben des Shops.</span>
     </Help>
@@ -110,12 +114,15 @@ function ShopPanel({
   source,
   status,
   feeText,
+  orderText,
   edit,
   editFee,
 }: {
   source: SourceSettings;
   status: FetchShopStatus | undefined;
   feeText: string;
+  /** Text of the fixed fee per order (1.6.0). */
+  orderText: string;
   edit: SettingsDraft['edit'];
   editFee: SettingsDraft['editFee'];
 }) {
@@ -125,6 +132,8 @@ function ShopPanel({
     edit(current => ({ ...current, sources: current.sources.map(s => (s.id === source.id ? { ...s, ...patch } : s)) }));
   const feeActive = source.enabled && source.fee_estimation_enabled;
   const feeInvalid = feeActive && parseFeePercent(feeText) === null;
+  const [orderBlurred, setOrderBlurred] = useState(false);
+  const orderInvalid = feeActive && parseOrderFee(orderText) === undefined;
   const intervalId = `${source.id}-interval`;
   // 1.5.0: the official Xbox Store of the target country, read like a shop; it has no fees and no product pages to map.
   const store = source.id === 'xbox';
@@ -200,10 +209,37 @@ function ShopPanel({
                 %
               </span>
             </span>
+            <span className="set-order-fee">
+              <span className="muted" aria-hidden="true">
+                je Bestellung
+              </span>
+              <span className="field set-fee-input">
+                <input
+                  inputMode="decimal"
+                  autoComplete="off"
+                  aria-label="Feste Gebühr je Bestellung (€)"
+                  placeholder="keine"
+                  value={orderText}
+                  disabled={!feeActive}
+                  aria-invalid={orderInvalid && orderBlurred ? true : undefined}
+                  aria-describedby={orderInvalid && orderBlurred ? `${source.id}-order-help` : undefined}
+                  onChange={event => editFee(orderFeeKey(source.id), event.target.value)}
+                  onBlur={() => setOrderBlurred(true)}
+                />
+                <span className="muted" aria-hidden="true">
+                  €
+                </span>
+              </span>
+            </span>
           </div>
           {feeInvalid && feeBlurred && (
             <span id={`${source.id}-fee-help`} className="hint bad">
               Bitte eine Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen eingeben.
+            </span>
+          )}
+          {orderInvalid && orderBlurred && (
+            <span id={`${source.id}-order-help`} className="hint bad">
+              Bitte einen Betrag von 0 bis 100 € eingeben oder das Feld leer lassen.
             </span>
           )}
         </div>
@@ -320,7 +356,14 @@ export default function Shops({
               </Button>
             </div>
           )}
-          <ShopPanel source={source} status={status?.find(s => s.source === source.id)} feeText={feeDraft[source.id] ?? ''} edit={edit} editFee={editFee} />
+          <ShopPanel
+            source={source}
+            status={status?.find(s => s.source === source.id)}
+            feeText={feeDraft[source.id] ?? ''}
+            orderText={feeDraft[orderFeeKey(source.id)] ?? ''}
+            edit={edit}
+            editFee={editFee}
+          />
         </TabPanel>
       ))}
       {error && !deleting && (

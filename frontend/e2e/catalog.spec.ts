@@ -145,7 +145,7 @@ test('dashboard shows automatic discovery, tabs and observed offer eligibility',
   await openTab(page, 'Verlauf');
   await expect(page.getByText('Noch keine Preismessung vorhanden.')).toBeVisible();
   await openTab(page, 'Zuordnungen'); // PROD-03: until 1.0 "Infos"
-  await expect(page.getByText('Erscheinungsjahr', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Produktzuordnungen', exact: true })).toBeVisible();
   await expect(page).toHaveURL(/[?&]tab=zuordnungen/);
   await page.goBack();
   await expect(page).toHaveURL(/[?&]tab=verlauf/);

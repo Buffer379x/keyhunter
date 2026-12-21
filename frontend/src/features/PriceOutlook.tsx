@@ -4,6 +4,8 @@ import type { Outlook, OutlookResult } from './price-outlook';
 import type { TrendArrows } from './WishlistRow';
 import { verdictLabel } from './radar-model';
 import type { Judgement } from './radar-model';
+import { PATTERN_MIN_DAYS, patternText } from './sale-pattern';
+import type { SalePattern } from './sale-pattern';
 
 /** The arrow of the outlook, in the look of the wishlist arrows: green for falling, red for rising, grey for stable. */
 function OutlookArrow({ outlook, arrows }: { outlook: Outlook; arrows: TrendArrows }) {
@@ -67,6 +69,31 @@ function OutlookChart({ outlook }: { outlook: Outlook }) {
   );
 }
 
+/**
+ * Recurring sales (1.6.0), the long view below the 90 days: when the game was clearly cheaper within the stored year. Preis DE
+ * and Preis VPN each with their own sentence; one line instead while the history is too short for both.
+ */
+function Sales({ home, world, code, now }: { home: SalePattern; world: SalePattern; code: string; now: number }) {
+  const short = home.kind === 'too_little' && world.kind === 'too_little' ? Math.max(home.days, world.days) : null;
+  return (
+    <div className="outlook-sales">
+      <Label>Wiederkehrende Sales · 1 Jahr</Label>
+      {short !== null ? (
+        <p className="muted">
+          Eine Aussage gibt es ab {PATTERN_MIN_DAYS} Tagen Verlauf mit wenigen Lücken, bisher {days(short)}.
+        </p>
+      ) : (
+        <dl>
+          <dt>Preis {code}</dt>
+          <dd>{patternText(home, now)}</dd>
+          <dt>Preis VPN</dt>
+          <dd>{patternText(world, now)}</dd>
+        </dl>
+      )}
+    </div>
+  );
+}
+
 /** The price outlook (1.1.3): a box of its own below "Warum dieser Preis zählt" with the verdict, its reason, a small chart and the figures. */
 export function OutlookPanel({
   result,
@@ -74,6 +101,7 @@ export function OutlookPanel({
   money,
   land,
   arrows = 'price',
+  sales = null,
 }: {
   result: OutlookResult | null;
   /** The Preisradar's recommendation for the same price (1.4.0). */
@@ -81,8 +109,12 @@ export function OutlookPanel({
   money: (cents: number) => string;
   land: string;
   arrows?: TrendArrows;
+  /** The recurring sales of the stored year (1.6.0); null while loading. */
+  sales?: { home: SalePattern; world: SalePattern; code: string; now: number } | null;
 }) {
-  if (!result) return null;
+  // A year with VPN prices says something even without a (current) price for the target country.
+  const telling = !!sales && (sales.home.kind !== 'too_little' || sales.world.kind !== 'too_little');
+  if (!result && !telling) return null;
   return (
     <Panel aria-labelledby="outlook-title">
       <PanelHead>
@@ -93,10 +125,12 @@ export function OutlookPanel({
             {verdictLabel(judgement.verdict)}
           </span>
         )}
-        {result.kind === 'outlook' && <Pill tone={result.outlook.confidence === 'hoch' ? 'ok' : undefined}>Sicherheit {result.outlook.confidence}</Pill>}
+        {result?.kind === 'outlook' && <Pill tone={result.outlook.confidence === 'hoch' ? 'ok' : undefined}>Sicherheit {result.outlook.confidence}</Pill>}
       </PanelHead>
       <Inset className="outlook">
-        {result.kind === 'too_little' ? (
+        {!result ? (
+          <p className="muted">Für eine Tendenz fehlt gerade ein Preis in {land}.</p>
+        ) : result.kind === 'too_little' ? (
           <p className="muted">
             Für eine Tendenz braucht KeyHunter mindestens {MIN_DAYS} Tage Preisverlauf in {land}, bisher {days(result.days)}.
           </p>
@@ -140,6 +174,7 @@ export function OutlookPanel({
             </p>
           </>
         )}
+        {sales && (telling || result?.kind === 'outlook') && <Sales {...sales} />}
       </Inset>
     </Panel>
   );

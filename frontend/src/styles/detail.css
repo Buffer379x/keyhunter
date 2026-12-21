@@ -610,23 +610,64 @@ table.contents details p {
   color: var(--text-2);
   overflow-wrap: anywhere;
 }
-/* (0.7.0) The IGDB description in its own box below the facts. */
-.about-box {
+/* Info (1.6.0): the game in words left, its facts right; one column where they do not fit side by side. */
+.game-info {
   display: grid;
-  gap: 6px;
-  padding: 12px 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 16px;
+  align-items: start;
 }
-.about-box > .label {
+.game-info .inset {
+  padding: 14px 16px 16px;
+}
+.info-scores {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.info-score {
+  flex: 1 1 140px;
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--panel-2);
+  color: var(--text-2);
+}
+.info-score b {
+  font: 500 var(--t-kpi) var(--f-mono);
+  color: var(--text);
+}
+.info-score small {
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+.info-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.game-info a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.info-facts {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) minmax(0, 1fr);
+  gap: 10px 16px;
   margin: 0;
 }
-/* (0.7.0) Long values (platforms, other titles) wrap inside the box instead of running past it; the label stays on one line. */
-.info-facts li > span:first-of-type {
-  flex: none;
+.info-facts dt {
+  color: var(--muted);
 }
-.info-facts .r {
-  white-space: normal;
-  text-align: right;
-  min-width: 0;
+.info-facts dd {
+  margin: 0;
   overflow-wrap: anywhere;
 }
 .matches .match-body {
@@ -984,6 +1025,30 @@ dialog.link-review[open] {
 .outlook-note {
   margin: 0;
   font-size: var(--t-xs);
+}
+/* 1.6.0: the recurring sales of the stored year, set apart from the 90 days above. */
+.outlook-sales {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.outlook-sales p,
+.outlook-sales dd {
+  margin: 0;
+}
+.outlook-sales dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 14px;
+  margin: 0;
+}
+.outlook-sales dt {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.outlook-sales dd {
+  color: var(--text-2);
 }
 /* 1.4.0: the Preisradar's recommendation for this price, next to the confidence. */
 .outlook-advice {

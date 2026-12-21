@@ -209,6 +209,82 @@
   margin: 10px 0 0;
 }
 
+/* 1.6.0: "Günstigste Kombination", the button below the totals and its dialog. */
+.cart-page .combo-open {
+  width: 100%;
+  margin-top: 12px;
+}
+.combo {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.combo p {
+  margin: 0;
+}
+.combo > .pill {
+  justify-self: start;
+}
+.combo-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.combo-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+}
+.combo-list li {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+}
+.combo-list li + li {
+  border-top: 1px solid var(--line);
+}
+.combo-list b {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.combo-change,
+.combo-offer {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.combo-before {
+  color: var(--muted);
+}
+.combo-before .price {
+  color: inherit;
+}
+.combo-sums {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  margin: 0;
+}
+.combo-sums dt {
+  color: var(--text-2);
+}
+.combo-sums dd {
+  margin: 0;
+  text-align: right;
+}
+.combo .combo-result {
+  color: var(--text);
+}
+.combo .combo-result.gain {
+  color: var(--ok);
+}
+
 /* Phones: each game as a card (title, then shop and the three amounts). */
 @media (max-width: 720px) {
   .cart-page .cart-table thead {

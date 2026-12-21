@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { BigPrice, Button, Help, Icon, Inset, Label, Panel, PanelHead, Pill, Reg, Seg, StatePill } from '../components';
 import { relativeTime } from '../time';
 import { countryData, regionCode } from './regions';
@@ -13,6 +14,7 @@ import { radarFacts } from './radar-model';
 import { saleShort, saleText, storeSale } from './store-sale';
 import type { TrendSpans } from './radar-model';
 import { OutlookPanel } from './PriceOutlook';
+import { patternOfSpans } from './sale-pattern';
 import type { TrendArrows } from './WishlistRow';
 
 /** Grundpreis or Gesamtpreis geschätzt; only shown when a shop has a fee estimate configured. */
@@ -51,7 +53,7 @@ type Props = {
   searching: boolean;
   /** Direction of the price arrows (settings, 1.1.3), for the price outlook. */
   arrows?: TrendArrows;
-  /** The 90 days of the Preisradar for the price outlook (1.4.0); null while loading. */
+  /** The stored year in the shape of the Preisradar for the price outlook (1.4.0); null while loading. */
   trend?: { spans: TrendSpans; now: number } | null;
   onTab: (tab: string) => void;
 };
@@ -115,6 +117,12 @@ export default function PriceTab({
   const leader = view ? trendLeader(view.links) : null;
   // The outlook of the target-country price, with the same data and rules as the Preisradar's "Preis DE" (1.4.0).
   const facts = trend ? radarFacts(trend.spans, 'home', trend.now, money) : null;
+  const spans = trend?.spans ?? null,
+    until = trend?.now ?? 0;
+  const sales = useMemo(
+    () => (spans ? { home: patternOfSpans(spans.home, until), world: patternOfSpans(spans.world, until), code, now: until } : null),
+    [spans, until, code],
+  );
 
   return (
     <div className="grid-2">
@@ -464,7 +472,7 @@ export default function PriceTab({
             </ul>
           </Inset>
         </Panel>
-        <OutlookPanel result={facts?.result ?? null} judgement={facts?.judgement ?? null} money={money} land={land} arrows={arrows} />
+        <OutlookPanel result={facts?.result ?? null} judgement={facts?.judgement ?? null} money={money} land={land} arrows={arrows} sales={sales} />
       </div>
     </div>
   );

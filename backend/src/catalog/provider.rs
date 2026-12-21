@@ -40,6 +40,9 @@ pub struct CatalogGame {
     pub edition_name: Option<String>,
     pub kind: String,
     pub fetched_at: i64,
+    /// Facts for the tab "Info" (1.6.0), only from the query of one game; lists of games leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub info: Option<super::info::GameInfo>,
 }
 
 impl CatalogGame {
@@ -328,6 +331,15 @@ impl IgdbProvider {
         }
         result
     }
+
+    /// Several games: asked without the facts of the tab "Info", so none are claimed.
+    async fn list(&self, query: String) -> Result<Vec<CatalogGame>, CatalogError> {
+        let mut games = self.query(query).await?;
+        for game in &mut games {
+            game.info = None;
+        }
+        Ok(games)
+    }
 }
 
 #[async_trait]
@@ -346,19 +358,22 @@ impl CatalogProvider for IgdbProvider {
         } else {
             platform.to_string()
         };
-        self.query(format!(
+        self.list(format!(
             "search {literal}; fields {FIELDS}; where platforms = ({platforms}); limit 20;"
         ))
         .await
     }
     async fn game(&self, id: i64) -> Result<Option<CatalogGame>, CatalogError> {
         let games = self
-            .query(format!("fields {FIELDS}; where id = {id}; limit 1;"))
+            .query(format!(
+                "fields {FIELDS},{}; where id = {id}; limit 1;",
+                super::info::FIELDS
+            ))
             .await?;
         Ok(games.into_iter().find(|game| game.igdb_id == id))
     }
     async fn editions(&self, parent: i64) -> Result<Vec<CatalogGame>, CatalogError> {
-        self.query(format!(
+        self.list(format!(
             "fields {FIELDS}; where id = {parent} | version_parent = {parent}; limit 30;"
         ))
         .await
@@ -482,6 +497,8 @@ struct RawGame {
     version_parent: Option<i64>,
     version_title: Option<String>,
     game_type: Option<GameType>,
+    #[serde(flatten)]
+    info: super::info::Raw,
 }
 #[derive(Deserialize)]
 struct Alias {
@@ -490,6 +507,14 @@ struct Alias {
 #[derive(Deserialize)]
 struct Website {
     url: String,
+    /// Expanded only by the query of one game.
+    #[serde(default, rename = "type")]
+    kind: Option<WebsiteType>,
+}
+#[derive(Deserialize)]
+struct WebsiteType {
+    #[serde(rename = "type")]
+    name: Option<String>,
 }
 #[derive(Deserialize)]
 struct Cover {
@@ -580,6 +605,13 @@ fn normalize(raw: RawGame) -> Result<CatalogGame, CatalogError> {
             .map(|s| s.chars().take(200).collect()),
         kind: kind.into(),
         fetched_at: now(),
+        info: Some(
+            raw.info.info(
+                raw.websites
+                    .into_iter()
+                    .map(|w| (w.kind.and_then(|kind| kind.name), w.url)),
+            ),
+        ),
     })
 }
 

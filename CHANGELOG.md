@@ -1,5 +1,20 @@
 # Änderungen
 
+## 1.6.0 – 2026-12-21
+
+Der Warenkorb findet jetzt selbst die **günstigste Kombination** aller Shops samt Gebühren, jedes Spiel hat einen Reiter **Info**, und der Preisradar warnt, wenn ein Rabatt im Xbox Store bald endet. Eine kleine Migration ergänzt die Gebühr je Bestellung, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Neu
+- **Günstigste Kombination im Warenkorb:** Der Knopf unter **Gesamt** verteilt deine Spiele so auf die Shops, dass die Summe mit allen bekannten Gebühren am kleinsten ist, wahlweise **Nur DE** oder **Mit VPN**. Du siehst vorher jede Änderung und die Ersparnis, geändert wird erst nach **Übernehmen**. Haben sich Preise oder Auswahl inzwischen geändert, rechnet KeyHunter neu und fragt noch einmal. Spiele ohne aktuelles Angebot bleiben unverändert und zählen nicht mit.
+- **Feste Gebühr je Bestellung:** Unter **Einstellungen → Key-Shops** trägst du je Shop einen Betrag bis 100 € ein, leer heißt keine. Er gilt bei eingeschalteten geschätzten Gebühren und zählt im Warenkorb einmal je Shop.
+- **Reiter „Info“ im Spiel:** Wertungen von Kritikern und Nutzern, Beschreibung, Genres, Themen, Spielmodi, Entwickler, Publisher, Altersfreigabe, Spielreihe und Links, soweit IGDB sie kennt. Bei einem Ausfall von IGDB bleiben die gespeicherten Angaben stehen.
+- **„Endet bald“ im Preisradar:** Der Hinweis erscheint, wenn ein Rabatt im Xbox Store in höchstens 48 Stunden endet.
+- **Wiederkehrende Sales in der Preistendenz:** Aus bis zu einem Jahr eigenem Verlauf zeigt der Reiter **Preis**, wann ein Spiel zuletzt deutlich reduziert war, für dein Zielland und mit VPN getrennt. Eine Aussage gibt es ab 180 Tagen Verlauf, einen geschätzten nächsten Termin erst nach drei Sales in ähnlichem Abstand.
+
+### Geändert
+- **Zuordnungen:** Beschreibung und Spieldaten stehen jetzt im Reiter **Info**, hier bleiben nur die Zuordnungen.
+- **Warenkorb:** „Mehrkosten gegenüber der günstigsten Zusammensetzung“ heißt jetzt „Unterschied zum günstigsten Angebot je Spiel“.
+
 ## 1.5.2 – 2026-12-18
 
 Du bleibst jetzt **30 Tage statt 12 Stunden** angemeldet. Nach dem Update meldest du dich noch einmal an, wenn deine aktuelle Sitzung abläuft. Mit **Überall abmelden** unter **Einstellungen → System** beendest du weiterhin alle Sitzungen auf einmal, etwa wenn du ein Gerät verloren hast. Außerdem lässt sich der Editionsvergleich abschalten. Eine kleine Migration ergänzt diese Einstellung, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts.

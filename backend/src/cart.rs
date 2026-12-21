@@ -12,7 +12,7 @@ use crate::{
 };
 use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Serialize)]
 pub(crate) struct CartEntry {
@@ -176,6 +176,93 @@ pub(crate) async fn change(
         Level::Info,
         Area::Cart,
         format!("{game} im Warenkorb umgestellt: {shop}, {basis}"),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+pub(crate) struct ChosenOffer {
+    wish_id: String,
+    source: String,
+    scope: String,
+}
+#[derive(Deserialize)]
+pub(crate) struct SeenEntry {
+    wish_id: String,
+    source: Option<String>,
+    scope: String,
+}
+#[derive(Deserialize)]
+pub(crate) struct ChangeManyInput {
+    /// The whole cart the combination was computed from.
+    expected: Vec<SeenEntry>,
+    choices: Vec<ChosenOffer>,
+}
+
+/// PUT /cart (1.6.0): shop and scope of several entries at once, for "Günstigste Kombination". All of them or none, and only
+/// while the cart still is the one the owner saw: every entry matters for the fees per order, the unchanged ones too.
+pub(crate) async fn change_many(
+    State(state): State<Shared>,
+    ApiJson(input): ApiJson<ChangeManyInput>,
+) -> ApiResult<StatusCode> {
+    let count = input.choices.len();
+    let wishes: BTreeSet<&str> = input.choices.iter().map(|c| c.wish_id.as_str()).collect();
+    if count == 0 || wishes.len() != count {
+        return Err(ApiError(
+            StatusCode::BAD_REQUEST,
+            "Keine oder eine doppelte Auswahl zum Übernehmen.",
+        ));
+    }
+    const CHANGED: ApiError = ApiError(
+        StatusCode::CONFLICT,
+        "Der Warenkorb hat sich geändert. Bitte die Kombination neu prüfen.",
+    );
+    let registry = crate::shops::custom::Registry::load(&state.pool).await?;
+    let mut expected: Vec<(String, Option<String>, String)> = input
+        .expected
+        .into_iter()
+        .map(|entry| (entry.wish_id, entry.source, entry.scope))
+        .collect();
+    expected.sort();
+    // The write lock comes before the read, so the cart cannot change in between.
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut saved: Vec<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT k.wish_id,k.source,k.scope FROM cart_item k JOIN wishlist_item w ON w.id=k.wish_id WHERE w.state='wished'",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    saved.sort();
+    let known: BTreeSet<&str> = saved.iter().map(|(id, ..)| id.as_str()).collect();
+    if saved != expected || !wishes.is_subset(&known) {
+        return Err(CHANGED);
+    }
+    for entry in input.choices {
+        let (source, scope) = choice(&registry, Some(entry.source), Some(entry.scope))?;
+        let changed = sqlx::query(
+            "UPDATE cart_item SET source=?1,scope=?2 WHERE wish_id=?3
+            AND EXISTS (SELECT 1 FROM source_settings s WHERE s.id=?1 AND s.kind='shop')",
+        )
+        .bind(&source)
+        .bind(&scope)
+        .bind(&entry.wish_id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if changed == 0 {
+            return Err(CHANGED);
+        }
+    }
+    tx.commit().await?;
+    eventlog::record(
+        &state.pool,
+        Level::Info,
+        Area::Cart,
+        if count == 1 {
+            "Günstigste Kombination im Warenkorb übernommen: 1 Spiel umgestellt".into()
+        } else {
+            format!("Günstigste Kombination im Warenkorb übernommen: {count} Spiele umgestellt")
+        },
     )
     .await;
     Ok(StatusCode::NO_CONTENT)

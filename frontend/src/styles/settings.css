@@ -149,6 +149,11 @@
 .settings-page .set-fee-input {
   width: 110px;
 }
+.settings-page .set-order-fee {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
 .settings-page .set-fee-input input {
   text-align: right;
 }

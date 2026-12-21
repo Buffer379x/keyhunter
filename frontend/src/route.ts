@@ -10,7 +10,7 @@ import type { Section } from './features/settings/sections';
  * Everything changes the URL through `navigate` (or browser back/forward), and every view reads it through `useRoute`.
  */
 export type Page = 'radar' | 'wishlist' | 'settings' | 'alerts' | 'library' | 'cart' | 'capture';
-const tabIds = ['preis', 'angebote', 'verlauf', 'editionen', 'alarm', 'zuordnungen'] as const;
+const tabIds = ['preis', 'info', 'angebote', 'verlauf', 'editionen', 'alarm', 'zuordnungen'] as const;
 export type TabId = (typeof tabIds)[number];
 export interface Route {
   page: Page;

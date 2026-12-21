@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { saleShort, saleText, storeSale } from '../src/features/store-sale.ts';
+import { endsSoon, saleShort, saleText, storeSale } from '../src/features/store-sale.ts';
 import { wishFlags } from '../src/features/wish-pause.ts';
 import { cheapestShops, rowFacts, storeFacts } from '../src/features/wishlist-model.ts';
 import type { PriceBadgeData } from '../src/api.ts';
@@ -19,6 +19,13 @@ test('1.5.0: a store discount needs a higher regular price, a current observatio
   assert.equal(storeSale({ cents: 1749, list_cents: 6999, until: NOW / 1000 - 1 }, NOW), null);
   assert.equal(saleShort(storeSale({ cents: 1749, list_cents: 6999, until: null }, NOW)!), '−75 %');
   assert.equal(storeSale(null, NOW), null);
+});
+
+test('1.6.0: "Endet bald" within 48 hours of a known end', () => {
+  const at = (hours: number) => endsSoon({ cents: 1749, list: 6999, percent: 75, until: NOW / 1000 + hours * 3600 }, NOW);
+  assert.deepEqual([at(48), at(31.5), at(0.5), at(0), at(48.1)], ['noch 48 Std.', 'noch 31 Std.', 'noch unter 1 Std.', null, null]);
+  assert.equal(endsSoon({ cents: 1, list: 2, percent: 50, until: null }, NOW), null);
+  assert.equal(endsSoon(null, NOW), null);
 });
 
 const badge = (store: PriceBadgeData['store']): PriceBadgeData => ({

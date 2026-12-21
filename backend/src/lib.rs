@@ -479,7 +479,10 @@ fn protected_api(state: &Shared) -> Router<Shared> {
                 .layer(DefaultBodyLimit::max(SHOP_HTML_BODY_LIMIT))
                 .layer(middleware::from_fn(read_shop_html)),
         )
-        .route("/cart", get(cart::list).post(cart::add))
+        .route(
+            "/cart",
+            get(cart::list).post(cart::add).put(cart::change_many),
+        )
         .route("/cart/{id}", put(cart::change).delete(cart::remove))
         .route(
             "/settings",

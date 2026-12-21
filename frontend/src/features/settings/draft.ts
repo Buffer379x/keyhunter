@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api';
 import type { Settings, SourceSettings } from '../../api';
-import { formatFeePercent, parseFeePercent } from '../../fees';
+import { formatFeePercent, formatOrderFee, parseFeePercent, parseOrderFee } from '../../fees';
 
 type SaveState = 'clean' | 'dirty' | 'saving' | 'error';
 import { shopTitle } from '../shop-names';
 const feeError = (id: string) => `${shopTitle(id)}: Gebühren bitte als Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen eingeben.`;
-const feeDrafts = (data: Settings) => Object.fromEntries(data.sources.map(source => [source.id, formatFeePercent(source.fee_basis_points)]));
+const orderFeeError = (id: string) => `${shopTitle(id)}: Gebühr je Bestellung bitte als Betrag von 0 bis 100 € eingeben oder leer lassen.`;
+/** Key of the text of a shop's fixed fee per order (1.6.0) in the fee draft; the percentage has the plain id. */
+export const orderFeeKey = (id: string) => `${id}#order`;
+const feeDrafts = (data: Settings): Record<string, string> =>
+  Object.fromEntries(
+    data.sources.flatMap(source => [
+      [source.id, formatFeePercent(source.fee_basis_points)],
+      [orderFeeKey(source.id), formatOrderFee(source.order_fee_cents)],
+    ]),
+  );
 
 /**
  * Settings that the owner saves by hand (0.6.5).
@@ -71,9 +80,9 @@ export function useSettingsDraft({ onSaved }: { onSaved: (saved: Settings) => vo
       const newFees = feeDrafts(data);
       const oldFees = base.current ? feeDrafts(base.current) : {};
       fees.current = Object.fromEntries(
-        sources.map(source => {
-          const text = fees.current[source.id];
-          return [source.id, text !== undefined && text !== oldFees[source.id] ? text : newFees[source.id]];
+        Object.keys(newFees).map(key => {
+          const text = fees.current[key];
+          return [key, text !== undefined && text !== oldFees[key] ? text : newFees[key]];
         }),
       );
       draft.current = { ...draft.current, sources };
@@ -120,14 +129,20 @@ export function useSettingsDraft({ onSaved }: { onSaved: (saved: Settings) => vo
     if (!snapshot || sentVersion === savedVersion.current) return true;
     const sources = [];
     for (const source of snapshot.sources) {
-      const value =
-        source.kind === 'shop' && source.enabled && source.fee_estimation_enabled ? parseFeePercent(fees.current[source.id] ?? '') : source.fee_basis_points;
+      const active = source.kind === 'shop' && source.enabled && source.fee_estimation_enabled;
+      const value = active ? parseFeePercent(fees.current[source.id] ?? '') : source.fee_basis_points;
+      const order = active ? parseOrderFee(fees.current[orderFeeKey(source.id)] ?? '') : source.order_fee_cents;
       if (value === null) {
         setError(feeError(source.id));
         setState('error');
         return false;
       }
-      sources.push({ ...source, fee_basis_points: value });
+      if (active && order === undefined) {
+        setError(orderFeeError(source.id));
+        setState('error');
+        return false;
+      }
+      sources.push({ ...source, fee_basis_points: value, order_fee_cents: order });
     }
     setState('saving');
     setError('');

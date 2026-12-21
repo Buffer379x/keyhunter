@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, CART_CHANGED, sessionEnded } from '../api';
 import { notify, notifyError } from '../notify';
 import type { WishlistItem } from '../api';
@@ -24,7 +24,10 @@ import {
 } from '../components';
 import { usePolled } from '../usePolled';
 import { itemName, platformName } from './catalog-ui';
-import { STORE, cartSums, entryShop, shopChoice } from './cart-model';
+import CartOptimize from './CartOptimize';
+import { optimizeCart, proposalKey, selection } from './cart-optimize';
+import type { Combination, Reach } from './cart-optimize';
+import { STORE, cartSums, entryShop, orderFees, shopChoice } from './cart-model';
 import type { CartEntry, CartLine, CartScope } from './cart-model';
 import { shopNames } from './shop-names';
 import { regCode } from './WishlistRow';
@@ -64,6 +67,10 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
   /** The line whose game goes into the library after the confirmation (1.2.2). */
   const [buying, setBuying] = useState<WishlistItem | null>(null);
   const [buyError, setBuyError] = useState('');
+  /** "Günstigste Kombination" is open (1.6.0). */
+  const [combining, setCombining] = useState(false);
+  const [combineError, setCombineError] = useState('');
+  const fees = useMemo(() => orderFees(entries ?? []), [entries]);
   const code = targetCountry.toUpperCase();
 
   // Games come into the cart only from the wishlist (0.9.0: no picker here any more).
@@ -118,13 +125,41 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
     }
   };
 
+  const combine = async (confirmed: Combination, reach: Reach) => {
+    setBusy(true);
+    setCombineError('');
+    try {
+      // Prices move while the dialog is open: only a proposal that still holds is taken.
+      const fresh = await api<CartEntry[]>('/cart');
+      if (proposalKey(optimizeCart(fresh, orderFees(fresh), reach)) !== proposalKey(confirmed)) {
+        setEntries(fresh);
+        setCombineError('Preise oder Auswahl haben sich inzwischen geändert. Der Vorschlag ist neu berechnet, bitte noch einmal prüfen.');
+        return;
+      }
+      // The server refuses it when the cart changed after this read.
+      await api('/cart', 'PUT', {
+        expected: selection(confirmed),
+        choices: confirmed.changes.map(({ item, after }) => ({ wish_id: item.id, source: after!.source, scope: after!.scope })),
+      });
+      setCombining(false);
+      notify('Günstigste Kombination übernommen.');
+    } catch (e) {
+      setCombineError(e instanceof Error ? e.message : 'Übernehmen fehlgeschlagen.');
+      notifyError(e);
+    } finally {
+      // Read again either way: a refused change means that the cart shown here is no longer the saved one.
+      setReload(n => n + 1);
+      setBusy(false);
+    }
+  };
+
   // A line that left the cart meanwhile (another tab, the game page) closes its question instead of buying a game the
   // cart no longer holds.
   useEffect(() => {
     if (buying && entries && !busy && !entries.some(entry => entry.id === buying.id)) setBuying(null);
   }, [buying, entries, busy]);
 
-  const sums = entries ? cartSums(entries) : null;
+  const sums = entries ? cartSums(entries, fees) : null;
   const homeLabel = `Preis ${code || 'Zielland'}`;
   /** An entry's shop and scope (0.8.1). DE/VPN keeps the shop it shows, so a cheapest-shop entry then keeps that shop. */
   const save = (line: CartLine, choice: { source: string | null; scope: CartScope }) => void change('PUT', `/cart/${encodeURIComponent(line.item.id)}`, choice);
@@ -384,6 +419,12 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                           <dd className="mono">{formatPrice(shop.keys)}</dd>
                           <dt>Gebühren</dt>
                           <dd className="mono">{shop.fees !== null ? `+${formatPrice(shop.fees)}` : 'unbekannt'}</dd>
+                          {shop.orderFee > 0 && (
+                            <>
+                              <dt>Gebühr je Bestellung</dt>
+                              <dd className="mono">+{formatPrice(shop.orderFee)}</dd>
+                            </>
+                          )}
                         </>
                       )}
                     </dl>
@@ -417,8 +458,8 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                 )}
               </dl>
               {sums.extra && (
-                <dl className="cart-extra" aria-label="Mehrkosten">
-                  <dt>Mehrkosten gegenüber der günstigsten Zusammensetzung</dt>
+                <dl className="cart-extra" aria-label="Unterschied">
+                  <dt>Unterschied zum günstigsten Angebot je Spiel</dt>
                   <dd>
                     <span className="mono">
                       {sums.extra.total >= 0 ? '+' : '−'}
@@ -433,6 +474,16 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
                   </dd>
                 </dl>
               )}
+              <Button
+                className="combo-open"
+                disabled={busy}
+                onClick={() => {
+                  setCombineError('');
+                  setCombining(true);
+                }}
+              >
+                Günstigste Kombination
+              </Button>
               {sums.unknownFees.length > 0 && (
                 <p className="hint">
                   Für {sums.unknownFees.map(shopName).join(', ')} ist keine Gebührenschätzung eingestellt (Einstellungen › Key-Shops); dort zählt nur der
@@ -445,6 +496,17 @@ export default function Cart({ targetCountry, onOpen, onReview, onOpenWishlist, 
             </Inset>
           </Panel>
         </div>
+      )}
+      {combining && entries && entries.length > 0 && (
+        <CartOptimize
+          entries={entries}
+          fees={fees}
+          code={code || 'Zielland'}
+          busy={busy}
+          error={combineError}
+          onClose={() => setCombining(false)}
+          onApply={(result, reach) => void combine(result, reach)}
+        />
       )}
       <ConfirmDialog
         open={buying !== null}

@@ -25,6 +25,8 @@ export interface CartOffer {
 export interface ShopOffers {
   home: CartOffer | null;
   world: CartOffer | null;
+  /** Fixed fee per order in cents (1.6.0); missing without one or while the fee estimate of the shop is off. */
+  order_fee_cents?: number;
 }
 export interface CartEntry extends WishlistItem {
   added_at: number;
@@ -33,6 +35,15 @@ export interface CartEntry extends WishlistItem {
   scope: CartScope;
   offers: Record<string, ShopOffers>;
 }
+
+/** Fixed fee per order in cents by shop (1.6.0); it counts once per shop used. */
+export type OrderFees = Readonly<Record<string, number>>;
+export const orderFeeOf = (fees: OrderFees, source: string) => (Object.hasOwn(fees, source) ? fees[source] : 0);
+/** The order fees the server sent with the offers, so they are as current as the estimates per game. */
+export const orderFees = (entries: CartEntry[]): OrderFees =>
+  Object.fromEntries(
+    entries.flatMap(entry => Object.entries(entry.offers ?? {}).flatMap(([id, shop]) => (shop.order_fee_cents ? [[id, shop.order_fee_cents]] : []))),
+  );
 
 export interface CartLine {
   item: CartEntry;
@@ -61,6 +72,8 @@ interface ShopSum {
   count: number;
   keys: number;
   fees: number | null;
+  /** The fixed fee of one order (1.6.0), 0 without one. */
+  orderFee: number;
   total: number;
   /** Cents the running Xbox Store discounts take off the regular prices (1.5.1), 0 without any. */
   discount: number;
@@ -70,12 +83,15 @@ interface CartSums {
   lines: CartLine[];
   shops: ShopSum[];
   keys: number;
-  /** Estimated fees that are known. */
+  /** Estimated fees that are known, the fixed ones per order included. */
   fees: number;
   /** keys + fees (shops without an estimate count with their key price). */
   total: number;
   unknownFees: string[];
-  /** Games whose counted offer is not safely activatable in the target country, with their key prices and totals; null without any (RESP-14). */
+  /**
+   * Games whose counted offer is not safely activatable in the target country, with their key prices and totals; null without
+   * any (RESP-14). An order fee belongs to them only when no safe game shares the order.
+   */
   risky: { count: number; keys: number; total: number } | null;
   missing: CartEntry[];
   /**
@@ -141,13 +157,13 @@ export function cartLine(item: CartEntry): CartLine {
   return { item, source, region: offer.region, base: offer.cents, fee: fee(offer), stale: offer.stale, risk, sale, cheapest };
 }
 
-export function cartSums(entries: CartEntry[]): CartSums {
+export function cartSums(entries: CartEntry[], perOrder: OrderFees = {}): CartSums {
   const lines = entries.map(cartLine);
   const priced = lines.filter(line => line.base !== null);
   const shops = new Map<string, ShopSum>();
   for (const line of priced) {
     const source = line.source ?? '';
-    const sum = shops.get(source) ?? { source, count: 0, keys: 0, fees: 0, total: 0, discount: 0 };
+    const sum = shops.get(source) ?? { source, count: 0, keys: 0, fees: 0, orderFee: orderFeeOf(perOrder, source), total: 0, discount: 0 };
     sum.count += 1;
     sum.keys += line.base!;
     sum.fees = sum.fees === null || line.fee === null ? null : sum.fees + line.fee;
@@ -155,21 +171,27 @@ export function cartSums(entries: CartEntry[]): CartSums {
     shops.set(source, sum);
   }
   const shopSums = [...shops.values()]
-    .map(sum => ({ ...sum, total: sum.keys + (sum.fees ?? 0) }))
+    .map(sum => ({ ...sum, total: sum.keys + (sum.fees ?? 0) + sum.orderFee }))
     .sort((a, b) => b.total - a.total || a.source.localeCompare(b.source));
   const keys = priced.reduce((total, line) => total + line.base!, 0);
-  const fees = priced.reduce((total, line) => total + (line.fee ?? 0), 0);
+  const ordersOf = (sources: string[]) => [...new Set(sources)].reduce((total, source) => total + orderFeeOf(perOrder, source), 0);
+  const fees = priced.reduce((total, line) => total + (line.fee ?? 0), 0) + ordersOf(priced.map(line => line.source ?? ''));
   // Against the cheapest composition: only games that have a price in both, so a missing price is no "saving".
   const compared = priced.filter(line => line.cheapest !== null);
   const chosen = entries.some(entry => entry.source !== null || entry.scope !== 'world');
   const extraKeys = compared.reduce((total, line) => total + line.base! - line.cheapest!.base, 0);
-  const extraTotal = compared.reduce((total, line) => total + line.base! + (line.fee ?? 0) - line.cheapest!.base - (line.cheapest!.fee ?? 0), 0);
+  const extraTotal =
+    compared.reduce((total, line) => total + line.base! + (line.fee ?? 0) - line.cheapest!.base - (line.cheapest!.fee ?? 0), 0) +
+    ordersOf(compared.map(line => line.source ?? '')) -
+    ordersOf(compared.map(line => line.cheapest!.source));
   const risky = priced.filter(line => line.risk !== null);
+  const safe = new Set(priced.filter(line => line.risk === null).map(line => line.source ?? ''));
+  const riskyOrders = ordersOf(risky.map(line => line.source ?? '').filter(source => !safe.has(source)));
   return {
     lines,
     shops: shopSums,
     risky: risky.length
-      ? { count: risky.length, keys: risky.reduce((n, l) => n + l.base!, 0), total: risky.reduce((n, l) => n + l.base! + (l.fee ?? 0), 0) }
+      ? { count: risky.length, keys: risky.reduce((n, l) => n + l.base!, 0), total: risky.reduce((n, l) => n + l.base! + (l.fee ?? 0), riskyOrders) }
       : null,
     keys,
     fees,
