@@ -4,7 +4,10 @@ import type { Locator, Page } from '@playwright/test';
 export async function removeCurrent(page: Page) {
   await page.getByRole('button', { name: 'Weitere Aktionen' }).click();
   await page.getByRole('menuitem', { name: 'Von Wunschliste entfernen' }).click();
+  // Often the last step of a test: without the answer the closing page may drop the request, and the wish left behind breaks the next tests.
+  const removed = page.waitForResponse(r => r.request().method() === 'DELETE' && new URL(r.url()).pathname.startsWith('/api/v1/wishlist/'));
   await page.getByRole('button', { name: 'Entfernen bestätigen' }).click();
+  await removed;
 }
 /** The edition select in the game header; choosing an option opens that edition (saved one or preview). */
 export const editionSelect = (page: Page) => page.getByRole('combobox', { name: 'Edition', exact: true });

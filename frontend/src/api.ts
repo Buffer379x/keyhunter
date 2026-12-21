@@ -15,6 +15,8 @@ export interface SourceSettings {
   daily_jobs: number | null;
   /** The default of `daily_jobs` (environment variable or 500), shown as placeholder; null for IGDB. */
   daily_jobs_default: number | null;
+  /** Fixed fee per order in cents (1.6.0), part of the fee estimate; null: none. PUT without it keeps it. */
+  order_fee_cents?: number | null;
 }
 export interface Settings {
   target_country: string | null;
@@ -63,6 +65,19 @@ export interface CatalogGame {
   edition_name: string | null;
   kind: string;
   fetched_at: number;
+}
+/** Facts of the tab "Info" (1.6.0), from `GET /catalog/games/{id}` only; what IGDB does not know is null or empty. */
+export interface GameInfo {
+  critics: { score: number; count: number } | null;
+  users: { score: number; count: number } | null;
+  genres: string[];
+  themes: string[];
+  modes: string[];
+  developers: string[];
+  publishers: string[];
+  age_ratings: string[];
+  series: string[];
+  links: { kind: string; url: string }[];
 }
 /** Current Xbox Store price in the target country (1.5.0). */
 export interface StorePrice {

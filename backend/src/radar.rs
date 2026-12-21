@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 
 /// Days of history the outlook reads (`OUTLOOK_DAYS` in price-outlook.ts).
 pub(crate) const RADAR_DAYS: i64 = 90;
+/// Days of the sale pattern (`PATTERN_DAYS` in sale-pattern.ts): observations are kept for a year.
+const YEAR_DAYS: i64 = 365;
 
 #[derive(Serialize)]
 pub(crate) struct RadarView {
@@ -22,6 +24,8 @@ pub(crate) struct RadarView {
 pub(crate) struct RadarQuery {
     /// One wish (the game page); without it every wished game.
     id: Option<String>,
+    /// `history=year` (1.6.0): the whole stored year instead of the 90 days, for the sale pattern of the game page.
+    history: Option<String>,
 }
 
 pub(crate) async fn list(
@@ -36,10 +40,16 @@ pub(crate) async fn list(
     .fetch_all(&state.pool)
     .await?;
     let t = now();
-    let items = price_badges::spans_many(&state, &ids, &target, RADAR_DAYS, t).await?;
+    // One game only: a year of every wish would be a large answer nobody reads.
+    let days = if query.id.is_some() && query.history.as_deref() == Some("year") {
+        YEAR_DAYS
+    } else {
+        RADAR_DAYS
+    };
+    let items = price_badges::spans_many(&state, &ids, &target, days, t).await?;
     Ok(Json(RadarView {
         now: t,
-        days: RADAR_DAYS,
+        days,
         target_country: target,
         items,
     }))

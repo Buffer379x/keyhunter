@@ -14,6 +14,7 @@ import { countryData, regionCode } from './regions';
 import { openMode } from './wishlist-columns';
 import type { OpenMode } from './wishlist-columns';
 import { SaleFlag } from './WishFlags';
+import { endsSoon, storeSale } from './store-sale';
 
 // Preisradar (1.4.0), the start page: a dashboard over every wished game. The wishlist's four tiles, the games to buy now,
 // where today's price stands in its 90-day range (grouped by recommendation), the share of each recommendation and the
@@ -79,6 +80,20 @@ function Flag({ region, code }: { region: string | null | undefined; code: strin
   if (!region?.trim()) return null;
   const reg = regionCode(region);
   return <Reg code={reg} home={reg === code} title={countryData(region).name} />;
+}
+
+/** "Endet bald" (1.6.0): the Xbox Store discount ends within 48 hours. The short form of the rows leaves the hours to the tooltip. */
+function EndsSoon({ badge, short = false }: { badge: WishlistItem['price_badge']; short?: boolean }) {
+  const sale = storeSale(badge?.store);
+  const left = endsSoon(sale);
+  if (!sale || !left) return null;
+  const end = new Date(sale.until! * 1000).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return (
+    <span className="rd-ends" title={`Xbox Store: ${money(sale.cents)} statt ${money(sale.list)}, ${left} (bis ${end} Uhr)`}>
+      <Icon name="clock" size={12} />
+      Endet bald{short ? <span className="sr-only">, {left}</span> : ` · ${left}`}
+    </span>
+  );
 }
 
 /** The parts of a game that may open it, as the setting says: only one of them is a button (1.5.0, like the wishlist). */
@@ -184,6 +199,7 @@ function BuyTile({ entry, code, mode, onOpen }: { entry: Entry; code: string; mo
           <span>ggü. üblich ({money(outlook.usual)})</span>
         </div>
       )}
+      <EndsSoon badge={badge} />
       {facts && <Spark facts={facts} verdict="buy" />}
       <div className="rd-tile-prices">
         <span>
@@ -216,6 +232,7 @@ function RangeRow({ entry, code, mode, onOpen }: { entry: Entry; code: string; m
         {{ cover: <Cover size="xs" src={item.game?.cover_url} title={name} />, title: <b>{name}</b> }}
       </Opener>
       <SaleFlag badge={item.price_badge} />
+      <EndsSoon badge={item.price_badge} short />
     </span>
   );
   if (!outlook || facts?.now == null || !values.length)

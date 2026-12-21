@@ -1,6 +1,7 @@
 //! Explicit synthetic provider for browser checks; never selected by the production binary.
 use async_trait::async_trait;
 use keyhunter::{
+    catalog::info::{GameInfo, Link, Score},
     catalog::provider::{
         CatalogError, CatalogGame, CatalogProvider, IgdbCredentials, ProviderStatus,
     },
@@ -45,6 +46,7 @@ fn fixture(id: i64, name: &str, kind: &str, platforms: &[i64]) -> CatalogGame {
         edition_name: (kind == "edition").then_some("Premium Edition".into()),
         kind: kind.into(),
         fetched_at: 1794940000,
+        info: None,
     }
 }
 #[async_trait]
@@ -118,7 +120,7 @@ impl CatalogProvider for FixtureProvider {
         ])
     }
     async fn game(&self, id: i64) -> Result<Option<CatalogGame>, CatalogError> {
-        Ok(match id {
+        let mut game = match id {
             1001 => Some(fixture(id, "Forza Horizon 5", "base_game", &[169, 49])),
             1002 => Some(fixture(
                 id,
@@ -132,7 +134,29 @@ impl CatalogProvider for FixtureProvider {
                 .iter()
                 .find(|(priced, _)| *priced == id)
                 .map(|(_, name)| fixture(id, name, "base_game", &[169, 49])),
-        })
+        };
+        // The facts of the tab "Info" (1.6.0) come only with one game; synthetic, a few of them missing.
+        if let Some(game) = &mut game {
+            game.info = Some(GameInfo {
+                critics: Some(Score {
+                    score: 85,
+                    count: 42,
+                }),
+                genres: vec!["Racing".into(), "Synthetic genre".into()],
+                modes: vec!["Single player".into(), "Co-operative".into()],
+                developers: vec!["Test Studio".into()],
+                age_ratings: vec!["USK 12".into()],
+                links: vec![Link {
+                    kind: "Official Website".into(),
+                    url: "https://game.example/".into(),
+                }],
+                fetched_at: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |since| since.as_secs() as i64),
+                ..GameInfo::default()
+            });
+        }
+        Ok(game)
     }
     async fn editions(&self, parent: i64) -> Result<Vec<CatalogGame>, CatalogError> {
         // The priced test games have no other edition.

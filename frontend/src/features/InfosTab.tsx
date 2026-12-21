@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
 import type { FormEvent } from 'react';
-import type { CatalogGame, WishlistItem } from '../api';
+import type { WishlistItem } from '../api';
 import { Button, ConfirmDialog, Help, Icon, IconButton, Inset, Label, Notice, Panel, PanelHead, Pill, Reg } from '../components';
-import { itemName, kindName, platformName } from './catalog-ui';
+import { itemName, platformName } from './catalog-ui';
 import LinkReview from './LinkReview';
 import type { Assigned, Link } from './offers-model';
 import { everyText, trendText } from './offers-model';
@@ -37,13 +37,12 @@ function assignedNames(list: Assigned[], platformId: number) {
 }
 /** The check before a link is added by hand (1.1.4). */
 type Check = { valid: boolean; here: boolean; assigned: Assigned[] };
-const longDate = (seconds: number) => new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: 'short', year: 'numeric' }).format(seconds * 1000);
 
 /** True for links the owner still has to look at (shown as the count on the Zuordnungen tab). */
 export const reviewLinks = (links: Link[]) => links.filter(link => link.review !== 'rejected' && link.enabled && (needsReview(link) || doubled(link)));
 
-/** Zuordnungen tab (until 1.0 "Infos"): facts about the game and the watch, the IGDB description, and the shop product mappings with their review. */
-export default function InfosTab({ item, game, state }: { item: WishlistItem; game: CatalogGame | null; state: OffersState }) {
+/** Zuordnungen tab (until 1.0 "Infos"): the shop product mappings with their review. The facts about the game have their own tab "Info" since 1.6.0. */
+export default function InfosTab({ item, state }: { item: WishlistItem; state: OffersState }) {
   const { view, busy, write, error } = state;
   const [url, setUrl] = useState('');
   const [check, setCheck] = useState<{ url: string; result: Check } | null>(null);
@@ -93,10 +92,8 @@ export default function InfosTab({ item, game, state }: { item: WishlistItem; ga
     if (refused) return;
     if (await write('', 'POST', { url }, 'Produktlink zur Prüfung vorgemerkt.')) setUrl('');
   }
-  const released = game?.first_release_date ? new Date(game.first_release_date * 1000) : null;
-  const platforms = game?.platforms.map(p => p.name).join(' · ') || platformName(item.platform_id);
   return (
-    <div className="grid-2">
+    <>
       <ConfirmDialog
         open={deleting !== null}
         title="Zuordnung löschen?"
@@ -114,71 +111,6 @@ export default function InfosTab({ item, game, state }: { item: WishlistItem; ga
         {deleting && error && <Notice error>{error}</Notice>}
       </ConfirmDialog>
       <LinkReview link={reviewLink} game={itemName(item)} busy={busy} error={error} onClose={() => setReviewing(null)} onConfirm={link => void confirm(link)} />
-      <Panel aria-labelledby="infos-title">
-        <PanelHead>
-          <Label id="infos-title">Infos</Label>
-        </PanelHead>
-        <Inset>
-          <ul className="facts info-facts">
-            <li>
-              <Icon name="info" />
-              <span>Erscheinungsjahr</span>
-              <span className="r mono" title={released ? new Intl.DateTimeFormat('de-DE', { dateStyle: 'long', timeZone: 'UTC' }).format(released) : undefined}>
-                {released ? released.getUTCFullYear() : 'unbekannt'}
-              </span>
-            </li>
-            <li>
-              <Icon name="globe" />
-              <span>Plattformen</span>
-              <span className="r">{platforms}</span>
-            </li>
-            <li>
-              <Icon name="store" />
-              <span>Beobachtete Shop-Seiten</span>
-              <span className="r mono">{view ? links.length : '…'}</span>
-            </li>
-            <li>
-              <Icon name="heart" />
-              <span>Auf der Wunschliste seit</span>
-              <span className="r mono">{longDate(item.created_at)}</span>
-            </li>
-            {game && (
-              <li>
-                <Icon name="layers" />
-                <span>Typ</span>
-                <span className="r">{kindName(game)}</span>
-              </li>
-            )}
-            {game?.aliases.length ? (
-              <li>
-                <Icon name="book" />
-                <span>Auch bekannt als</span>
-                <span className="r">{game.aliases.join(' · ')}</span>
-              </li>
-            ) : null}
-            {game && (
-              <li>
-                <Icon name="search" />
-                <span>Spieldaten</span>
-                {game.slug ? (
-                  <a className="r" href={`https://www.igdb.com/games/${game.slug}`} target="_blank" rel="noopener noreferrer">
-                    IGDB · {game.igdb_id}
-                    <Icon name="ext" />
-                  </a>
-                ) : (
-                  <span className="r mono">IGDB · {game.igdb_id}</span>
-                )}
-              </li>
-            )}
-          </ul>
-        </Inset>
-        {game?.summary && (
-          <Inset className="about-box">
-            <p className="label">Beschreibung</p>
-            <p className="about">{game.summary}</p>
-          </Inset>
-        )}
-      </Panel>
       <Panel aria-labelledby="match-title">
         <PanelHead>
           <Label id="match-title">Produktzuordnungen</Label>
@@ -352,6 +284,6 @@ export default function InfosTab({ item, game, state }: { item: WishlistItem; ga
           </form>
         </Inset>
       </Panel>
-    </div>
+    </>
   );
 }

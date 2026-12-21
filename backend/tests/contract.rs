@@ -40,6 +40,7 @@ fn game(id: i64) -> CatalogGame {
         edition_name: None,
         kind: "base_game".into(),
         fetched_at: 1_794_940_000,
+        info: None,
     }
 }
 #[async_trait]

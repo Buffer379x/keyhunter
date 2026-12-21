@@ -106,7 +106,7 @@ test('wishes go into the cart once, show a basket in the list, and the cart sums
   await expect.poll(() => changes.at(-1)).toEqual({ source: 'eneba', scope: 'home' });
   await expect(totals).toContainText(/Gesamt mit Gebühren\s*66,79/);
   const extra = sum.locator('.cart-extra');
-  await expect(extra).toContainText('Mehrkosten gegenüber der günstigsten Zusammensetzung');
+  await expect(extra).toContainText('Unterschied zum günstigsten Angebot je Spiel');
   await expect(extra).toContainText(/\+17,60\s€ mit Gebühren · \+16,00\s€ ohne Gebühren/);
 
   // Another shop: DE/VPN now counts for Driffle.

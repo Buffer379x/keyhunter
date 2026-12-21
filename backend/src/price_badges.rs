@@ -806,6 +806,9 @@ pub(crate) struct ShopOffers {
     pub mode: Option<crate::shops::custom::Mode>,
     pub home: Option<CartOffer>,
     pub world: Option<CartOffer>,
+    /// Fixed fee per order (1.6.0); absent without one or while the fee estimate of the shop is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order_fee_cents: Option<i64>,
 }
 
 /// Per wish and shop the best offers by key price, from the same links and rules as the badges:
@@ -822,6 +825,13 @@ pub(crate) async fn shop_offers(
     let ids_json = serde_json::to_string(ids).map_err(|_| crate::internal())?;
     let wishes = offers::wishes(pool, &ids_json).await?;
     let mut links = offers::links_of_items(pool, &ids_json).await?;
+    let order_fees: BTreeMap<String, i64> = sqlx::query_as::<_, (String, i64)>(
+        "SELECT id,order_fee_cents FROM source_settings WHERE fee_estimation_enabled=1 AND order_fee_cents>0",
+    )
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .collect();
     let home_scope = pricing::Scope::target(target);
     let mut result = BTreeMap::new();
     for (id, wish) in wishes {
@@ -886,6 +896,7 @@ pub(crate) async fn shop_offers(
                         .or(home.last_known.map(|best| (best, true)))
                         .and_then(|(best, stale)| offer(best, stale)),
                     world: world.current.and_then(|best| offer(best, false)),
+                    order_fee_cents: order_fees.get(&source).copied(),
                 };
                 (source, offers)
             })

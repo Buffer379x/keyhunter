@@ -48,12 +48,13 @@ test('long facts wrap inside the Infos box and the description has a box of its 
   await page.setViewportSize({ width: 1280, height: 900 });
   await signInToFixture(page);
   await page.route(
-    url => url.pathname === '/api/v1/wishlist',
+    // The tab shows the game of the detail read, the list only until that is there (1.6.0).
+    url => url.pathname === '/api/v1/wishlist' || url.pathname.startsWith('/api/v1/catalog/games/'),
     async route => {
       if (route.request().method() !== 'GET') return route.continue();
       const response = await route.fetch();
       const items = await response.json();
-      for (const item of items)
+      for (const item of Array.isArray(items) ? items : [{ game: items }])
         if (item.game) {
           item.game.aliases = ['Road 96: A Very Long Alternative Title For Testing', 'Road Ninety-Six Definitive Edition With Every Extra', 'ロード96'];
           item.game.platforms = [
@@ -73,7 +74,7 @@ test('long facts wrap inside the Infos box and the description has a box of its 
   );
   await addForza(page);
   await page.reload();
-  await openTab(page, 'Zuordnungen'); // PROD-03: until 1.0 "Infos"
+  await openTab(page, 'Info'); // 1.6.0: the facts and the description have their own tab
   const facts = page.locator('.info-facts');
   await expect(facts).toContainText('Nintendo Switch');
   for (const size of [
@@ -82,14 +83,13 @@ test('long facts wrap inside the Infos box and the description has a box of its 
   ]) {
     await page.setViewportSize(size);
     await expect.poll(() => facts.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    const panel = (await page.getByRole('region', { name: 'Infos', exact: true }).boundingBox())!;
+    const panel = (await page.getByRole('region', { name: 'Fakten', exact: true }).boundingBox())!;
     const list = (await facts.boundingBox())!;
     expect(list.x + list.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  const about = page.locator('.about-box');
-  await expect(about).toContainText('Beschreibung');
+  const about = page.getByRole('region', { name: 'Über das Spiel', exact: true });
   await expect(about).toContainText('procedural road-trip');
   await page.unrouteAll({ behavior: 'ignoreErrors' });
   await removeCurrent(page);

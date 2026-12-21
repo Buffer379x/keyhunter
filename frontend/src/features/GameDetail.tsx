@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { CatalogGame } from '../api';
 import { Button, Cover, Icon, Notice, Panel, Pill, StatePill, TabPanel, TagChip, Tabs } from '../components';
 import AlarmTab from './AlarmTab';
+import GameInfoTab from './GameInfoTab';
 import EditionComparison, { editionName } from './EditionComparison';
 import HistoryTab from './HistoryTab';
 import InfosTab, { reviewLinks } from './InfosTab';
@@ -118,12 +119,13 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
   } = wish;
   const state = useOffersView(viewed.id, onBadge);
   const { view } = state;
-  // 1.4.0: the price outlook reads the same 90 days as the Preisradar, again after every new observation.
+  // 1.4.0: the price outlook reads the days of the Preisradar, again after every new observation; since 1.6.0 with the whole
+  // stored year for the recurring sales.
   const lastObserved = view ? Math.max(0, ...view.links.map(link => link.observed_at ?? 0)) : 0;
   // Read again with every new price, a changed best price (an offer ran out or a mapping was rejected) and the target
   // country, and every few minutes, so the outlook never outlives the offers it judges.
   // Only once the offers are there: their first answer would otherwise start a second read at once.
-  const radar = usePolled<RadarView>(view ? `/radar?id=${encodeURIComponent(viewed.id)}` : null, {
+  const radar = usePolled<RadarView>(view ? `/radar?id=${encodeURIComponent(viewed.id)}&history=year` : null, {
     every: 5 * 60_000,
     retry: 60_000,
     restart: [lastObserved, view?.best_base ?? null, view?.target_country ?? null],
@@ -152,12 +154,13 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
   const canView = (g: CatalogGame) => !!itemOf(g);
   const items = [
     { id: 'preis', label: 'Preis' },
+    { id: 'info', label: 'Info' },
     { id: 'angebote', label: 'Angebote', count: view ? view.offer_count : null },
     { id: 'verlauf', label: 'Verlauf' },
     // 1.5.2: Einstellungen → Spieleindex switches the comparison of editions.
     ...(editions ? [{ id: 'editionen', label: 'Editionen', count: item.game ? variants.length : null }] : []),
     { id: 'alarm', label: 'Alarm' },
-    // PROD-03: the facts and the shop mappings to review; named after the task, the count shows what is open.
+    // PROD-03: the shop mappings to review; named after the task, the count shows what is open.
     { id: 'zuordnungen', label: 'Zuordnungen', count: reviews > 0 ? reviews : null },
   ];
   const go = (id: string) => onTab(id as TabId);
@@ -416,6 +419,9 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
           />
         )}
       </TabPanel>
+      <TabPanel id="gd" tab="info" value={tab}>
+        <GameInfoTab item={item} game={game} />
+      </TabPanel>
       <TabPanel id="gd" tab="angebote" value={tab}>
         {loading ?? (
           <OffersTab
@@ -462,7 +468,7 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
         <AlarmTab id={item.id} alert={alert} editionName={savedName} code={code || 'Zielland'} hasEstimates={hasEstimates} />
       </TabPanel>
       <TabPanel id="gd" tab="zuordnungen" value={tab}>
-        <InfosTab item={item} game={game} state={state} />
+        <InfosTab item={item} state={state} />
       </TabPanel>
     </section>
   );

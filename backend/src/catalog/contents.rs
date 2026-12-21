@@ -467,6 +467,7 @@ pub async fn load(
                     edition_name: None,
                     kind: "edition".into(),
                     fetched_at: 0,
+                    info: None,
                 }),
         );
         if let Ok(again) = load_linked(client, &retry).await {

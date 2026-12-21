@@ -5,6 +5,7 @@ use axum::{
     http::{Request, StatusCode},
 };
 use keyhunter::{
+    catalog::info::GameInfo,
     catalog::provider::{CatalogError, CatalogGame, CatalogProvider, Platform, ProviderStatus},
     config::Config,
     create_app_with_catalog,
@@ -59,6 +60,7 @@ fn game(id: i64) -> CatalogGame {
         }
         .into(),
         fetched_at: 1794940000,
+        info: None,
     }
 }
 #[async_trait]
@@ -78,6 +80,15 @@ impl CatalogProvider for Provider {
         }
         Ok((1..=8).contains(&id).then(|| {
             let mut value = game(id);
+            // Only the query of one game brings the facts of the tab "Info" (1.6.0).
+            value.info = Some(GameInfo {
+                genres: vec!["Adventure".into()],
+                fetched_at: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_secs() as i64,
+                ..GameInfo::default()
+            });
             if self.changed_platform.load(Ordering::SeqCst) {
                 value.platforms = vec![Platform {
                     id: 6,
@@ -395,6 +406,20 @@ async fn preferred_and_global_history_follow_the_actual_lowest_country_and_withd
         radar["items"][id]["current"]["world"],
         badges[id]["world"]["cents"]
     );
+    // 1.6.0: a year for the sale pattern of the game page, only together with an id.
+    let (_, year) = f
+        .call(
+            "GET",
+            &format!("/api/v1/radar?id={id}&history=year"),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(year["days"], 365);
+    assert_eq!(year["items"][id]["home"], radar["items"][id]["home"]);
+    let (_, all) = f
+        .call("GET", "/api/v1/radar?history=year", Value::Null)
+        .await;
+    assert_eq!(all["days"], 90);
     // Without an id every wished game, and nothing that is not on the wishlist.
     let (_, all) = f.call("GET", "/api/v1/radar", Value::Null).await;
     assert_eq!(all["items"].as_object().unwrap().len(), 1);
@@ -2999,6 +3024,201 @@ async fn the_cart_holds_each_wish_once_and_drops_bought_and_deleted_ones() {
         f.call("GET", "/api/v1/cart", Value::Null).await.1,
         json!([])
     );
+}
+
+/// 1.6.0: "Günstigste Kombination" changes several entries in one step, all or none.
+#[tokio::test]
+async fn the_cart_takes_a_combination_as_a_whole() {
+    let f = Fixture::new().await;
+    let mut ids = vec![];
+    for igdb in [1, 6] {
+        let (_, saved) = f
+            .call(
+                "POST",
+                "/api/v1/wishlist",
+                json!({"igdb_id":igdb,"platform_id":169}),
+            )
+            .await;
+        let id = saved["item"]["id"].as_str().unwrap().to_string();
+        f.call("POST", "/api/v1/cart", json!({ "wish_id": id }))
+            .await;
+        ids.push(id);
+    }
+    let seen = json!([{"wish_id":ids[0],"source":null,"scope":"world"},{"wish_id":ids[1],"source":null,"scope":"world"}]);
+    let choices = |second: &str, shop: &str| json!({"expected":seen,"choices":[{"wish_id":ids[0],"source":"eneba","scope":"home"},{"wish_id":second,"source":shop,"scope":"world"}]});
+    let mut outdated = choices(&ids[1], "driffle");
+    outdated["expected"][1]["source"] = json!("eneba");
+    let mut without = choices(&ids[1], "driffle");
+    without["expected"].as_array_mut().unwrap().pop();
+    let chosen = async || -> Vec<(Value, Value)> {
+        let (_, cart) = f.call("GET", "/api/v1/cart", Value::Null).await;
+        cart.as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| (entry["source"].clone(), entry["scope"].clone()))
+            .collect()
+    };
+    let before = chosen().await;
+    for (body, status) in [
+        (choices("missing", "driffle"), StatusCode::CONFLICT),
+        (choices(&ids[1], "unknown"), StatusCode::BAD_REQUEST),
+        (choices(&ids[1], "igdb"), StatusCode::BAD_REQUEST),
+        (choices(&ids[0], "driffle"), StatusCode::BAD_REQUEST),
+        (
+            json!({"expected":seen,"choices":[]}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (outdated, StatusCode::CONFLICT),
+        (without, StatusCode::CONFLICT),
+    ] {
+        assert_eq!(f.call("PUT", "/api/v1/cart", body).await.0, status);
+        assert_eq!(chosen().await, before, "nothing is changed halfway");
+    }
+    let (status, _) = f
+        .call("PUT", "/api/v1/cart", choices(&ids[1], "driffle"))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        chosen().await,
+        [
+            (json!("eneba"), json!("home")),
+            (json!("driffle"), json!("world"))
+        ]
+    );
+}
+
+/// 1.6.0: the fixed fee per order: saved and cleared on purpose, kept by a page that does not know it, never for the
+/// Xbox Store or IGDB.
+#[tokio::test]
+async fn the_order_fee_is_saved_per_shop() {
+    let f = Fixture::new().await;
+    let (_, settings) = f.call("GET", "/api/v1/settings", Value::Null).await;
+    let with = |id: &str, fee: Option<Value>| {
+        let mut body = settings.clone();
+        for source in body["sources"].as_array_mut().unwrap() {
+            let source = source.as_object_mut().unwrap();
+            if source["id"] == id {
+                match &fee {
+                    Some(fee) => source.insert("order_fee_cents".into(), fee.clone()),
+                    None => source.remove("order_fee_cents"),
+                };
+            }
+        }
+        body
+    };
+    let fee = |body: &Value, id: &str| {
+        body["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|source| source["id"] == id)
+            .unwrap()["order_fee_cents"]
+            .clone()
+    };
+    assert_eq!(fee(&settings, "eneba"), Value::Null);
+    for (id, sent, saved) in [
+        ("eneba", Some(json!(99)), json!(99)),
+        ("eneba", None, json!(99)),
+        ("eneba", Some(json!(0)), json!(0)),
+        ("eneba", Some(Value::Null), Value::Null),
+        ("xbox", Some(json!(99)), Value::Null),
+    ] {
+        let (status, body) = f.call("PUT", "/api/v1/settings", with(id, sent)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(fee(&body, id), saved);
+    }
+    for (id, sent) in [("eneba", -1), ("eneba", 10_001), ("igdb", 1)] {
+        let (status, _) = f
+            .call("PUT", "/api/v1/settings", with(id, Some(json!(sent))))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+}
+
+/// 1.6.0: the facts of the tab "Info" come with the detail read, survive a search and an outage, and stay out of lists.
+#[tokio::test]
+async fn game_facts_are_read_once_and_outlive_searches_and_outages() {
+    let f = Fixture::new().await;
+    let pool = sqlx::SqlitePool::connect(&format!(
+        "sqlite://{}/keyhunter.db",
+        f.config.data_dir.display()
+    ))
+    .await
+    .unwrap();
+    let detail = "/api/v1/catalog/games/1?platform=169";
+    // A payload saved by a version before 1.6.0 has no facts: the tab reads them although the game itself is fresh.
+    f.call(
+        "GET",
+        "/api/v1/catalog/search?q=example&platform=169",
+        Value::Null,
+    )
+    .await;
+    let facts = |body: &Value| body["info"]["genres"].clone();
+    f.provider.offline.store(true, Ordering::SeqCst);
+    assert_eq!(
+        f.call("GET", detail, Value::Null).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    f.provider.offline.store(false, Ordering::SeqCst);
+    let (status, body) = f.call("GET", detail, Value::Null).await;
+    assert_eq!(
+        (status, facts(&body)),
+        (StatusCode::OK, json!(["Adventure"]))
+    );
+    // A search answers without facts and leaves the saved ones.
+    let (_, found) = f
+        .call(
+            "GET",
+            "/api/v1/catalog/search?q=example%20two&platform=169",
+            Value::Null,
+        )
+        .await;
+    assert!(found["games"][0]["info"].is_null());
+    f.provider.offline.store(true, Ordering::SeqCst);
+    assert_eq!(
+        facts(&f.call("GET", detail, Value::Null).await.1),
+        json!(["Adventure"])
+    );
+    // Facts older than a day still serve while IGDB cannot be reached.
+    sqlx::query(
+        "UPDATE catalog_game SET fetched_at=0,payload=json_set(payload,'$.info.fetched_at',0) WHERE igdb_id=1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        facts(&f.call("GET", detail, Value::Null).await.1),
+        json!(["Adventure"])
+    );
+    f.provider.offline.store(false, Ordering::SeqCst);
+    // A search answered from the cache has no facts either.
+    let (_, cached) = f
+        .call(
+            "GET",
+            "/api/v1/catalog/search?q=example&platform=169",
+            Value::Null,
+        )
+        .await;
+    assert_eq!(cached["cached"], true);
+    assert!(cached["games"][0]["info"].is_null());
+    let (_, by_id) = f
+        .call(
+            "GET",
+            "/api/v1/catalog/search?q=%231&platform=169",
+            Value::Null,
+        )
+        .await;
+    assert_eq!(by_id["games"][0]["igdb_id"], 1);
+    assert!(by_id["games"][0]["info"].is_null());
+    f.call(
+        "POST",
+        "/api/v1/wishlist",
+        json!({"igdb_id":1,"platform_id":169}),
+    )
+    .await;
+    let (_, list) = f.call("GET", "/api/v1/wishlist", Value::Null).await;
+    assert_eq!(list[0]["game"]["igdb_id"], 1);
+    assert!(list[0]["game"].get("info").is_none());
 }
 
 /// 0.8.1: "Alle" searches every supported Xbox system; Xbox 360 titles can be added by hand.
