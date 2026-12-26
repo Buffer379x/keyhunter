@@ -25,6 +25,7 @@ function describe(shop: FetchShopStatus, nowSeconds: number): { tone: Tone; text
       text: 'pausiert',
       title: `Pausiert bis ${new Date(shop.paused_until * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr. ${last}`,
     };
+  if (shop.unreadable) return { tone: 'warn', text: 'nicht lesbar', title: `Der Shop antwortet, aber seine Preise sind nicht lesbar. ${last}` };
   if (shop.last_error) return { tone: 'error', text: 'Fehler', title: `Letzter Abruf fehlgeschlagen. ${last}` };
   const pace = shop.budget.pace_seconds;
   if (pace) return { tone: 'ok', text: paceText(pace), title: `Abrufe gleichmäßig verteilt, ${paceText(pace)}. ${last}` };

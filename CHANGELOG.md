@@ -1,5 +1,17 @@
 # Änderungen
 
+## 1.6.1 – 2026-12-26
+
+Driffle und Eneba haben ihre Seiten geändert, dadurch fehlten Angebote oder standen auf „Verfügbarkeit unbekannt“. Beides ist behoben. Neu ist die Seite **Prüfen**, auf der du alle offenen Zuordnungen an einer Stelle entscheidest. Nach dem Update liest KeyHunter die betroffenen Produkte und die Eneba-Suche aller Spiele im normalen Abruftempo neu ein, das kann je nach Größe der Wunschliste einige Stunden dauern. Eine kleine Migration stößt das beim Start an, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Neu
+- **Seite „Prüfen“:** Die Zuordnungen aller Spiele, die deine Entscheidung brauchen, mit Preis, Region und dem Grund, zum Beispiel „Andere Edition?“ oder „Name beim Shop geändert“. **Produktseite** öffnet das Angebot im Shop, **Bestätigen** und **Verwerfen** entscheiden direkt dort, danach geht es mit der nächsten weiter. Die Zahl in der Navigation zeigt, wie viele offen sind. Im Reiter **Zuordnungen** eines Spiels geht alles wie bisher.
+- **Warnung bei unlesbaren Preisen:** Antwortet ein Shop, ohne dass sich seine Preise lesen lassen, steht das jetzt unter **Einstellungen → Abrufstatus** und in der Seitenleiste, mit der Zahl der betroffenen Produkte. Sobald wieder ein Preis lesbar ist, verschwindet der Hinweis von selbst.
+
+### Behoben
+- **Driffle:** Preise werden auch im neuen Seitenformat gelesen, ausverkaufte Produkte stehen als „Ausverkauft“ statt „Verfügbarkeit unbekannt“ da.
+- **Eneba:** Produkte mit ™ oder ® oder mit einer Plattform in der Adresse werden wieder gefunden, zum Beispiel „MLB The Show 26“. Spiele mit Apostroph im Namen, etwa „Tony Hawk's Pro Skater 3 + 4“ oder „Assassin's Creed“, hat KeyHunter bei Eneba bisher gar nicht gefunden, auch das ist behoben.
+
 ## 1.6.0 – 2026-12-21
 
 Der Warenkorb findet jetzt selbst die **günstigste Kombination** aller Shops samt Gebühren, jedes Spiel hat einen Reiter **Info**, und der Preisradar warnt, wenn ein Rabatt im Xbox Store bald endet. Eine kleine Migration ergänzt die Gebühr je Bestellung, sie läuft beim Start von selbst, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.

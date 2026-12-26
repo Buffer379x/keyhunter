@@ -4195,11 +4195,12 @@ async fn counts_match_the_lists_of_the_navigation_code08() {
             "cart": lengths[1],
             "library": lengths[2],
             "alerts": enabled,
+            "reviews": 0,
         })
     );
     assert_eq!(
         counts,
-        json!({"wishlist": 2, "cart": 1, "library": 1, "alerts": 1})
+        json!({"wishlist": 2, "cart": 1, "library": 1, "alerts": 1, "reviews": 0})
     );
 }
 
@@ -4557,4 +4558,188 @@ async fn an_older_column_order_gets_the_best_price_column_after_preis_vpn() {
             "game", "price", "world", "best", "save", "target", "status", "trend", "open"
         ])
     );
+}
+
+/// 1.6.1, the page "Prüfen": every open mapping of every wish in one list, by the rule of the tab Zuordnungen, and the
+/// same number in the navigation.
+#[tokio::test]
+async fn reviews_list_every_open_mapping_until_it_is_decided_161() {
+    let f = Fixture::new().await;
+    let (id, pool, t) = wish_with_target(&f, "DE").await;
+    let (_, other) = f
+        .call(
+            "POST",
+            "/api/v1/wishlist",
+            json!({"manual_title":"Another Game","platform_id":169}),
+        )
+        .await;
+    let other = other["item"]["id"].as_str().unwrap().to_string();
+    let product = |key: &str, title: &str| json!({"id":key,"name":format!("{title} Xbox Live Key"),"title":title,"platform_ids":[169],"key_game":true,"region":"Global","allowed":["DE"],"blocked":[],"purchase_country":"DE","offers":[{"id":"1","cents":1500,"seller":null},{"id":"2","cents":1200,"seller":null}],"availability":"in_stock"});
+    let reviews = || async {
+        let (status, view) = f.call("GET", "/api/v1/reviews", Value::Null).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        let (_, counts) = f.call("GET", "/api/v1/counts", Value::Null).await;
+        assert_eq!(counts["reviews"], view["items"].as_array().unwrap().len());
+        view
+    };
+    let ids = |view: &Value| -> Vec<i64> {
+        view["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].as_i64().unwrap())
+            .collect()
+    };
+    assert_eq!(reviews().await["items"], json!([]));
+
+    let plain = add_product(&pool, &id, "plain", &product("a", "Example"), t - 60).await;
+    let deluxe = add_product(
+        &pool,
+        &id,
+        "deluxe",
+        &product("b", "Example Deluxe"),
+        t - 60,
+    )
+    .await;
+    let twice = add_product(&pool, &other, "plain", &product("a", "Example"), t - 60).await;
+    let set_aside = add_product(&pool, &id, "aside", &product("c", "Example"), t - 60).await;
+    sqlx::query("UPDATE offer_link SET review='rejected' WHERE id=?")
+        .bind(set_aside)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // No product data yet: only counted.
+    sqlx::query("INSERT INTO offer_link(wish_id,source,url) VALUES(?,'eneba','https://www.eneba.com/de/xbox-example-empty-key-global')")
+        .bind(&id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let view = reviews().await;
+    assert_eq!(ids(&view), [twice, plain, deluxe], "by game name: {view}");
+    assert_eq!(view["waiting"], 1);
+    assert_eq!(view["target_country"], "DE");
+    let item = &view["items"][1];
+    assert_eq!(item["wish_id"], id);
+    assert_eq!(item["game"], "Example");
+    assert_eq!(item["platform_id"], 169);
+    assert_eq!(item["cents"], 1200);
+    assert_eq!(item["review"], "pending");
+    assert_eq!(item["can_confirm"], true);
+    assert_eq!(item["manual_allowed"], true);
+    assert_eq!(item["product"]["activation"], "confirmed");
+    assert_eq!(item["assigned_elsewhere"][0]["wish_id"], other);
+    assert!(item["url"].as_str().unwrap().starts_with("https://"));
+    assert_eq!(view["items"][2]["mismatch"], json!(["title"]));
+    assert_eq!(view["items"][2]["assigned_elsewhere"], json!([]));
+
+    // The decisions of the tab: confirmed, confirmed by hand, set aside.
+    let decide = |wish: &str, link: i64, body: Value| {
+        let path = format!("/api/v1/wishlist/{wish}/offers/{link}");
+        let f = &f;
+        async move { f.call("PUT", &path, body).await.0 }
+    };
+    let confirm = json!({"decision":"confirmed"});
+    assert_eq!(
+        decide(&id, deluxe, confirm.clone()).await,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        decide(&id, deluxe, json!({"decision":"confirmed","manual":true})).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(decide(&id, plain, confirm).await, StatusCode::NO_CONTENT);
+    let view = reviews().await;
+    assert_eq!(
+        ids(&view),
+        [twice, plain],
+        "still held by two games: {view}"
+    );
+    assert_eq!(view["items"][1]["review"], "confirmed");
+    assert_eq!(
+        decide(&other, twice, json!({"decision":"rejected"})).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(reviews().await["items"], json!([]));
+
+    // Renamed by the shop since: open again, until the new title is accepted.
+    sqlx::query("UPDATE offer_link SET latest=json_set(latest,'$.name','New name') WHERE id=?")
+        .bind(plain)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let view = reviews().await;
+    assert_eq!(ids(&view), [plain]);
+    assert_eq!(
+        view["items"][0]["renamed"],
+        json!({"from":"Example Xbox Live Key","to":"New name"})
+    );
+    // A switched-off shop and a bought game leave nothing to check.
+    sqlx::query("UPDATE source_settings SET enabled=0 WHERE id='eneba'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(reviews().await["items"], json!([]));
+}
+
+/// 1.6.1, Abrufstatus: a shop that answers without readable prices is reported from the third product on, with the time
+/// of the last readable price; one readable price ends the warning.
+#[tokio::test]
+async fn a_shop_without_readable_prices_is_reported_161() {
+    let f = Fixture::new().await;
+    let (id, pool, t) = wish_with_target(&f, "DE").await;
+    let run = |link: i64, outcome: &'static str, detail: Option<&'static str>| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query("INSERT INTO job_run(source,kind,link_id,started_at,duration_ms,outcome,detail) VALUES('eneba','product',?,?,1,?,?)")
+                .bind(link)
+                .bind(t - 30)
+                .bind(outcome)
+                .bind(detail)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    let warning = || async {
+        let (_, status) = f.call("GET", "/api/v1/status/fetch", Value::Null).await;
+        let shops = status["shops"].as_array().unwrap();
+        for shop in shops {
+            assert!(
+                shop["source"] == "eneba" || shop["unreadable"].is_null(),
+                "{shop}"
+            );
+        }
+        shops.iter().find(|shop| shop["source"] == "eneba").unwrap()["unreadable"].clone()
+    };
+    let mut links = vec![];
+    for key in ["a", "b", "c", "d", "never"] {
+        let product = json!({"id":key,"name":"Example","title":"Example","platform_ids":[169],"key_game":true,"region":"Global","allowed":["DE"],"blocked":[],"purchase_country":"DE","offers":[],"availability":"unknown"});
+        let link = add_product(&pool, &id, key, &product, t - 60).await;
+        sqlx::query("DELETE FROM price_observation WHERE link_id=?")
+            .bind(link)
+            .execute(&pool)
+            .await
+            .unwrap();
+        if key != "never" {
+            sqlx::query("INSERT INTO price_observation(link_id,product_id,observed_at,market,fingerprint,offers,activation,availability) VALUES(?,?,?,'DE',?,'[{\"id\":\"q\",\"cents\":1500}]','confirmed','in_stock')")
+                .bind(link).bind(key).bind(t - 7200 - link).bind(key).execute(&pool).await.unwrap();
+        }
+        links.push(link);
+    }
+    run(links[0], "ok", Some("1500 ct")).await;
+    run(links[1], "ok", Some("unknown")).await;
+    run(links[1], "ok", Some("unknown")).await;
+    run(links[2], "invalid_response", None).await;
+    // Never had a price, a network error, sold out: none of them says anything about the page format.
+    run(links[4], "ok", Some("unknown")).await;
+    run(links[3], "network", None).await;
+    run(links[3], "ok", Some("sold_out")).await;
+    assert_eq!(warning().await, Value::Null, "two products");
+    run(links[3], "invalid_response", None).await;
+    assert_eq!(
+        warning().await,
+        json!({"affected": 3, "products": 4, "since": t - 7200 - links[0]})
+    );
+    run(links[0], "ok", Some("1500 ct")).await;
+    assert_eq!(warning().await, Value::Null, "readable again");
 }

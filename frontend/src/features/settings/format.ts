@@ -138,13 +138,14 @@ export function untilText(seconds: number, nowSeconds: number): string {
 
 /** Pill in the head of a shop panel on Abrufstatus. */
 export function fetchPill(
-  shop: Pick<FetchShopStatus, 'enabled' | 'paused_until' | 'last_error' | 'worker_seen_at'>,
+  shop: Pick<FetchShopStatus, 'enabled' | 'paused_until' | 'last_error' | 'worker_seen_at' | 'unreadable'>,
   nowSeconds: number,
 ): { tone: 'ok' | 'warn' | 'danger' | 'dim'; text: string } {
   if (!shop.enabled) return { tone: 'dim', text: 'Aus' };
   if (shop.paused_until !== null && shop.paused_until > nowSeconds) return { tone: 'warn', text: 'Pausiert' };
   if (shop.worker_seen_at !== null && shop.worker_seen_at > 0 && nowSeconds - shop.worker_seen_at > WORKER_STALLED_AFTER)
     return { tone: 'danger', text: 'Reagiert nicht' };
+  if (shop.unreadable) return { tone: 'warn', text: 'Preise nicht lesbar' };
   if (shop.last_error) return { tone: 'danger', text: 'Fehler' };
   return { tone: 'ok', text: 'Läuft' };
 }

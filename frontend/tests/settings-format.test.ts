@@ -105,6 +105,10 @@ test('fetch pill, next fetch and run kinds', () => {
   assert.deepEqual(fetchPill(shop({ paused_until: 3000 }), 2000), { tone: 'warn', text: 'Pausiert' });
   assert.equal(fetchPill(shop({ enabled: false }), 2000).text, 'Aus');
   assert.equal(fetchPill(shop({ last_error: 'network' }), 2000).text, 'Fehler');
+  // 1.6.1: more precise than the error of the last fetch, but not than a pause.
+  const unreadable = { affected: 3, products: 5, since: 1000 };
+  assert.deepEqual(fetchPill(shop({ last_error: 'invalid_response', unreadable }), 2000), { tone: 'warn', text: 'Preise nicht lesbar' });
+  assert.equal(fetchPill(shop({ paused_until: 3000, unreadable }), 2000).text, 'Pausiert');
   assert.equal(fetchPill(shop({ worker_seen_at: 1000 }), 2000).text, 'Reagiert nicht');
   assert.equal(untilText(2030, 2000), 'jetzt');
   assert.equal(untilText(2120, 2000), 'in 2 Min.');

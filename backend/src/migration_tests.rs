@@ -518,3 +518,39 @@ async fn existing_custom_shops_keep_keyhunter_identity_after_upgrade() {
             .unwrap();
     assert!(!enabled);
 }
+
+/// 1.6.1: Eneba is searched again for every wish and the unreadable Driffle products are fetched again; nothing else moves.
+#[tokio::test]
+async fn corrected_readers_run_again_after_the_upgrade() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    up_to(&pool, 39).await;
+    sqlx::raw_sql(
+        r#"INSERT INTO game(id,manual_title,manual_key,created_at) VALUES('sample','Sample','sample',0);
+         INSERT INTO wishlist_item(id,game_id,platform_id,created_at) VALUES('wish','sample',169,0);
+         DELETE FROM shop_job;
+         INSERT INTO offer_link(id,wish_id,source,url,review,latest) VALUES
+            (1,'wish','driffle','https://driffle.com/a-p1','confirmed','{"availability":"unknown"}'),
+            (2,'wish','driffle','https://driffle.com/a-p2','confirmed','{"availability":"in_stock"}'),
+            (3,'wish','driffle','https://driffle.com/a-p3','rejected','{"availability":"unknown"}'),
+            (4,'wish','driffle','https://driffle.com/a-p4','pending',NULL),
+            (5,'wish','eneba','https://www.eneba.com/a','confirmed','{"availability":"unknown"}');
+         DELETE FROM shop_job;
+         INSERT INTO shop_job(source,link_id,due) SELECT source,id,9999999999 FROM offer_link;
+         INSERT INTO shop_job(source,wish_id,due) VALUES('eneba','wish',9999999999),('driffle','wish',9999999999);"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    up_to_only(&pool, 40).await;
+    let due: Vec<(String, Option<i64>)> = sqlx::query_as(
+        "SELECT source,link_id FROM shop_job WHERE due<9999999999 ORDER BY source,link_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(due, [("driffle".into(), Some(1)), ("eneba".into(), None)]);
+}

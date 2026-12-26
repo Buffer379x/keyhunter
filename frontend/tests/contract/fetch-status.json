@@ -26,6 +26,7 @@
                 "required": true,
                 "shape": {
                   "kind": "scalar",
+                  "nullable": true,
                   "types": [
                     "string"
                   ]
@@ -340,6 +341,42 @@
                   "types": [
                     "string"
                   ]
+                }
+              },
+              "unreadable": {
+                "required": true,
+                "shape": {
+                  "fields": {
+                    "affected": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "number"
+                        ]
+                      }
+                    },
+                    "products": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "number"
+                        ]
+                      }
+                    },
+                    "since": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "number"
+                        ]
+                      }
+                    }
+                  },
+                  "kind": "object",
+                  "nullable": true
                 }
               },
               "worker_seen_at": {

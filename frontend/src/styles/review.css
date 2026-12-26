@@ -1,0 +1,95 @@
+/* The page "Prüfen" (1.6.1): one row per open mapping, the four actions on the right, below 720 px as a 2 × 2 grid. */
+.review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.review-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  outline: none;
+}
+.review-row + .review-row {
+  border-top: 1px solid var(--line);
+}
+/* Only the bar: a lighter row would take the red of "Verwerfen" below 4.5 : 1. */
+.review-row.current {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.review-row > .cover {
+  align-self: start;
+}
+.review-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.review-body b {
+  font-weight: 500;
+}
+.review-body b,
+.review-product,
+.review-note {
+  overflow-wrap: anywhere;
+}
+.review-platform {
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-weight: 400;
+}
+.review-product {
+  color: var(--text-2);
+  font-size: var(--t-sm);
+}
+.review-note {
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+.review-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+.review-meta .price {
+  color: var(--text);
+}
+.review-actions {
+  display: flex;
+  gap: 8px;
+}
+.review-actions .btn.confirm {
+  border-color: var(--ok);
+  color: var(--ok);
+}
+.review-actions .btn.confirm:hover:not(:disabled) {
+  background: var(--ok-bg);
+}
+.review-done {
+  outline: none;
+}
+@media (max-width: 1180px) {
+  .review-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .review-actions {
+    grid-column: 2;
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 720px) {
+  .review-actions {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .review-actions .btn {
+    justify-content: center;
+    min-height: 44px;
+  }
+}

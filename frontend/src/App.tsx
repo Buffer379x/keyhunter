@@ -10,6 +10,7 @@ import Cart from './features/Cart';
 import CatalogSearch from './features/CatalogSearch';
 import type { WishlistItem } from './api';
 import PriceAlerts from './features/PriceAlerts';
+import Review from './features/Review';
 import SettingsPage from './features/SettingsPage';
 import { readCaptureMessage } from './features/custom-shops';
 import type { CapturePayload } from './features/custom-shops';
@@ -69,6 +70,8 @@ export default function App() {
   const [libraryCount, setLibraryCount] = useState<number | null>(null);
   const [alertCount, setAlertCount] = useState<number | null>(null);
   const [cartCount, setCartCount] = useState<number | null>(null);
+  /** Open mappings (page "Prüfen", 1.6.1). */
+  const [reviewCount, setReviewCount] = useState<number | null>(null);
   const [cartRevision, setCartRevision] = useState(0);
   // A change of the wishlist size (add, remove, purchase) also changes the other counts; its first report does not.
   const [wishlistSize, setWishlistSize] = useState(0);
@@ -151,6 +154,7 @@ export default function App() {
     setLibraryCount(null);
     setAlertCount(null);
     setCartCount(null);
+    setReviewCount(null);
     setSearchOpen(false);
     setAddOpen(false);
     setLibraryAddOpen(false);
@@ -226,11 +230,12 @@ export default function App() {
   const openSearch = useCallback(() => setSearchOpen(true), []);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
   /** A game on its page below the wishlist (search, library, cart); `tab` opens one tab directly (the cart's warning triangle, PROD-03). */
-  const showGame = useCallback((item: WishlistItem, tab?: TabId) => {
+  const showGame = useCallback((item: Pick<WishlistItem, 'id'>, tab?: TabId) => {
     navigate({ view: null, section: null, filter: null, item: item.id, tab });
     setError('');
     setWishlistRevision(n => n + 1);
   }, []);
+  const openReviewed = useCallback((id: string) => showGame({ id }, 'zuordnungen'), [showGame]);
   const selectSearchResult = useCallback((item: WishlistItem) => showGame(item), [showGame]);
   /** "Spiel hinzufügen" in the top bar: in the library it adds straight to the library (0.7.2); elsewhere the
    * dialog belongs to the wishlist, so open that page first. */
@@ -290,13 +295,14 @@ export default function App() {
     window.addEventListener(CART_CHANGED, changed);
     return () => window.removeEventListener(CART_CHANGED, changed);
   }, []);
-  usePolled<{ wishlist: number; cart: number; library: number; alerts: number }>(screen === 'ready' ? '/counts' : null, {
+  usePolled<{ wishlist: number; cart: number; library: number; alerts: number; reviews: number }>(screen === 'ready' ? '/counts' : null, {
     restart: [page, wishlistSize, cartRevision],
     onData: counts => {
       if (page !== 'wishlist') setWishlistCount(counts.wishlist);
       if (page !== 'cart') setCartCount(counts.cart);
       if (page !== 'library') setLibraryCount(counts.library);
       setAlertCount(counts.alerts);
+      if (page !== 'review') setReviewCount(counts.reviews);
     },
   });
   // The price history of the Preisradar: one read for the page and the count in the navigation, every five minutes and
@@ -329,6 +335,7 @@ export default function App() {
     { page: 'cart', label: 'Warenkorb', icon: 'cart', count: cartCount },
     { page: 'library', label: 'Bibliothek', icon: 'library', count: libraryCount },
     { page: 'alerts', label: 'Preisalarme', icon: 'bell', count: alertCount },
+    { page: 'review', label: 'Prüfen', icon: 'checklist', count: reviewCount },
   ];
   const crumbs =
     page === 'wishlist' && gameTitle ? (
@@ -505,6 +512,8 @@ export default function App() {
               onOpenWishlist={() => openPage('wishlist')}
               onCountChange={setCartCount}
             />
+          ) : page === 'review' ? (
+            <Review onOpen={openReviewed} onCountChange={setReviewCount} />
           ) : page === 'capture' ? (
             <Suspense fallback={<p>Preisübernahme wird geladen …</p>}>
               <CapturePage incoming={incoming} onConsumed={clearIncoming} />

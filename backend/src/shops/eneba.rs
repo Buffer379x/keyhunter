@@ -1,5 +1,6 @@
 use super::{
-    Availability, Product, Quote, SearchPage, Shop, ShopError, http::PublicClient, title_key,
+    Availability, Product, Quote, SearchPage, Shop, ShopError, http::PublicClient,
+    join_apostrophes, title_key,
 };
 use scraper::{Html, Selector};
 use serde_json::Value;
@@ -110,6 +111,9 @@ pub(super) fn parse(url: &Url, body: &str) -> Result<Product, ShopError> {
             }
         }
     }
+    let on_sale = refs
+        .iter()
+        .any(|key| state[*key]["isInStock"] == true && state[*key]["isPreOrder"] == false);
     let mut offers: Vec<_> = refs
         .into_iter()
         .filter_map(|key| {
@@ -158,6 +162,10 @@ pub(super) fn parse(url: &Url, body: &str) -> Result<Product, ShopError> {
         })
     {
         Availability::SoldOut
+    } else if on_sale {
+        // Offers on sale without one readable price (1.6.1): the page changed, a source error and not a product of
+        // unknown availability.
+        return Err(ShopError::Parse);
     } else {
         Availability::Unknown
     };
@@ -236,6 +244,30 @@ fn strip_platforms(mut title: &str) -> &str {
     title
 }
 
+/// The title key of a product slug (without "xbox-") in the spelling of [`join_apostrophes`]. Eneba writes trademark
+/// signs out ("tony-hawkstm-pro-skatertm-3-4", "mlb-r-the-showtm-26") and names platforms before the key type
+/// ("…-windows-xbox-series-x-s-xbox-live-key-…"); both are left out (1.6.1). An add-on keeps its "dlc", so it never
+/// passes for the game.
+fn slug_title(slug: &str) -> Option<String> {
+    let key = title_key(slug);
+    let title = strip_suffix(&key)?;
+    let title = if title.split(' ').any(|word| word == "dlc") {
+        title
+    } else {
+        strip_platforms(title)
+    };
+    let words: Vec<&str> = title
+        .split(' ')
+        .enumerate()
+        .filter(|(i, word)| *i == 0 || !matches!(*word, "r" | "tm"))
+        .map(|(_, word)| match word.strip_suffix("tm") {
+            Some(name) if name.len() > 2 => name,
+            _ => word,
+        })
+        .collect();
+    Some(join_apostrophes(&words.join(" ")))
+}
+
 pub(super) async fn discover(
     shop: Shop<'_>,
     shard: usize,
@@ -264,8 +296,7 @@ pub(super) async fn discover(
         .filter_map(|raw| {
             let url = shop.product_url(raw)?;
             let slug = url.path().rsplit('/').next()?.strip_prefix("xbox-")?;
-            let key = title_key(slug);
-            Some((url.to_string(), strip_suffix(&key)?.to_string()))
+            Some((url.to_string(), slug_title(slug)?))
         })
         .take(2000)
         .collect())
@@ -287,7 +318,7 @@ fn search_urls(keys: &[String]) -> Vec<Url> {
     let Some(title) = keys.first() else {
         return vec![];
     };
-    let slug = title.split_whitespace().collect::<Vec<_>>().join("-");
+    let slug = join_apostrophes(title).replace(' ', "-");
     if slug.len() < 2
         || !slug
             .bytes()
@@ -341,7 +372,8 @@ pub(super) async fn search_page(
     };
     let mut url = Url::parse("https://www.eneba.com/de/store/all").unwrap();
     url.query_pairs_mut()
-        .append_pair("text", key)
+        // Without the lone "s" of an apostrophe, which hides products from the search ("hawk s": 1 of 11 hits).
+        .append_pair("text", &join_apostrophes(key))
         .append_pair("types[]", "game")
         .append_pair("drms[]", "xbox")
         .append_pair("page", &page.to_string());
@@ -433,10 +465,17 @@ fn collection_products(body: &str, keys: &[String]) -> Vec<Url> {
             let base = Url::parse("https://www.eneba.com").ok()?;
             let url = Shop::Eneba.product_url(base.join(href).ok()?.as_str())?;
             let slug = url.path().rsplit('/').next()?.strip_prefix("xbox-")?;
+            // Also the slug as it is: a title may really hold a word that looks like a sign or a platform.
             let key = title_key(slug);
-            let title = strip_suffix(&key)?;
+            let titles = [strip_suffix(&key)?.to_string(), slug_title(slug)?];
             keys.iter()
-                .any(|k| *k == title || collection_slug(k) == collection_slug(title))
+                .any(|k| {
+                    titles.iter().any(|title| {
+                        k == title
+                            || collection_slug(&join_apostrophes(k))
+                                == collection_slug(&join_apostrophes(title))
+                    })
+                })
                 .then_some(url)
         })
         .map(String::from)
@@ -1122,6 +1161,65 @@ mod tests {
             collection_slug("s t a l k e r 2 heart of chornobyl"),
             "stalker-2-heart-of-chornobyl"
         );
+    }
+    #[test]
+    fn slugs_with_spelled_out_signs_platforms_and_dropped_apostrophes_match_the_title() {
+        for (slug, title) in [
+            (
+                "tony-hawkstm-pro-skatertm-3-4-pc-xbox-live-key-global",
+                "tony hawks pro skater 3 4",
+            ),
+            (
+                "tony-hawkstm-pro-skatertm-3-4-windows-xbox-series-x-s-xbox-live-key-global",
+                "tony hawks pro skater 3 4",
+            ),
+            (
+                "mlb-r-the-showtm-26-standard-edition-xbox-series-x-s-xbox-live-key-europe",
+                "mlb the show 26 standard edition",
+            ),
+            (
+                "call-of-duty-r-modern-warfare-r-ii-xbox-live-key-europe",
+                "call of duty modern warfare ii",
+            ),
+            (
+                "assassins-creed-mirage-xbox-live-key-global",
+                "assassins creed mirage",
+            ),
+            ("r-type-final-2-xbox-live-key-global", "r type final 2"),
+            ("atm-simulator-xbox-live-key-global", "atm simulator"),
+            (
+                "starfield-shattered-space-dlc-pc-xbox-live-key-global",
+                "starfield shattered space dlc",
+            ),
+        ] {
+            assert_eq!(slug_title(slug).as_deref(), Some(title), "{slug}");
+        }
+        assert_eq!(slug_title("starfield-steam-key-global"), None);
+        let html = [
+            "tony-hawkstm-pro-skatertm-3-4-pc-xbox-live-key-europe",
+            "tony-hawkstm-pro-skatertm-3-4-windows-xbox-series-x-s-xbox-live-key-global",
+            "tony-hawkstm-pro-skatertm-3-4-digital-deluxe-edition-pc-xbox-live-key-global",
+            "tony-hawks-pro-skater-1-2-xbox-live-key-global",
+            "dont-starve-pc-xbox-live-key-europe",
+        ]
+        .map(|slug| format!(r#"<a href="/de/xbox-{slug}">x</a>"#))
+        .join("");
+        let found = |key: &str| collection_products(&html, &[key.into()]).len();
+        assert_eq!(found(&title_key("Tony Hawk's Pro Skater 3 + 4")), 2);
+        assert_eq!(found(&title_key("Don't Starve")), 1);
+        assert_eq!(found("tony hawk"), 0);
+    }
+    #[test]
+    fn offers_on_sale_without_a_readable_price_are_a_source_error() {
+        let body = variant(|s| {
+            for key in [A1, A2] {
+                s[key]
+                    .as_object_mut()
+                    .unwrap()
+                    .retain(|field, _| !field.starts_with("price("));
+            }
+        });
+        assert!(matches!(parse(&url(SLUG), &body), Err(ShopError::Parse)));
     }
     #[test]
     fn targeted_urls_preserve_game_and_edition_and_exclude_unrepresentable_titles() {

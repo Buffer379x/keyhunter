@@ -215,7 +215,8 @@ impl<'a> Shop<'a> {
     /// Candidate keys that belong to a wish with these title keys (Driffle slugs keep the region).
     pub(crate) fn candidate_keys(self, keys: Vec<String>) -> Vec<String> {
         match self {
-            Self::Eneba | Self::Xbox => keys,
+            Self::Eneba => with_joined(&keys),
+            Self::Xbox => keys,
             Self::Driffle | Self::Custom(_) => driffle::candidate_keys(&keys),
         }
     }
@@ -385,6 +386,34 @@ pub(crate) fn title_key(value: &str) -> String {
         .map(str::to_lowercase)
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// A title key as shops write it in their addresses, without the apostrophe (1.6.1): "assassin s creed" is
+/// "assassins creed", "don t starve" is "dont starve". Single letters elsewhere ("series x s", "s t a l k e r") stay.
+pub(crate) fn join_apostrophes(key: &str) -> String {
+    let mut words: Vec<String> = Vec::new();
+    for token in key.split_whitespace() {
+        match words.last_mut() {
+            Some(word) if matches!(token, "s" | "t") && word.chars().count() > 1 => {
+                word.push_str(token);
+            }
+            _ => words.push(token.into()),
+        }
+    }
+    words.join(" ")
+}
+
+/// Each title key, followed by its spelling without apostrophes ([`join_apostrophes`]) where that differs.
+fn with_joined(keys: &[String]) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    for key in keys {
+        for spelling in [key.clone(), join_apostrophes(key)] {
+            if !all.contains(&spelling) {
+                all.push(spelling);
+            }
+        }
+    }
+    all
 }
 
 #[derive(Debug)]

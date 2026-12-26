@@ -1,0 +1,276 @@
+{
+  "endpoint": "GET /reviews",
+  "shape": {
+    "fields": {
+      "items": {
+        "required": true,
+        "shape": {
+          "items": {
+            "fields": {
+              "assigned_elsewhere": {
+                "required": true,
+                "shape": {
+                  "items": {
+                    "fields": {
+                      "name": {
+                        "required": true,
+                        "shape": {
+                          "kind": "scalar",
+                          "types": [
+                            "string"
+                          ]
+                        }
+                      },
+                      "platform_id": {
+                        "required": true,
+                        "shape": {
+                          "kind": "scalar",
+                          "types": [
+                            "number"
+                          ]
+                        }
+                      },
+                      "state": {
+                        "required": true,
+                        "shape": {
+                          "kind": "scalar",
+                          "types": [
+                            "string"
+                          ]
+                        }
+                      },
+                      "wish_id": {
+                        "required": true,
+                        "shape": {
+                          "kind": "scalar",
+                          "types": [
+                            "string"
+                          ]
+                        }
+                      }
+                    },
+                    "kind": "object"
+                  },
+                  "kind": "array"
+                }
+              },
+              "can_confirm": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "boolean"
+                  ]
+                }
+              },
+              "cents": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "number"
+                  ]
+                }
+              },
+              "cover_url": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "nullable": true,
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "game": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "id": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "number"
+                  ]
+                }
+              },
+              "manual_allowed": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "boolean"
+                  ]
+                }
+              },
+              "mismatch": {
+                "required": true,
+                "shape": {
+                  "items": {
+                    "kind": "scalar",
+                    "types": [
+                      "string"
+                    ]
+                  },
+                  "kind": "array"
+                }
+              },
+              "name": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "platform_id": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "number"
+                  ]
+                }
+              },
+              "product": {
+                "required": true,
+                "shape": {
+                  "fields": {
+                    "activation": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "string"
+                        ]
+                      }
+                    },
+                    "availability": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "string"
+                        ]
+                      }
+                    },
+                    "name": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "string"
+                        ]
+                      }
+                    },
+                    "region": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "string"
+                        ]
+                      }
+                    }
+                  },
+                  "kind": "object"
+                }
+              },
+              "renamed": {
+                "required": true,
+                "shape": {
+                  "fields": {
+                    "from": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "string"
+                        ]
+                      }
+                    },
+                    "to": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "string"
+                        ]
+                      }
+                    }
+                  },
+                  "kind": "object",
+                  "nullable": true
+                }
+              },
+              "review": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "source": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "url": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "wish_id": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "kind": "object"
+          },
+          "kind": "array"
+        }
+      },
+      "target_country": {
+        "required": true,
+        "shape": {
+          "kind": "scalar",
+          "types": [
+            "string"
+          ]
+        }
+      },
+      "waiting": {
+        "required": true,
+        "shape": {
+          "kind": "scalar",
+          "types": [
+            "number"
+          ]
+        }
+      }
+    },
+    "kind": "object"
+  }
+}

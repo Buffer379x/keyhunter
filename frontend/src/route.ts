@@ -9,7 +9,7 @@ import type { Section } from './features/settings/sections';
  * without `view`, as in links from before 1.4.0).
  * Everything changes the URL through `navigate` (or browser back/forward), and every view reads it through `useRoute`.
  */
-export type Page = 'radar' | 'wishlist' | 'settings' | 'alerts' | 'library' | 'cart' | 'capture';
+export type Page = 'radar' | 'wishlist' | 'settings' | 'alerts' | 'library' | 'cart' | 'review' | 'capture';
 const tabIds = ['preis', 'info', 'angebote', 'verlauf', 'editionen', 'alarm', 'zuordnungen'] as const;
 export type TabId = (typeof tabIds)[number];
 export interface Route {
@@ -33,7 +33,7 @@ function parse(href: string): Route {
   const section = query.get('section');
   return {
     page:
-      view === 'settings' || view === 'alerts' || view === 'library' || view === 'cart' || view === 'capture' || view === 'wishlist'
+      view === 'settings' || view === 'alerts' || view === 'library' || view === 'cart' || view === 'review' || view === 'capture' || view === 'wishlist'
         ? view
         : query.get('item') || query.get('filter')
           ? 'wishlist'

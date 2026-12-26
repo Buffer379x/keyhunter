@@ -103,6 +103,32 @@ function ShopStatus({ shop, now, paused }: { shop: FetchShopStatus; now: number;
   );
 }
 
+/** Warning above the shops when a shop answers but its prices can no longer be read (1.6.1), usually after a new page format. */
+function UnreadableNote({ shop, onShops }: { shop: FetchShopStatus; onShops: () => void }) {
+  if (!shop.unreadable) return null;
+  const { affected, products, since } = shop.unreadable;
+  return (
+    <div className="note warn" role="note" data-testid={`unreadable-note-${shop.source}`}>
+      <Icon name="alert" />
+      <span>
+        <b>{shopTitle(shop.source, shop.name)} liefert Seiten, aber keine lesbaren Preise.</b> Vermutlich hat der Shop sein Format geändert. Betroffen:{' '}
+        {affected} von {products} Produkten{since !== null && `, zuletzt lesbar am ${dateTimeText(since)} Uhr`}. Solange zählen diese Angebote nicht als
+        aktueller Preis.
+        {shop.mode === 'server' && (
+          <>
+            {' '}
+            Prüfe die Einrichtung des Shops unter{' '}
+            <button type="button" className="text-button" onClick={onShops}>
+              Key-Shops
+            </button>
+            .
+          </>
+        )}
+      </span>
+    </div>
+  );
+}
+
 /** Warning above the shops when the wishlist needs more fetches than a shop may make per day. */
 function DemandNote({ shop, interval, onShops }: { shop: FetchShopStatus; interval?: number; onShops: () => void }) {
   const budget = budgetView(shop.budget);
@@ -374,6 +400,9 @@ export default function FetchPanel({
           Aktualisierung fehlgeschlagen · Stand {new Date(loadedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr
         </p>
       )}
+      {data.shops.map(shop => (
+        <UnreadableNote key={shop.source} shop={shop} onShops={onShops} />
+      ))}
       {!data.paused_at && data.shops.map(shop => <DemandNote key={shop.source} shop={shop} interval={intervals[shop.source]} onShops={onShops} />)}
       <div className="shops">
         {data.shops.map(shop => (

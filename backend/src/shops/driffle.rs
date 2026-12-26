@@ -98,7 +98,9 @@ pub(super) fn parse(url: &Url, body: &str) -> Result<Product, ShopError> {
     let mut sold_out = false;
     // Released means 0 or false; a missing flag stays unknown and yields no prices.
     let released = data["isPreReleased"].as_f64() == Some(0.0) || data["isPreReleased"] == false;
-    if data["countryData"]["currency"] == "EUR" && released {
+    let priced = data["countryData"]["currency"] == "EUR" && released;
+    let sellers = page["mcPdpData"]["offers"].as_array();
+    if priced {
         for script in document.select(&select("script[type='application/ld+json']")) {
             let Ok(schema) = serde_json::from_str::<Value>(&script.inner_html()) else {
                 continue;
@@ -111,9 +113,13 @@ pub(super) fn parse(url: &Url, body: &str) -> Result<Product, ShopError> {
             {
                 let aggregate = &node["offers"];
                 sold_out |= is_availability(aggregate, "SoldOut")
-                    || is_availability(aggregate, "OutOfStock");
-                for row in aggregate["offers"]
+                    || is_availability(aggregate, "OutOfStock")
+                    // Sold out since December 2026: the product names no offers and the page lists no seller (1.6.1).
+                    || (aggregate.is_null() && sellers.is_some_and(Vec::is_empty));
+                // Since December 2026 the offers are a plain list; before, an AggregateOffer held them (1.6.1).
+                for row in aggregate
                     .as_array()
+                    .or_else(|| aggregate["offers"].as_array())
                     .into_iter()
                     .flatten()
                     .take(100)
@@ -129,6 +135,12 @@ pub(super) fn parse(url: &Url, body: &str) -> Result<Product, ShopError> {
     offers.dedup_by(|a, b| a.id == b.id);
     offers.sort_by_key(|q| q.cents);
     offers.truncate(20);
+    // The page lists sellers but none could be read (1.6.1): Driffle changed the page. That is a source error the owner
+    // sees, never a product of unknown availability.
+    let listed = sellers.is_some_and(|rows| !rows.is_empty());
+    if priced && listed && offers.is_empty() && !sold_out {
+        return Err(ShopError::Parse);
+    }
     let availability = if !offers.is_empty() {
         Availability::InStock
     } else if sold_out {
@@ -158,11 +170,16 @@ fn quote(row: &Value, page: &Value, slug: &str) -> Option<Quote> {
     if row["@type"] != "Offer" || !is_availability(row, "InStock") {
         return None;
     }
-    let spec = row["priceSpecification"].as_array()?.iter().find(|s| {
-        s["@type"] == "UnitPriceSpecification"
-            && s.get("priceType").is_none()
-            && s["priceCurrency"] == "EUR"
-    })?;
+    // The price stands on the offer itself; pages before December 2026 had a list of price specifications. A single
+    // specification beside the price is only the struck-through one.
+    let spec = match row["priceSpecification"].as_array() {
+        Some(specs) => specs.iter().find(|s| {
+            s["@type"] == "UnitPriceSpecification"
+                && s.get("priceType").is_none()
+                && s["priceCurrency"] == "EUR"
+        })?,
+        None => Some(row).filter(|row| row["priceCurrency"] == "EUR")?,
+    };
     let cents = decimal_cents(spec["price"].as_str()?)?;
     let seller = row["seller"]["name"].as_str()?.trim();
     if seller.is_empty() || seller.chars().count() > 100 {
@@ -362,19 +379,7 @@ fn slug_key(slug: &str) -> Option<String> {
 /// Keys a candidate may carry for a wish with these keys: each key alone and followed by a region. Slugs drop
 /// the apostrophe ("assassins creed"), the title key splits there ("assassin s creed"), so both spellings count.
 pub(crate) fn candidate_keys(keys: &[String]) -> Vec<String> {
-    let mut titles: Vec<String> = Vec::new();
-    for key in keys {
-        let joined = format!("{key} ")
-            .replace(" s ", "s ")
-            .trim_end()
-            .to_string();
-        for title in [key.clone(), joined] {
-            if !titles.contains(&title) {
-                titles.push(title);
-            }
-        }
-    }
-    titles
+    super::with_joined(keys)
         .iter()
         .flat_map(|key| {
             std::iter::once(key.clone())
@@ -748,28 +753,78 @@ mod tests {
         let body =
             ld(|s| s["@graph"][0]["offers"]["availability"] = "https://schema.org/SoldOut".into());
         assert_eq!(parse_ok(&body).availability, Availability::InStock);
-        // No marker, no offers: unknown.
+        // No marker and no readable offer, but the page still lists sellers: the layout changed, not the stock.
         let body = ld(|s| ld_offers(s).clear());
-        assert_eq!(parse_ok(&body).availability, Availability::Unknown);
+        assert!(matches!(parse(&url(), &body), Err(ShopError::Parse)));
     }
 
     #[test]
     fn product_json_ld_must_describe_the_same_product() {
         let body = ld(|s| s["@graph"][0]["productID"] = "999".into());
-        assert!(parse_ok(&body).offers.is_empty());
+        assert!(matches!(parse(&url(), &body), Err(ShopError::Parse)));
         let body = ld(|s| s["@graph"][0]["name"] = "Other name".into());
-        assert!(parse_ok(&body).offers.is_empty());
+        assert!(matches!(parse(&url(), &body), Err(ShopError::Parse)));
         // A Product placed at the top level instead of in @graph is not read.
         let body = ld(|s| {
             let product = s["@graph"][0].clone();
             *s = product;
         });
-        let product = parse_ok(&body);
-        assert!(product.offers.is_empty());
-        assert_eq!(product.availability, Availability::Unknown);
-        // Broken JSON-LD is skipped, not fatal.
+        assert!(matches!(parse(&url(), &body), Err(ShopError::Parse)));
+        // Broken JSON-LD is skipped.
         let body = BASE.replace(LD_OPEN, &format!("{LD_OPEN}{{broken"));
-        assert_eq!(parse_ok(&body).availability, Availability::Unknown);
+        assert!(matches!(parse(&url(), &body), Err(ShopError::Parse)));
+    }
+
+    /// The JSON-LD of a page since December 2026: a plain list of offers with the price on each.
+    fn plain(change: impl FnOnce(&mut Value)) -> String {
+        ld(|s| {
+            let rows: Vec<Value> = ld_offers(s)
+                .iter()
+                .map(|row| {
+                    serde_json::json!({
+                        "@type": "Offer",
+                        "price": row["priceSpecification"][0]["price"],
+                        "priceCurrency": "EUR",
+                        "availability": "https://schema.org/InStock",
+                        "url": row["url"],
+                        "seller": row["seller"],
+                        "priceSpecification": {"@type": "UnitPriceSpecification",
+                            "priceType": "https://schema.org/StrikethroughPrice", "price": "71.14", "priceCurrency": "EUR"},
+                    })
+                })
+                .collect();
+            s["@graph"][0]["offers"] = rows.into();
+            change(&mut s["@graph"][0]);
+        })
+    }
+
+    #[test]
+    fn product_offers_as_a_plain_list_with_direct_prices() {
+        let product = parse_ok(&plain(|_| {}));
+        assert_eq!(product.availability, Availability::InStock);
+        assert_eq!(offers(&product), offers(&parse_ok(BASE)), "the same offers");
+        // One decimal, as the shop writes 35.90; another currency is dropped, not converted.
+        let body = plain(|p| p["offers"][4]["price"] = "24.5".into());
+        assert_eq!(parse_ok(&body).offers[0].cents, 2450);
+        let body = plain(|p| p["offers"][4]["priceCurrency"] = "USD".into());
+        assert_eq!(parse_ok(&body).offers[0].cents, 2502);
+    }
+
+    #[test]
+    fn product_with_sellers_but_no_readable_price_is_a_source_error() {
+        let body = plain(|p| {
+            for row in p["offers"].as_array_mut().unwrap() {
+                row["price"] = Value::Null;
+            }
+        });
+        assert!(matches!(parse(&url(), &body), Err(ShopError::Parse)));
+        // No offers in the JSON-LD and no seller in the page data: sold out. Only one of the two: not said to be.
+        let gone = plain(|p| {
+            p.as_object_mut().unwrap().remove("offers");
+        });
+        assert!(matches!(parse(&url(), &gone), Err(ShopError::Parse)));
+        let empty = rewrite(&gone, NEXT_OPEN, |s| mc_offers(s).clear());
+        assert_eq!(parse_ok(&empty).availability, Availability::SoldOut);
     }
 
     #[test]

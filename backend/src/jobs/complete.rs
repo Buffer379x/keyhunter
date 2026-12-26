@@ -205,7 +205,9 @@ pub(super) async fn complete(
                     break;
                 }
                 let added = sqlx::query(
-                    "INSERT OR IGNORE INTO shop_candidate(source,url,title_key) VALUES(?,?,?)",
+                    // A key an older version read differently is corrected (1.6.1); an unchanged row is not written.
+                    "INSERT INTO shop_candidate(source,url,title_key) VALUES(?,?,?)
+                    ON CONFLICT(source,url) DO UPDATE SET title_key=excluded.title_key WHERE title_key!=excluded.title_key",
                 )
                 .bind(shop.id())
                 .bind(url)
