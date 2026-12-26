@@ -443,6 +443,7 @@ fn protected_api(state: &Shared) -> Router<Shared> {
         )
         .route("/wishlist/{id}/offers/refresh", post(offers::refresh))
         .route("/wishlist/{id}/offers/assigned", get(offers::assigned))
+        .route("/wishlist/{id}/checks", get(jobs::forecast::list))
         .route(
             "/wishlist/{id}/offers/{link}",
             put(offers::review).delete(offers::remove_link),

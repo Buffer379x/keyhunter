@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Icon, Notice, Reg } from '../components';
 import type { Link } from './offers-model';
 import { mismatchText } from './offers-model';
@@ -32,6 +32,7 @@ export default function LinkReview({
   error,
   onClose,
   onConfirm,
+  onCheck,
 }: {
   link: Link | null;
   game: string;
@@ -39,7 +40,11 @@ export default function LinkReview({
   /** Error of the last write, shown inside the popup (the page behind it is covered). */ error: string;
   onClose: () => void;
   onConfirm: (link: Link) => void;
+  /** "Jetzt prüfen" for a product the shop was not asked about yet (1.6.3); false after an error. */
+  onCheck: () => Promise<boolean>;
 }) {
+  /** The link whose product data was asked for here. */
+  const [asked, setAsked] = useState<number | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const open = link !== null;
@@ -79,7 +84,7 @@ export default function LinkReview({
             </div>
             <div>
               <dt>Titel bei {shop}</dt>
-              <dd>{product?.name ?? 'Produktdaten werden noch abgerufen'}</dd>
+              <dd>{product?.name ?? 'Produktdaten noch nicht abgerufen'}</dd>
             </div>
             {product && (
               <>
@@ -145,7 +150,23 @@ export default function LinkReview({
               Der Shop hat den Titel geändert: „{link.renamed!.from}“ → „{link.renamed!.to}“.
             </p>
           )}
-          {!product && <p>Sobald {shop} die Produktdaten geliefert hat, kannst du die Zuordnung bestätigen.</p>}
+          {!product && link.mode === 'browser' && <p>Sobald du das Produkt im Browser übernommen hast, kannst du die Zuordnung bestätigen.</p>}
+          {!product && link.mode !== 'browser' && (
+            <div className="note" role="status">
+              <Icon name="clock" />
+              <span>
+                {asked === link.id
+                  ? `Angefordert. Sobald ${shop} die Produktdaten geliefert hat, kannst du die Zuordnung hier bestätigen.`
+                  : `${link.last_error ? `Der letzte Abruf bei ${shop} hat keine Produktdaten geliefert.` : `KeyHunter hat die Produktdaten bei ${shop} noch nicht abgerufen.`} Danach kannst du die Zuordnung bestätigen.`}
+              </span>
+              {asked !== link.id && (
+                <Button size="sm" disabled={busy} onClick={() => void onCheck().then(done => done && setAsked(link.id))}>
+                  <Icon name="refresh" />
+                  Jetzt prüfen
+                </Button>
+              )}
+            </div>
+          )}
           {error && <Notice error>{error}</Notice>}
           <div className="dialog-actions">
             <Button disabled={busy} onClick={onClose}>

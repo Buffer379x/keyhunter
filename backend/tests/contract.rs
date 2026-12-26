@@ -579,6 +579,24 @@ async fn the_main_responses_keep_the_shapes_the_frontend_types_are_checked_again
         "GET /status/fetch",
         shape(&get(&api, "/status/fetch").await),
     );
+    // 1.6.3: a game with products and searches, and a paused one whose checks have no time.
+    let paused = wishlist
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["paused"] == true)
+        .unwrap();
+    let checks = merge(
+        shape(&get(&api, &format!("/wishlist/{priced}/checks")).await),
+        shape(
+            &get(
+                &api,
+                &format!("/wishlist/{}/checks", paused["id"].as_str().unwrap()),
+            )
+            .await,
+        ),
+    );
+    check("checks", "GET /wishlist/{id}/checks", checks);
     let reviews = get(&api, "/reviews").await;
     assert_eq!(reviews["items"].as_array().unwrap().len(), 3, "{reviews}");
     check("reviews", "GET /reviews", shape(&reviews));

@@ -797,8 +797,9 @@ pub(crate) async fn list(
             "name":shop.map(Shop::name),"mode":shop.and_then(Shop::mode),"url":link.url,"assigned_elsewhere":elsewhere,
             "review": if confirmed { "confirmed" } else if link.review == "confirmed" { "pending" } else { &link.review },
             // A plain confirmation is enough; otherwise `mismatch` says why the owner has to look, and only a key for the
-            // wish's system can be confirmed by hand at all (FUNC-01, FUNC-04).
-            "can_confirm":mismatch.is_empty(),"mismatch":mismatch,"manual_allowed":product.as_ref().is_some_and(|p| wish.takes_key(p)),
+            // wish's system can be confirmed by hand at all (FUNC-01, FUNC-04). Without product data there is nothing to
+            // confirm yet (1.6.3).
+            "can_confirm":product.is_some() && mismatch.is_empty(),"mismatch":mismatch,"manual_allowed":product.as_ref().is_some_and(|p| wish.takes_key(p)),
             "manual_match":link.manual_match && confirmed,"eligible":eligible,"reasons":verdict,"queued":link.queued,"enabled":link.enabled,"cheap_score":link.cheap_score,"check_every":link.check_every,"score":link.score(),
             "observed_at":link.observed_at,"attempted_at":link.attempted_at,"last_error":link.last_error,
             "retry_at":link.retry_at,"stale":link.observed_at.is_some_and(|at| t - at > link.fresh_for()),
@@ -1269,24 +1270,56 @@ pub(crate) async fn remove_link(
 /// A manual check skips searches and links fetched within this time.
 const REFRESH_SPACING: i64 = 900;
 
+/// The request counts from the moment the shop can start a job again (`?1` now, `?2` UTC day, `?3` default budget): while
+/// it pauses after an error or its daily budget is used up, the request keeps its place at the front (1.6.3).
+const REQUESTED_FROM: &str = "(SELECT MAX(?1,p.retry_at,CASE WHEN p.budget_day=?2 AND p.jobs_today>=COALESCE(s.daily_jobs,?3) THEN (?2+1)*86400 ELSE 0 END)
+    FROM shop_state p JOIN source_settings s ON s.id=p.source WHERE p.source=shop_job.source)";
+
+/// POST /api/v1/wishlist/{id}/offers/refresh ("Jetzt prüfen"): the checks of the game go to the front of the queue.
+/// Answers how many do (`queued`, running ones included) and how many were left out because they ran in the last
+/// 15 minutes (`recent`); shops that are switched off count for neither.
 pub(crate) async fn refresh(
     State(state): State<Shared>,
     ApiPath(id): ApiPath<String>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<(StatusCode, Json<Value>)> {
     crate::wishlist::require_unowned(&state.pool, &id).await?;
     wish(&state.pool, &id).await?;
     let t = now();
+    let budget = crate::jobs::budget::daily_budget();
     crate::jobs::attach::schedule_wish(&state.pool, &id).await?;
     // A requested refresh gets top priority, also for links whose last fetch failed. The whole
     // search run is a direct user action and bypasses pacing (module docs of `jobs`).
-    sqlx::query("UPDATE shop_job SET due=MIN(due,?),requested_at=?,search_page=1,result_count=0,initial=1 WHERE wish_id=? AND lease_until<=? AND COALESCE(checked_at,0)<=?")
-        .bind(t).bind(t).bind(&id).bind(t).bind(t-REFRESH_SPACING).execute(&state.pool).await?;
-    sqlx::query("UPDATE shop_job SET due=MIN(due,?),requested_at=? WHERE lease_until<=?
-        AND link_id IN (SELECT id FROM offer_link WHERE wish_id=? AND review!='rejected' AND COALESCE(attempted_at,0)<=?)")
-        .bind(t).bind(t).bind(t).bind(&id).bind(t-REFRESH_SPACING).execute(&state.pool).await?;
+    for change in [
+        format!("UPDATE shop_job SET due=MIN(due,?1),requested_at={REQUESTED_FROM},search_page=1,result_count=0,initial=1
+            WHERE wish_id=?4 AND lease_until<=?1 AND COALESCE(checked_at,0)<=?5"),
+        format!("UPDATE shop_job SET due=MIN(due,?1),requested_at={REQUESTED_FROM} WHERE lease_until<=?1
+            AND link_id IN (SELECT id FROM offer_link WHERE wish_id=?4 AND review!='rejected' AND COALESCE(attempted_at,0)<=?5)"),
+    ] {
+        sqlx::query(AssertSqlSafe(change))
+            .bind(t)
+            .bind(t / crate::DAY)
+            .bind(budget)
+            .bind(&id)
+            .bind(t - REFRESH_SPACING)
+            .execute(&state.pool)
+            .await?;
+    }
+    let (queued, recent): (i64, i64) = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT COALESCE(SUM(j.requested_at>=?2 OR j.lease_until>?2),0),COALESCE(SUM(j.requested_at<?2 AND j.lease_until<=?2),0)
+        FROM {} WHERE t.id=?1 AND s.enabled AND s.configured AND (j.link_id IS NULL OR l.review!='rejected')
+        AND j.source NOT IN (SELECT id FROM custom_shop WHERE mode='browser')",
+        crate::jobs::JOBS
+    )))
+    .bind(&id)
+    .bind(t)
+    .fetch_one(&state.pool)
+    .await?;
     let game = eventlog::game(&state.pool, &id).await;
     log(&state, format!("Aktualisierung für {game} angefordert")).await;
-    Ok(StatusCode::ACCEPTED)
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(json!({"queued": queued, "recent": recent})),
+    ))
 }
 
 pub(crate) async fn source_rows(pool: &SqlitePool) -> ApiResult<Vec<(String, Value)>> {

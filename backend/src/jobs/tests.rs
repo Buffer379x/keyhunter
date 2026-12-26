@@ -1,9 +1,10 @@
 use super::*;
 use super::{
-    api::{UPCOMING, backlog, budget_status, upcoming, upcoming_sql},
+    api::{backlog, budget_status},
     attach::{queue_search, schedule_wish},
     budget::demand,
     complete::{CANDIDATE_LIMIT, complete},
+    forecast::{UPCOMING, upcoming, upcoming_sql},
     trend::MIN_INTERVAL,
 };
 /// A file of the repository outside `backend/` (docs, deploy files). Not part of the Docker build context, so this only
@@ -1505,7 +1506,7 @@ pub(super) async fn empty_queue() -> SqlitePool {
 
 /// 500 active wishes with 4 linked products each (2000 links, one job each) plus a search per wish:
 /// the data set of the PERF-01 measurement. Everything is due, so the whole queue is a backlog.
-async fn large_queue(t: i64) -> SqlitePool {
+pub(super) async fn large_queue(t: i64) -> SqlitePool {
     let pool = memory().await;
     sqlx::raw_sql("UPDATE source_settings SET enabled=1,configured=1 WHERE kind='shop'")
         .execute(&pool)
@@ -1537,7 +1538,7 @@ async fn large_queue(t: i64) -> SqlitePool {
 }
 
 /// Median duration of `runs` calls in microseconds.
-async fn median_us<F, Fut>(runs: usize, mut call: F) -> u128
+pub(super) async fn median_us<F, Fut>(runs: usize, mut call: F) -> u128
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = ()>,
@@ -1617,7 +1618,7 @@ fn scheduler_statements() -> [String; 6] {
 
 /// Asserts that SQLite evaluates every access to table `alias` in `sql` once per statement: inside an uncorrelated
 /// subquery, never per job row.
-async fn assert_evaluated_once(pool: &SqlitePool, sql: &str, alias: &str) {
+pub(super) async fn assert_evaluated_once(pool: &SqlitePool, sql: &str, alias: &str) {
     let plan: Vec<(i64, i64, i64, String)> =
         sqlx::query_as(AssertSqlSafe(format!("EXPLAIN QUERY PLAN {sql}")))
             .fetch_all(pool)

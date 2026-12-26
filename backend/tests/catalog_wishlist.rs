@@ -3684,6 +3684,7 @@ async fn a_paused_wish_is_not_pending_and_only_owner_fetches_are_refreshing() {
     assert_eq!(state(&data[id]), (json!(false), json!(false)));
     let (_, view) = f.call("GET", &offers, Value::Null).await;
     assert_eq!(view["links"][0]["queued"], false);
+    assert_eq!(view["links"][0]["can_confirm"], false, "nothing read yet");
     assert_eq!(view["searches"][0]["status"], "paused");
     assert_eq!(
         view["discovery_running"], false,
@@ -3699,11 +3700,79 @@ async fn a_paused_wish_is_not_pending_and_only_owner_fetches_are_refreshing() {
         .unwrap();
     assert_eq!(eneba["backlog"]["products"], 0);
     assert_eq!(eneba["backlog"]["searches"], 0);
+    let checks = format!("/api/v1/wishlist/{id}/checks");
+    let (_, plan) = f.call("GET", &checks, Value::Null).await;
+    let first = |plan: &Value| {
+        let checks = plan["checks"].as_array().unwrap();
+        checks
+            .iter()
+            .find(|c| c["link_id"] == link)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        (&first(&plan)["hold"], &first(&plan)["at"]),
+        (&json!("wish"), &Value::Null)
+    );
     // "Jetzt prüfen" of the paused wish runs and polls quickly.
-    let (code, _) = f
+    let (code, asked) = f
         .call("POST", &format!("{offers}/refresh"), Value::Null)
         .await;
-    assert!(code.is_success());
+    assert_eq!(code, StatusCode::ACCEPTED);
+    // The product and the search of Eneba and of the Xbox Store (1.6.3).
+    assert_eq!(asked, json!({"queued": 3, "recent": 0}));
+    let (_, plan) = f.call("GET", &checks, Value::Null).await;
+    assert_eq!(
+        (&first(&plan)["hold"], &first(&plan)["requested"]),
+        (&Value::Null, &json!(true))
+    );
+    assert!(first(&plan)["at"].as_i64().unwrap() <= plan["now"].as_i64().unwrap());
+    // While a shop pauses, the request keeps its place until the shop answers again.
+    let requested = "SELECT requested_at FROM shop_job WHERE link_id=?";
+    sqlx::query("UPDATE shop_state SET retry_at=? WHERE source='eneba'")
+        .bind(t + 7200)
+        .execute(&pool)
+        .await
+        .unwrap();
+    f.call("POST", &format!("{offers}/refresh"), Value::Null)
+        .await;
+    let at: i64 = sqlx::query_scalar(requested)
+        .bind(link)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(at, t + 7200);
+    let (_, plan) = f.call("GET", &checks, Value::Null).await;
+    assert_eq!(
+        (&first(&plan)["at"], &first(&plan)["waits"]),
+        (&json!(t + 7200), &json!("retry"))
+    );
+    // A product read just now is left out.
+    sqlx::query("UPDATE shop_state SET retry_at=0 WHERE source='eneba'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE shop_job SET requested_at=0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE offer_link SET attempted_at=? WHERE id=?")
+        .bind(t)
+        .bind(link)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, asked) = f
+        .call("POST", &format!("{offers}/refresh"), Value::Null)
+        .await;
+    assert_eq!(asked, json!({"queued": 2, "recent": 1}));
+    sqlx::query("UPDATE offer_link SET attempted_at=NULL WHERE id=?")
+        .bind(link)
+        .execute(&pool)
+        .await
+        .unwrap();
+    f.call("POST", &format!("{offers}/refresh"), Value::Null)
+        .await;
     let (_, view) = f.call("GET", &offers, Value::Null).await;
     assert_eq!(view["links"][0]["queued"], true);
     assert_eq!(view["price_badge"]["refreshing"], true);

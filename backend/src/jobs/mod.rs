@@ -48,12 +48,13 @@
 //!
 //! Parts: the worker, the claim and the shared SQL rules here; [`complete`] stores a finished job, [`trend`] holds the
 //! price trend and the interval, [`budget`] the daily budget, the pacing and the demand, [`attach`] links found
-//! products and queues searches, [`api`] answers the status page.
+//! products and queues searches, [`forecast`] estimates when the waiting jobs run, [`api`] answers the status page.
 
 pub(crate) mod api;
 pub(crate) mod attach;
 pub(crate) mod budget;
 mod complete;
+pub(crate) mod forecast;
 pub(crate) use complete::record_capture;
 #[cfg(test)]
 mod tests;

@@ -237,6 +237,17 @@ pub(super) async fn complete(
             .bind(shop.id())
             .execute(&mut *tx)
             .await?;
+            // The shop pauses: checks the owner asked for keep their place at the front until it answers again (1.6.3).
+            if error.source_pause() > 0 {
+                sqlx::query(
+                    "UPDATE shop_job SET requested_at=MAX(requested_at,?) WHERE source=? AND requested_at>?",
+                )
+                .bind(t + error.source_pause())
+                .bind(shop.id())
+                .bind(t - super::REQUEST_WINDOW)
+                .execute(&mut *tx)
+                .await?;
+            }
             None
         }
     };

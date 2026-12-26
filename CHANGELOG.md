@@ -1,5 +1,17 @@
 # Änderungen
 
+## 1.6.3 – 2026-12-26
+
+Jedes Spiel zeigt jetzt, wann seine nächste Abfrage läuft, und **Jetzt prüfen** steht sichtbar daneben. Eine Migration gibt es nicht, an der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Neu
+- **Nächste Prüfung im Spiel:** Unter dem Kopf eines Spiels steht, wann die nächste Abfrage voraussichtlich läuft, bei welchem Shop und wann zuletzt geprüft wurde. **Alle Termine** listet jede Abfrage des Spiels einzeln auf. Die Schätzung berücksichtigt Warteschlange, Tagesbudget und Pausen der Shops.
+- **„Jetzt prüfen“ direkt im Blick:** Der Knopf ist aus dem Menü **…** neben diese Zeile gerückt, stellt alle Abfragen des Spiels ganz nach vorne und meldet, wie viele es sind. Macht ein Shop gerade Pause oder ist sein Tagesbudget verbraucht, behält das Spiel den Platz ganz vorne, bis er wieder antwortet.
+
+### Behoben
+- **„Jetzt prüfen“ war ausgegraut,** solange für das Spiel nur eine Suche eingeplant war. Nach einem Update konnte das viele Stunden dauern.
+- **Zuordnungen ohne Produktdaten:** Ein gefundenes Produkt, das noch nie abgerufen wurde, steht nicht mehr als „Vorschlag prüfen“ da, denn bestätigen lässt es sich erst danach. Im Fenster der Zuordnung holt **Jetzt prüfen** die Daten sofort.
+
 ## 1.6.2 – 2026-12-26
 
 KeyHunter findet jetzt auch Spiele, die im Spieleindex anders geschrieben sind als beim Shop, zum Beispiel „Ghostrunner II: Brutal Edition“ und „Ghostrunner 2 Brutal Edition“. Die Regeln sind mit den vollständigen Xbox-Listen von Eneba und Driffle abgeglichen. Nach dem Update durchsucht KeyHunter Eneba und den Xbox Store für jedes Spiel der Wunschliste neu, im normalen Abruftempo, das kann einige Stunden dauern. Eine kleine Migration stößt das beim Start an, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.

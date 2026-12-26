@@ -5,6 +5,7 @@ import AlarmTab from './AlarmTab';
 import GameInfoTab from './GameInfoTab';
 import EditionComparison, { editionName } from './EditionComparison';
 import HistoryTab from './HistoryTab';
+import NextCheck from './NextCheck';
 import InfosTab, { reviewLinks } from './InfosTab';
 import OffersTab from './Offers';
 import { fetchFailed, offerRows, summarize } from './offers-model';
@@ -336,18 +337,6 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
                     <button
                       type="button"
                       role="menuitem"
-                      disabled={state.busy || searching}
-                      onClick={() => {
-                        close();
-                        void state.write('/refresh', 'POST', undefined, 'Angebotssuche angefragt.');
-                      }}
-                    >
-                      <Icon name="refresh" />
-                      Jetzt prüfen
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
                       className="danger"
                       onClick={() => {
                         close();
@@ -363,6 +352,12 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
             </div>
           )}
         </div>
+        <NextCheck
+          id={viewed.id}
+          ready={!!view || !!state.error}
+          restart={[state.revision, lastObserved, view?.links.length, item.paused, item.priority]}
+          onAsked={state.refetch}
+        />
       </Panel>
       {preview && (
         <div className="note" role="status">
