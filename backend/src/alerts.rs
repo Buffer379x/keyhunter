@@ -320,7 +320,7 @@ async fn check(
     let mut scope = vec![
         json!(id),
         json!(platform),
-        json!(wish.keys()),
+        json!(wish.alarm_keys()),
         json!(target),
         json!(rule.mode),
         json!(rule.basis),

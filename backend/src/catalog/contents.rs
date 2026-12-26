@@ -1,4 +1,5 @@
 use super::provider::{CatalogError, CatalogGame};
+use crate::shops::{match_key, match_words};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -100,10 +101,10 @@ fn title(product: &Value) -> Option<&str> {
 /// The title keys a store product of `game` may carry: its own name, the base game with the edition name ("Forza Horizon 5"
 /// + "Premium Edition", 1.1.4) and, for the base game, its standard edition.
 fn expected_titles(game: &CatalogGame, base: Option<&str>) -> Vec<String> {
-    let name = crate::shops::title_key(&game.name);
+    let name = &game.name;
     let mut titles = vec![name.clone()];
     if let (Some(base), Some(edition)) = (base, game.edition_name.as_deref()) {
-        titles.push(crate::shops::title_key(&format!("{base} {edition}")));
+        titles.push(format!("{base} {edition}"));
     }
     if game.kind == "base_game" {
         titles.push(format!("{name} standard"));
@@ -115,7 +116,7 @@ fn expected_titles(game: &CatalogGame, base: Option<&str>) -> Vec<String> {
         .map(|t| format!("{t} pre order bundle"))
         .collect();
     titles.extend(bundles);
-    titles
+    titles.iter().map(|title| match_key(title)).collect()
 }
 /// The name of the base game of `game` among `games`, for [`expected_titles`].
 fn base_name<'a>(games: &'a [CatalogGame], game: &CatalogGame) -> Option<&'a str> {
@@ -149,7 +150,7 @@ fn identity_matches(game: &CatalogGame, product: &Value, base: Option<&str>) -> 
     if !supported {
         return false;
     }
-    let actual = crate::shops::title_key(title(product).unwrap_or_default());
+    let actual = match_key(title(product).unwrap_or_default());
     expected_titles(game, base).contains(&actual)
 }
 
@@ -227,7 +228,7 @@ fn pick(summaries: &[StoreSummary], game: &CatalogGame, base: Option<&str>) -> O
     for title in &titles {
         let found: BTreeSet<&str> = games
             .iter()
-            .filter(|s| crate::shops::title_key(&s.title) == *title)
+            .filter(|s| match_key(&s.title) == *title)
             .map(|s| s.id.as_str())
             .collect();
         match found.len() {
@@ -334,7 +335,7 @@ fn store_editions(
     let Some(base) = games.iter().find(|g| g.kind == "base_game") else {
         return vec![];
     };
-    let key = crate::shops::title_key(&base.name);
+    let key = match_words(&base.name);
     let platforms: BTreeSet<&str> = games
         .iter()
         .flat_map(|g| &g.platforms)
@@ -351,13 +352,14 @@ fn store_editions(
                     .any(|on| platforms.contains(on.as_str()))
         })
         .filter(|s| {
-            let title = crate::shops::title_key(&s.title);
-            title.strip_prefix(&key).is_some_and(|rest| {
-                rest.starts_with(' ')
-                    && !rest
-                        .split(' ')
-                        .any(|w| matches!(w, "demo" | "trial" | "beta" | "soundtrack"))
-            })
+            match_words(&s.title)
+                .strip_prefix(&key[..])
+                .is_some_and(|rest| {
+                    !rest.is_empty()
+                        && !rest
+                            .iter()
+                            .any(|w| matches!(w.as_str(), "demo" | "trial" | "beta" | "soundtrack"))
+                })
         })
         .filter(|s| seen.insert(s.id.clone()))
         .take(MAX_STORE_EDITIONS)

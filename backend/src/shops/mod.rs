@@ -4,7 +4,10 @@ mod driffle;
 mod eneba;
 mod generic;
 mod http;
+mod titles;
 mod xbox;
+
+pub(crate) use titles::{match_key, match_words, near_names, written_alike};
 
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -154,17 +157,20 @@ impl<'a> Shop<'a> {
         self,
         shard: usize,
     ) -> Result<(Vec<(String, String)>, Option<i64>), ShopError> {
-        match self {
-            Self::Eneba => eneba::discover(self, shard)
-                .await
-                .map(|found| (found, None)),
-            Self::Driffle => driffle::discover(self, shard)
-                .await
-                .map(|(found, wait)| (found, Some(wait))),
-            Self::Custom(shop) => shop.discover(shard).await,
+        let (mut found, wait) = match self {
+            Self::Eneba => (eneba::discover(self, shard).await?, None),
+            Self::Driffle => {
+                let (found, wait) = driffle::discover(self, shard).await?;
+                (found, Some(wait))
+            }
+            Self::Custom(shop) => shop.discover(shard).await?,
             // No index: every wish searches the store's catalog itself.
-            Self::Xbox => Ok((vec![], Some(30 * 86400))),
+            Self::Xbox => (vec![], Some(30 * 86400)),
+        };
+        for (_, title) in &mut found {
+            *title = match_key(title);
         }
+        Ok((found, wait))
     }
 
     /// Whether the shop has a search for the products of a wish (Eneba); the others only discover.
@@ -173,19 +179,20 @@ impl<'a> Shop<'a> {
             || matches!(self, Self::Custom(shop) if shop.searches())
     }
 
-    /// One page of the shop's search for the title keys of a wish; `known` are indexed candidates the first page adds.
+    /// One page of the shop's search for the names of a wish ([`crate::offers::Wish::names`], the first one is searched for,
+    /// each is compared by [`match_key`]); `known` are indexed candidates the first page adds.
     /// A shop without a search ([`Self::searches`]) finds nothing.
     pub(crate) async fn search_page(
         self,
-        keys: &[String],
+        names: &[String],
         known: &[String],
         page: i64,
         country: &str,
     ) -> Result<SearchPage, ShopError> {
         match self {
-            Self::Eneba => eneba::search_page(keys, known, page).await,
-            Self::Xbox => xbox::search_page(keys, country).await,
-            Self::Custom(shop) => shop.search_page(keys, known, page).await,
+            Self::Eneba => eneba::search_page(names, known, page).await,
+            Self::Xbox => xbox::search_page(names, country).await,
+            Self::Custom(shop) => shop.search_page(names, known, page).await,
             Self::Driffle => Ok(SearchPage {
                 urls: vec![],
                 next_page: None,
@@ -212,12 +219,12 @@ impl<'a> Shop<'a> {
         }
     }
 
-    /// Candidate keys that belong to a wish with these title keys (Driffle slugs keep the region).
-    pub(crate) fn candidate_keys(self, keys: Vec<String>) -> Vec<String> {
+    /// The keys (`shop_candidate.title_key`) of the indexed products that belong to a wish with these names (Driffle slugs
+    /// keep the region).
+    pub(crate) fn candidate_keys(self, names: &[String]) -> Vec<String> {
         match self {
-            Self::Eneba => with_joined(&keys),
-            Self::Xbox => keys,
-            Self::Driffle | Self::Custom(_) => driffle::candidate_keys(&keys),
+            Self::Eneba | Self::Xbox => names.iter().map(|name| match_key(name)).collect(),
+            Self::Driffle | Self::Custom(_) => driffle::candidate_keys(names),
         }
     }
 }
@@ -403,17 +410,36 @@ pub(crate) fn join_apostrophes(key: &str) -> String {
     words.join(" ")
 }
 
-/// Each title key, followed by its spelling without apostrophes ([`join_apostrophes`]) where that differs.
-fn with_joined(keys: &[String]) -> Vec<String> {
-    let mut all: Vec<String> = Vec::new();
-    for key in keys {
-        for spelling in [key.clone(), join_apostrophes(key)] {
-            if !all.contains(&spelling) {
-                all.push(spelling);
-            }
-        }
+/// Brings the index of an older version to the keys of [`match_key`] (1.6.2). Those have no spaces, so this reads nothing
+/// once it is done. An Eneba key is read again from the address, whose platform names an older version did not all know.
+pub(crate) async fn upgrade_candidates(pool: &sqlx::SqlitePool) -> sqlx::Result<u64> {
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT source,url,title_key FROM shop_candidate WHERE instr(title_key,' ')>0",
+    )
+    .fetch_all(pool)
+    .await?;
+    let keys: Vec<_> = rows
+        .into_iter()
+        .map(|(source, url, key)| {
+            let title = (source == Shop::Eneba.id())
+                .then(|| eneba::address_title(&url))
+                .flatten()
+                .unwrap_or(key);
+            serde_json::json!([source, url, match_key(&title)])
+        })
+        .collect();
+    if keys.is_empty() {
+        return Ok(0);
     }
-    all
+    let keys = serde_json::to_string(&keys).map_err(|e| sqlx::Error::Encode(e.into()))?;
+    Ok(sqlx::query(
+        "UPDATE shop_candidate SET title_key=json_extract(k.value,'$[2]') FROM json_each(?) k
+        WHERE shop_candidate.source=json_extract(k.value,'$[0]') AND shop_candidate.url=json_extract(k.value,'$[1]')",
+    )
+    .bind(keys)
+    .execute(pool)
+    .await?
+    .rows_affected())
 }
 
 #[derive(Debug)]
@@ -560,5 +586,51 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(due, [(3, 0), (4, 0), (5, 999999), (6, 999999)]);
+    }
+
+    /// 1.6.2: the index of an older version gets the shared spelling once; an Eneba key comes from the address again.
+    #[tokio::test]
+    async fn the_index_of_an_older_version_gets_the_new_keys() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::migrate!("./migrations").run(&pool).await.unwrap();
+        for (source, url, key) in [
+            (
+                "eneba",
+                "https://www.eneba.com/de/xbox-ghostrunner-2-brutal-edition-xbox-x-s-xbox-live-key-europe",
+                "ghostrunner 2 brutal edition xbox x s",
+            ),
+            (
+                "driffle",
+                "https://driffle.com/de/dark-souls-iii-eu-xbox-one-xbox-live-digital-key-p1",
+                "dark souls iii eu",
+            ),
+        ] {
+            sqlx::query("INSERT INTO shop_candidate(source,url,title_key) VALUES(?,?,?)")
+                .bind(source)
+                .bind(url)
+                .bind(key)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        assert_eq!(upgrade_candidates(&pool).await.unwrap(), 2);
+        assert_eq!(upgrade_candidates(&pool).await.unwrap(), 0);
+        let keys: Vec<String> =
+            sqlx::query_scalar("SELECT title_key FROM shop_candidate ORDER BY source")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(keys, ["darksouls3eu", "ghostrunner2brutaledition"]);
+        let wanted = Shop::Eneba.candidate_keys(&["Ghostrunner II: Brutal Edition".into()]);
+        assert!(wanted.contains(&keys[1]));
+        assert!(
+            Shop::Driffle
+                .candidate_keys(&["Dark Souls III".into()])
+                .contains(&keys[0])
+        );
     }
 }

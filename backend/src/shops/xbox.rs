@@ -6,7 +6,11 @@
 //! A wish finds its store products through the catalog's own search (`autosuggest`); only games or add-ons for an Xbox
 //! console that can be bought get a link. The links are checked like the shops' products (title, edition, platform,
 //! key type), so an exact match is confirmed automatically and everything else waits for the owner.
-use super::{Availability, Product, Quote, SearchPage, ShopError};
+use super::{
+    Availability, Product, Quote, SearchPage, ShopError, match_key, match_words, near_names,
+    titles::{other_numbers, spans},
+    written_alike,
+};
 use reqwest::{Client, redirect::Policy};
 use serde_json::Value;
 use std::{
@@ -432,88 +436,261 @@ fn parse(product: &Value, market: &str, now: i64) -> Result<Product, ShopError> 
     })
 }
 
-/// The store products for the title keys of a wish: the catalog search for the first key, games and add-ons whose title
-/// starts with it, then only those that can be bought for an Xbox console in the market. One page, no continuation.
-pub(super) async fn search_page(keys: &[String], country: &str) -> Result<SearchPage, ShopError> {
+/// Most requests one search sends ([`Texts`]).
+const MAX_TEXTS: usize = 8;
+
+/// The texts one search asks the store for, in turn, until one finds the wish (1.6.2). The store's search only finds titles
+/// that begin with the text sign for sign: "Dragons Dogma 2" finds nothing, "Dragon's Dogma 2" does, "Street Fighter 6"
+/// does not, because the title is "Street Fighter™ 6". So the catalog name comes first, then with its numbers written the
+/// other way, then its first words; the titles found by those show how the store writes the beginning, and the next text
+/// goes one word further from there ("Call of Duty" → "Call of Duty®: Modern" → "Call of Duty®: Modern Warfare® III").
+struct Texts {
+    /// The words of the name and the number of them the store's spelling is known for.
+    name: String,
+    words: Vec<(String, usize)>,
+    known: usize,
+    waiting: std::collections::VecDeque<String>,
+    asked: Vec<String>,
+}
+
+impl Texts {
+    fn new(name: &str) -> Self {
+        let name: String = name.trim().chars().take(120).collect();
+        let words = spans(&name);
+        let mut waiting = std::collections::VecDeque::from([name.clone()]);
+        waiting.extend(other_numbers(&name));
+        for count in [2, 1] {
+            if words.len() > count {
+                waiting.push_back(name[..words[count - 1].1].to_owned());
+            }
+        }
+        Self {
+            name,
+            words,
+            known: 0,
+            waiting,
+            asked: vec![],
+        }
+    }
+
+    fn next(&mut self) -> Option<String> {
+        if self.asked.len() >= MAX_TEXTS {
+            return None;
+        }
+        loop {
+            let text = self.waiting.pop_front()?;
+            // One or two letters find anything.
+            if text.chars().count() >= 3 && !self.asked.contains(&text) {
+                self.asked.push(text.clone());
+                return Some(text);
+            }
+        }
+    }
+
+    /// Reads the store's spelling of the longest common beginning from titles that are not the wish.
+    fn learn<'a>(&mut self, titles: impl Iterator<Item = &'a str>) {
+        let before = self.known;
+        // The beginnings with the signs up to the next word, "Call of Duty®: " and "Call of Duty® ".
+        let mut beginnings: Vec<String> = vec![];
+        for title in titles {
+            let found = spans(title);
+            let common = found
+                .iter()
+                .zip(&self.words)
+                .take_while(|((a, _), (b, _))| a == b)
+                .count();
+            if common <= before || common < self.known || common >= self.words.len() {
+                continue;
+            }
+            if common > self.known {
+                self.known = common;
+                beginnings.clear();
+            }
+            let end = found[common - 1].1;
+            let beginning = match title[end..].find(char::is_alphanumeric) {
+                Some(gap) => title[..end + gap].to_owned(),
+                None => format!("{} ", title.trim_end()),
+            };
+            if !beginnings.contains(&beginning) {
+                beginnings.push(beginning);
+            }
+        }
+        if beginnings.is_empty() {
+            return;
+        }
+        let from = self.words[self.known - 1].1;
+        let word = self.name[from..self.words[self.known].1]
+            .trim_start_matches(|c: char| !c.is_alphanumeric());
+        let mut texts = vec![];
+        for word in [Some(word.to_owned()), other_numbers(word)]
+            .into_iter()
+            .flatten()
+        {
+            // Two ways to write the beginning are enough, the ones with a further word first.
+            beginnings
+                .sort_by_key(|beginning| beginning.ends_with("® ") || beginning.ends_with("™ "));
+            texts.extend(beginnings.iter().take(2).map(|b| format!("{b}{word}")));
+        }
+        for text in texts.into_iter().rev() {
+            self.waiting.push_front(text);
+        }
+    }
+}
+
+/// The products of a search answer: store id, title and type.
+fn answered(data: &Value) -> impl Iterator<Item = (&str, &str, &str)> {
+    data["Results"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|r| r["Products"].as_array().into_iter().flatten())
+        .filter_map(|p| {
+            Some((
+                p["ProductId"].as_str()?,
+                p["Title"].as_str()?,
+                p["Type"].as_str()?,
+            ))
+        })
+}
+
+/// The store products for the names of a wish: the catalog search for the first name ([`Texts`]), games and add-ons whose
+/// title starts with one of them, then only those that can be bought for an Xbox console in the market. One page, no
+/// continuation.
+pub(super) async fn search_page(names: &[String], country: &str) -> Result<SearchPage, ShopError> {
     let empty = SearchPage {
         urls: vec![],
         next_page: None,
     };
-    let (Some(key), Some(market)) = (keys.first().filter(|k| !k.is_empty()), market_of(country))
-    else {
+    let (Some(name), Some(market)) = (names.first(), market_of(country)) else {
         return Ok(empty);
     };
-    let mut url = Url::parse(SUGGEST).expect("static url");
-    url.query_pairs_mut()
-        .append_pair("market", &market)
-        .append_pair("languages", LANGUAGE)
-        .append_pair("query", &key.chars().take(120).collect::<String>())
-        .append_pair("productFamilyNames", "Games")
-        .append_pair("platformdependencyname", "windows.xbox");
-    let ids = suggested(&get_json(url).await?, keys);
-    if ids.is_empty() {
-        return Ok(empty);
-    }
-    let data = get_json(catalog_url(&ids, &market)).await?;
-    let now = unix_now();
-    let urls = data["Products"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|p| parse(p, &market, now).ok())
-        .filter(|p| {
-            (p.key_game || p.addon)
-                && !p.platform_ids.is_empty()
-                && p.availability != Availability::SoldOut
-        })
-        .map(|p| link(&p.id))
+    let keys: Vec<String> = near_names(name)
+        .iter()
+        .map(|name| match_key(name))
         .collect();
+    let (mut near, own): (Vec<String>, Vec<String>) = names
+        .iter()
+        .cloned()
+        .partition(|name| keys.contains(&match_key(name)));
+    // The store itself never mixes up "Modern Warfare 3" and "Modern Warfare III".
+    let plain = match_words(name).join(" ");
+    near.retain(|name| written_alike(name, &plain));
+    let mut texts = Texts::new(name);
+    let (mut ids, mut near_ids) = (vec![], vec![]);
+    let mut title = None;
+    while let Some(text) = texts.next() {
+        let data = answer(&text, &market).await?;
+        near_ids.extend(named(&data, &near));
+        ids = suggested(&data, &own);
+        if let Some(id) = ids.first() {
+            title = answered(&data)
+                .find(|(found, _, _)| found.eq_ignore_ascii_case(id))
+                .map(|(_, title, _)| title.to_owned());
+            break;
+        }
+        texts.learn(answered(&data).map(|(_, title, _)| title));
+    }
+    let mut urls = buyable(&ids, &market).await?;
+    if urls.is_empty() {
+        // A game the store no longer sells by itself may be there as its "Cross-Gen Edition" (1.6.2).
+        if let (true, Some(title)) = (near_ids.is_empty(), title) {
+            near_ids = named(&answer(&title, &market).await?, &near);
+        }
+        near_ids.sort();
+        near_ids.dedup();
+        near_ids.truncate(MAX_SEARCH);
+        urls = buyable(&near_ids, &market).await?;
+    }
     Ok(SearchPage {
         urls,
         next_page: None,
     })
 }
 
-/// Store ids of the search answer whose title starts with one of the keys (as whole words), games and add-ons only;
-/// only the exact titles when there are any.
-fn suggested(data: &Value, keys: &[String]) -> Vec<String> {
-    let mut ids: Vec<String> = vec![];
-    let mut exact: Vec<String> = vec![];
-    for product in data["Results"]
+/// The store's answer to a search text.
+async fn answer(text: &str, market: &str) -> Result<Value, ShopError> {
+    let mut url = Url::parse(SUGGEST).expect("static url");
+    url.query_pairs_mut()
+        .append_pair("market", market)
+        .append_pair("languages", LANGUAGE)
+        .append_pair("query", text)
+        .append_pair("productFamilyNames", "Games")
+        .append_pair("platformdependencyname", "windows.xbox");
+    get_json(url).await
+}
+
+/// The links of the products that can be bought for an Xbox console in the market.
+async fn buyable(ids: &[String], market: &str) -> Result<Vec<String>, ShopError> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let data = get_json(catalog_url(ids, market)).await?;
+    let now = unix_now();
+    Ok(data["Products"]
         .as_array()
         .into_iter()
         .flatten()
-        .flat_map(|r| r["Products"].as_array().into_iter().flatten())
-    {
-        let (Some(id), Some(title)) = (product["ProductId"].as_str(), product["Title"].as_str())
-        else {
+        .filter_map(|p| parse(p, market, now).ok())
+        .filter(|p| {
+            (p.key_game || p.addon)
+                && !p.platform_ids.is_empty()
+                && p.availability != Availability::SoldOut
+        })
+        .map(|p| link(&p.id))
+        .collect())
+}
+
+/// Store ids of the games and add-ons in the search answer with exactly one of the names; with several, only those that
+/// also write its numbers alike.
+fn named(data: &Value, names: &[String]) -> Vec<String> {
+    let keys: Vec<(String, &String)> = names.iter().map(|name| (match_key(name), name)).collect();
+    let mut found: Vec<(String, bool)> = vec![];
+    for (id, title, kind) in answered(data) {
+        let id = id.to_ascii_uppercase();
+        if !valid_id(&id) || !matches!(kind, "Game" | "Durable") {
             continue;
-        };
-        let title = super::title_key(title);
-        let fits = keys
-            .iter()
-            .any(|key| title == *key || title.starts_with(&format!("{key} ")));
-        if valid_id(id)
-            && matches!(product["Type"].as_str(), Some("Game" | "Durable"))
-            && keys.contains(&title)
-            && !exact.iter().any(|known| known.eq_ignore_ascii_case(id))
-        {
-            exact.push(id.to_ascii_uppercase());
         }
-        if valid_id(id)
-            && matches!(product["Type"].as_str(), Some("Game" | "Durable"))
-            && fits
-            && !ids.iter().any(|known| known.eq_ignore_ascii_case(id))
-        {
-            ids.push(id.to_ascii_uppercase());
+        let key = match_key(title);
+        let mut same = keys.iter().filter(|(k, _)| *k == key).peekable();
+        if same.peek().is_some() && !found.iter().any(|(known, _)| *known == id) {
+            found.push((id, same.any(|(_, name)| written_alike(name, title))));
         }
     }
+    if found.iter().any(|(_, alike)| *alike) {
+        found.retain(|(_, alike)| *alike);
+    }
+    found.truncate(MAX_SEARCH);
+    found.into_iter().map(|(id, _)| id).collect()
+}
+
+/// Store ids of the search answer whose title starts with one of the names (as whole words), games and add-ons only;
+/// only the exact titles when there are any.
+fn suggested(data: &Value, names: &[String]) -> Vec<String> {
     // A product named exactly like the wish wins: the base game does not reserve its editions and add-ons, which
     // would then be held for the wishes of those editions (one game per product, 1.1.4).
-    let exact: Vec<String> = exact.into_iter().filter(|id| ids.contains(id)).collect();
-    let mut chosen = if exact.is_empty() { ids } else { exact };
-    chosen.truncate(MAX_SEARCH);
-    chosen
+    let exact = named(data, names);
+    if !exact.is_empty() {
+        return exact;
+    }
+    let names: Vec<Vec<String>> = names
+        .iter()
+        .map(|name| match_words(name))
+        .filter(|name| !name.is_empty())
+        .collect();
+    let mut ids: Vec<String> = vec![];
+    for (id, title, kind) in answered(data) {
+        let id = id.to_ascii_uppercase();
+        let title = match_words(title);
+        if valid_id(&id)
+            && matches!(kind, "Game" | "Durable")
+            && names.iter().any(|name| title.starts_with(name))
+            && !ids.contains(&id)
+        {
+            ids.push(id);
+        }
+    }
+    ids.truncate(MAX_SEARCH);
+    ids
 }
 
 #[cfg(test)]
@@ -676,6 +853,74 @@ mod tests {
             ),
             ["9NKX70BBCDRN"]
         );
+    }
+
+    /// 1.6.2: the store finds a title only by its exact beginning, signs included.
+    #[test]
+    fn the_search_finds_titles_with_signs_and_other_numbers() {
+        const STORE: [&str; 16] = [
+            "DARK SOULS: REMASTERED",
+            "DARK SOULS™ III",
+            "Street Fighter 30th Anniversary Collection",
+            "Street Fighter™ 6",
+            "Dragon's Dogma 2",
+            "Ghostrunner 2 Brutal Edition",
+            "Diablo® IV",
+            "Tony Hawk's™ Pro Skater™ 1 + 2",
+            "Tony Hawk's™ Pro Skater™ 3 + 4",
+            "Call of Duty®",
+            "Call of Duty®: Black Ops 4",
+            "Call of Duty®: Black Ops Cold War",
+            "Call of Duty®: Modern Warfare® 3",
+            "Call of Duty®: Modern Warfare® II",
+            "Call of Duty®: Modern Warfare® III",
+            "Forza Horizon 5",
+        ];
+        // At most three titles an answer, so the walk has to go on.
+        let ask = |text: &str| -> Vec<&str> {
+            STORE
+                .into_iter()
+                .filter(|title| title.to_lowercase().starts_with(&text.to_lowercase()))
+                .take(3)
+                .collect()
+        };
+        let find = |name: &str| {
+            let mut texts = Texts::new(name);
+            while let Some(text) = texts.next() {
+                let titles = ask(&text);
+                if let Some(hit) = titles
+                    .iter()
+                    .find(|title| match_words(title) == match_words(name))
+                {
+                    return Some((*hit, texts.asked.len()));
+                }
+                texts.learn(titles.into_iter());
+            }
+            None
+        };
+        for (name, title) in [
+            ("Dark Souls III", "DARK SOULS™ III"),
+            ("Street Fighter VI", "Street Fighter™ 6"),
+            ("Dragon's Dogma II", "Dragon's Dogma 2"),
+            (
+                "Ghostrunner II: Brutal Edition",
+                "Ghostrunner 2 Brutal Edition",
+            ),
+            ("Diablo 4", "Diablo® IV"),
+            (
+                "Tony Hawk's Pro Skater 3 + 4",
+                "Tony Hawk's™ Pro Skater™ 3 + 4",
+            ),
+            (
+                "Call of Duty: Modern Warfare III",
+                "Call of Duty®: Modern Warfare® III",
+            ),
+        ] {
+            assert_eq!(find(name).map(|(title, _)| title), Some(title), "{name}");
+        }
+        assert_eq!(find("Forza Horizon 5"), Some(("Forza Horizon 5", 1)));
+        assert_eq!(find("Starfield"), None);
+        assert_eq!(find("Call of Duty: Ghosts"), None);
     }
 
     #[test]

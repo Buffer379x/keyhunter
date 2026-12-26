@@ -1,4 +1,7 @@
-use super::{SearchPage, Shop, ShopError, eneba::sitemap_locs, generic, http::PublicClient};
+use super::{
+    SearchPage, Shop, ShopError, eneba::sitemap_locs, generic, http::PublicClient, match_key,
+    title_key,
+};
 use scraper::{Html, Selector};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, SqlitePool};
@@ -304,12 +307,13 @@ impl CustomShop {
 
     pub(super) async fn search_page(
         &self,
-        keys: &[String],
+        names: &[String],
         known: &[String],
         page: i64,
     ) -> Result<SearchPage, ShopError> {
-        let key = keys
+        let key = names
             .first()
+            .map(|name| title_key(name))
             .filter(|key| !key.is_empty() && key.len() <= 300);
         let mut urls = BTreeSet::new();
         if let (1, Some(title), Some((mut search, parameter))) = (page, key, self.search_template())
@@ -317,10 +321,10 @@ impl CustomShop {
             search
                 .query_pairs_mut()
                 .clear()
-                .append_pair(&parameter, title);
+                .append_pair(&parameter, &title);
             let mut client = PublicClient::new(Shop::Custom(self)).await?;
             let html = client.get(&search, 2 * 1024 * 1024, false).await?;
-            urls.extend(search_links(&html, &search, self, keys));
+            urls.extend(search_links(&html, &search, self, names));
         }
         urls.extend(
             known
@@ -383,7 +387,8 @@ impl CustomShop {
 
 /// Only attach products whose URL or visible link title identifies the searched game.
 /// Shop search pages may include recommendations and unrelated products.
-fn search_links(html: &str, base: &Url, shop: &CustomShop, keys: &[String]) -> BTreeSet<String> {
+fn search_links(html: &str, base: &Url, shop: &CustomShop, names: &[String]) -> BTreeSet<String> {
+    let keys: BTreeSet<String> = names.iter().map(|name| match_key(name)).collect();
     let selector = Selector::parse("a[href]").expect("static selector");
     Html::parse_document(html)
         .select(&selector)
@@ -392,7 +397,8 @@ fn search_links(html: &str, base: &Url, shop: &CustomShop, keys: &[String]) -> B
             let url = shop.product_url(raw.as_str())?;
             let text = link.text().collect::<Vec<_>>().join(" ");
             let title = generic::classify(&text).title;
-            (keys.contains(&title) || keys.contains(&slug_title(&url))).then(|| url.to_string())
+            (keys.contains(&match_key(&title)) || keys.contains(&match_key(&slug_title(&url))))
+                .then(|| url.to_string())
         })
         .take(100)
         .collect()

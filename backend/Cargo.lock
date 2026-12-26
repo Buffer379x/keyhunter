@@ -1153,7 +1153,7 @@ dependencies = [
 
 [[package]]
 name = "keyhunter"
-version = "1.6.1"
+version = "1.6.2"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1177,6 +1177,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
+ "unicode-normalization",
  "url",
 ]
 

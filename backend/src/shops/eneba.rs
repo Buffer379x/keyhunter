@@ -1,6 +1,6 @@
 use super::{
     Availability, Product, Quote, SearchPage, Shop, ShopError, http::PublicClient,
-    join_apostrophes, title_key,
+    join_apostrophes, match_key, title_key,
 };
 use scraper::{Html, Selector};
 use serde_json::Value;
@@ -221,6 +221,15 @@ fn strip_suffix(name: &str) -> Option<&str> {
             name.strip_suffix(suffix)
         }
     })
+    // Some names carry the platform only (1.6.2): "As Dusk Falls PC/Xbox One/Xbox Series X|S Key EUROPE".
+    .or_else(|| {
+        let title = match name.rsplit_once(" key ") {
+            Some((title, _)) => title,
+            None => name.strip_suffix(" key")?,
+        };
+        let bare = strip_platforms(title);
+        title[bare.len()..].contains(" xbox").then_some(bare)
+    })
 }
 
 /// The title without a platform named in it before the key type (1.1.5): "SnowRunner - Premium Edition (Xbox One) Xbox
@@ -228,8 +237,14 @@ fn strip_suffix(name: &str) -> Option<&str> {
 fn strip_platforms(mut title: &str) -> &str {
     while let Some(rest) = [
         " xbox series x s",
+        " xbox series s x",
         " xbox series x",
+        " xbox series",
+        " xbox x s",
+        " xbox xsx",
         " xbox one",
+        " xbox live",
+        " xbox",
         " windows 10",
         " windows",
         " pc",
@@ -251,10 +266,12 @@ fn strip_platforms(mut title: &str) -> &str {
 fn slug_title(slug: &str) -> Option<String> {
     let key = title_key(slug);
     let title = strip_suffix(&key)?;
-    let title = if title.split(' ').any(|word| word == "dlc") {
-        title
+    let bare = strip_platforms(title);
+    let addon = |title: &str| title.split(' ').any(|word| word == "dlc");
+    let title = if addon(title) && !addon(bare) {
+        format!("{bare} dlc")
     } else {
-        strip_platforms(title)
+        bare.to_owned()
     };
     let words: Vec<&str> = title
         .split(' ')
@@ -266,6 +283,11 @@ fn slug_title(slug: &str) -> Option<String> {
         })
         .collect();
     Some(join_apostrophes(&words.join(" ")))
+}
+
+/// The title a product address names ([`slug_title`]).
+pub(super) fn address_title(url: &str) -> Option<String> {
+    slug_title(url.rsplit('/').next()?.strip_prefix("xbox-")?)
 }
 
 pub(super) async fn discover(
@@ -295,8 +317,8 @@ pub(super) async fn discover(
     Ok(sitemap_locs(&body)?
         .filter_map(|raw| {
             let url = shop.product_url(raw)?;
-            let slug = url.path().rsplit('/').next()?.strip_prefix("xbox-")?;
-            Some((url.to_string(), slug_title(slug)?))
+            let title = address_title(url.path())?;
+            Some((url.to_string(), title))
         })
         .take(2000)
         .collect())
@@ -314,11 +336,24 @@ pub(super) fn sitemap_locs(body: &str) -> Result<impl Iterator<Item = &str>, Sho
         .filter(|s| !s.contains(['&', '<', '>'])))
 }
 
-fn search_urls(keys: &[String]) -> Vec<Url> {
-    let Some(title) = keys.first() else {
+/// The text searched for: the name without signs, "GOTY" in full (the shop finds both spellings that way, 1.6.2) and
+/// without the lone "s" of an apostrophe, which hides products from the search ("hawk s": 1 of 11 hits).
+fn search_text(name: &str) -> String {
+    join_apostrophes(&title_key(name))
+        .split(' ')
+        .map(|word| match word {
+            "goty" => "game of the year",
+            word => word,
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn search_urls(names: &[String]) -> Vec<Url> {
+    let Some(title) = names.first() else {
         return vec![];
     };
-    let slug = join_apostrophes(title).replace(' ', "-");
+    let slug = search_text(title).replace(' ', "-");
     if slug.len() < 2
         || !slug
             .bytes()
@@ -360,11 +395,15 @@ pub(super) fn search_query(url: &Url) -> bool {
 
 /// One public search page per durable job.
 pub(super) async fn search_page(
-    keys: &[String],
+    names: &[String],
     known: &[String],
     page: i64,
 ) -> Result<SearchPage, ShopError> {
-    let Some(key) = keys.first().filter(|key| !key.is_empty()) else {
+    let Some(text) = names
+        .first()
+        .map(|name| search_text(name))
+        .filter(|text| !text.is_empty())
+    else {
         return Ok(SearchPage {
             urls: vec![],
             next_page: None,
@@ -372,16 +411,15 @@ pub(super) async fn search_page(
     };
     let mut url = Url::parse("https://www.eneba.com/de/store/all").unwrap();
     url.query_pairs_mut()
-        // Without the lone "s" of an apostrophe, which hides products from the search ("hawk s": 1 of 11 hits).
-        .append_pair("text", &join_apostrophes(key))
+        .append_pair("text", &text)
         .append_pair("types[]", "game")
         .append_pair("drms[]", "xbox")
         .append_pair("page", &page.to_string());
     let mut client = PublicClient::new(Shop::Eneba).await?;
     let mut result = match client.get(&url, 2 * 1024 * 1024, false).await {
-        Ok(body) => parse_search_page(&body, keys, page)?,
+        Ok(body) => parse_search_page(&body, names, page)?,
         Err(ShopError::NotFound) if page == 1 => SearchPage {
-            urls: search_urls(keys).into_iter().map(String::from).collect(),
+            urls: search_urls(names).into_iter().map(String::from).collect(),
             next_page: None,
         },
         Err(error) => return Err(error),
@@ -396,7 +434,7 @@ pub(super) async fn search_page(
     Ok(result)
 }
 
-fn parse_search_page(body: &str, keys: &[String], page: i64) -> Result<SearchPage, ShopError> {
+fn parse_search_page(body: &str, names: &[String], page: i64) -> Result<SearchPage, ShopError> {
     let document = Html::parse_document(body);
     let selector = Selector::parse("script#__ALGOLIA_STATE__").expect("static selector");
     let script = document
@@ -420,7 +458,7 @@ fn parse_search_page(body: &str, keys: &[String], page: i64) -> Result<SearchPag
         return Err(ShopError::Parse);
     }
     // Extract the public product links rather than using the search service's API.
-    let urls = collection_products(body, keys)
+    let urls = collection_products(body, names)
         .into_iter()
         .map(String::from)
         .collect();
@@ -430,32 +468,8 @@ fn parse_search_page(body: &str, keys: &[String], page: i64) -> Result<SearchPag
     })
 }
 
-fn collection_slug(key: &str) -> String {
-    let tokens: Vec<_> = key.split_whitespace().collect();
-    let mut words = Vec::new();
-    let mut i = 0;
-    while i < tokens.len() {
-        let start = i;
-        while i < tokens.len()
-            && tokens[i].len() == 1
-            && tokens[i].bytes().all(|c| c.is_ascii_lowercase())
-        {
-            i += 1;
-        }
-        if i - start >= 3 {
-            words.push(tokens[start..i].join(""));
-        } else {
-            words.extend(tokens[start..i].iter().map(|s| s.to_string()));
-        }
-        if i < tokens.len() {
-            words.push(tokens[i].to_string());
-            i += 1;
-        }
-    }
-    words.join("-")
-}
-
-fn collection_products(body: &str, keys: &[String]) -> Vec<Url> {
+fn collection_products(body: &str, names: &[String]) -> Vec<Url> {
+    let keys: BTreeSet<String> = names.iter().map(|name| match_key(name)).collect();
     let document = Html::parse_document(body);
     let selector = Selector::parse("a[href]").expect("static selector");
     document
@@ -468,14 +482,9 @@ fn collection_products(body: &str, keys: &[String]) -> Vec<Url> {
             // Also the slug as it is: a title may really hold a word that looks like a sign or a platform.
             let key = title_key(slug);
             let titles = [strip_suffix(&key)?.to_string(), slug_title(slug)?];
-            keys.iter()
-                .any(|k| {
-                    titles.iter().any(|title| {
-                        k == title
-                            || collection_slug(&join_apostrophes(k))
-                                == collection_slug(&join_apostrophes(title))
-                    })
-                })
+            titles
+                .iter()
+                .any(|title| keys.contains(&match_key(title)))
                 .then_some(url)
         })
         .map(String::from)
@@ -971,6 +980,17 @@ mod tests {
             Some("prince of persia the lost crown complete edition".into())
         );
         assert_eq!(title("Halo PC XBOX LIVE Key GLOBAL"), Some("halo".into()));
+        for name in [
+            "Ghostrunner 2 Brutal Edition (Xbox X|S) Xbox Live Key EUROPE",
+            "Ghostrunner 2 Brutal Edition PC/Xbox One/Xbox Series X|S Key EUROPE",
+        ] {
+            assert_eq!(
+                title(name),
+                Some("ghostrunner 2 brutal edition".into()),
+                "{name}"
+            );
+        }
+        assert_eq!(title("Halo 1 Month Key GLOBAL"), None);
         // A title that is only a platform word stays as it is.
         assert_eq!(title("PC Xbox Live Key"), Some("pc".into()));
     }
@@ -1157,10 +1177,6 @@ mod tests {
             strip_suffix("starfield pc xbox series x s xbox live key global"),
             Some("starfield")
         );
-        assert_eq!(
-            collection_slug("s t a l k e r 2 heart of chornobyl"),
-            "stalker-2-heart-of-chornobyl"
-        );
     }
     #[test]
     fn slugs_with_spelled_out_signs_platforms_and_dropped_apostrophes_match_the_title() {
@@ -1191,10 +1207,36 @@ mod tests {
                 "starfield-shattered-space-dlc-pc-xbox-live-key-global",
                 "starfield shattered space dlc",
             ),
+            (
+                "dayz-livonia-dlc-xbox-one-xbox-live-key-global",
+                "dayz livonia dlc",
+            ),
         ] {
             assert_eq!(slug_title(slug).as_deref(), Some(title), "{slug}");
         }
         assert_eq!(slug_title("starfield-steam-key-global"), None);
+        // 1.6.2: every spelling of the platforms on the shop's product list.
+        for platform in [
+            "xbox-x-s-xbox-live",
+            "xbox-series-s-x-xbox-live",
+            "pc-xbox-series-xbox-live",
+            "xbox-xsx-xbox-series-x-s-xbox-live",
+            "xbox-one-xbox-series-x-s-windows-xbox-live",
+            "pc-xbox-one-xbox-series-x-s",
+            "xbox-one",
+            "xbox-live-xbox-x-s",
+        ] {
+            let slug = format!("ghostrunner-2-brutal-edition-{platform}-key-europe");
+            assert_eq!(
+                slug_title(&slug).as_deref(),
+                Some("ghostrunner 2 brutal edition"),
+                "{slug}"
+            );
+        }
+        assert_eq!(
+            slug_title("mortal-kombat-x-xbox-one-xbox-live-key-global").as_deref(),
+            Some("mortal kombat x")
+        );
         let html = [
             "tony-hawkstm-pro-skatertm-3-4-pc-xbox-live-key-europe",
             "tony-hawkstm-pro-skatertm-3-4-windows-xbox-series-x-s-xbox-live-key-global",
@@ -1208,6 +1250,27 @@ mod tests {
         assert_eq!(found(&title_key("Tony Hawk's Pro Skater 3 + 4")), 2);
         assert_eq!(found(&title_key("Don't Starve")), 1);
         assert_eq!(found("tony hawk"), 0);
+        // 1.6.2: the catalog and the shop write the number differently.
+        let html = r#"<a href="/de/xbox-ghostrunner-2-brutal-edition-xbox-x-s-xbox-live-key-europe">x</a>
+            <a href="/de/xbox-ghostrunner-2-xbox-x-s-xbox-live-key-europe">x</a>"#;
+        for (name, slug) in [
+            (
+                "Ghostrunner II: Brutal Edition",
+                "xbox-ghostrunner-2-brutal-edition-xbox-x-s-xbox-live-key-europe",
+            ),
+            (
+                "Ghostrunner II",
+                "xbox-ghostrunner-2-xbox-x-s-xbox-live-key-europe",
+            ),
+        ] {
+            let urls = collection_products(html, &[name.into()]);
+            assert_eq!(urls.len(), 1, "{name}");
+            assert!(urls[0].path().ends_with(slug), "{name}");
+        }
+        assert_eq!(
+            search_text("Fallout 4: GOTY Edition"),
+            "fallout 4 game of the year edition"
+        );
     }
     #[test]
     fn offers_on_sale_without_a_readable_price_are_a_source_error() {
