@@ -47,6 +47,6 @@ export function useOffersView(id: string, onBadge?: (id: string, badge: PriceBad
     [path],
   );
   const refetch = useCallback(() => setReload(n => n + 1), []);
-  return { view, error, busy, write, refetch };
+  return { view, error, busy, write, refetch, /** Counts the changes and reads asked for here. */ revision: reload };
 }
 export type OffersState = ReturnType<typeof useOffersView>;

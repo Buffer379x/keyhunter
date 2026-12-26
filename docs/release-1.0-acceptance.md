@@ -56,7 +56,7 @@ Dein Produktiv-Container heißt `KeyHunter`, so legt ihn das Template an. Docker
 
 Dieser Schritt ruft die Shops einmalig ab (wie im Normalbetrieb).
 
-- [ ] **Einstellungen → Key-Shops**: Eneba ist **Aktiv**. Öffne ein vorgemerktes Spiel und wähle im Menü **Jetzt prüfen**. Erwartet: Die Meldung „Angebotssuche angefragt.“ erscheint unten rechts.
+- [ ] **Einstellungen → Key-Shops**: Eneba ist **Aktiv**. Öffne ein vorgemerktes Spiel und wähle unter dem Kopf **Jetzt prüfen** (bis 1.6.2 im Menü **…**). Erwartet: Unten rechts steht, wie viele Abfragen jetzt ganz vorne stehen.
 - [ ] **Einstellungen → Abrufstatus**. Erwartet: Der Zähler „Abrufe heute“ steigt, in der Liste der letzten Abrufe erscheint ein Eintrag; nach einigen Minuten zeigt das Spiel Angebote (Tab **Angebote**) oder den Status „Kein Angebot“.
 - [ ] **Einstellungen → Log**. Erwartet: Keine Fehlerzeilen für Shop-Abrufe außer „nicht gefunden“-Fällen.
 

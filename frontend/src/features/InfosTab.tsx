@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import type { WishlistItem } from '../api';
 import { Button, ConfirmDialog, Help, Icon, IconButton, Inset, Label, Notice, Panel, PanelHead, Pill, Reg } from '../components';
 import { itemName, platformName } from './catalog-ui';
+import { askForCheck } from './check-now';
 import LinkReview from './LinkReview';
 import type { Assigned, Link } from './offers-model';
 import { everyText, trendText } from './offers-model';
@@ -43,7 +44,7 @@ export const reviewLinks = (links: Link[]) => links.filter(link => link.review !
 
 /** Zuordnungen tab (until 1.0 "Infos"): the shop product mappings with their review. The facts about the game have their own tab "Info" since 1.6.0. */
 export default function InfosTab({ item, state }: { item: WishlistItem; state: OffersState }) {
-  const { view, busy, write, error } = state;
+  const { view, busy, write, error, refetch } = state;
   const [url, setUrl] = useState('');
   const [check, setCheck] = useState<{ url: string; result: Check } | null>(null);
   // The warning comes before the add: a moment after typing or pasting, the address is checked against the list.
@@ -84,6 +85,11 @@ export default function InfosTab({ item, state }: { item: WishlistItem; state: O
   async function confirm(link: Link) {
     if (await write(`/${link.id}`, 'PUT', { decision: 'confirmed', manual: !link.can_confirm }, 'Zuordnung bestätigt.')) setReviewing(null);
   }
+  async function checkNow() {
+    const done = await askForCheck(item.id);
+    if (done) refetch();
+    return done;
+  }
   const links = view?.links.filter(link => link.review !== 'rejected' && link.enabled) ?? [];
   const rejected = view?.links.filter(link => link.review === 'rejected' && link.enabled) ?? [];
   const ordered = [...links].sort((a, b) => Number(needsReview(b)) - Number(needsReview(a)) || a.id - b.id);
@@ -110,7 +116,15 @@ export default function InfosTab({ item, state }: { item: WishlistItem; state: O
         </p>
         {deleting && error && <Notice error>{error}</Notice>}
       </ConfirmDialog>
-      <LinkReview link={reviewLink} game={itemName(item)} busy={busy} error={error} onClose={() => setReviewing(null)} onConfirm={link => void confirm(link)} />
+      <LinkReview
+        link={reviewLink}
+        game={itemName(item)}
+        busy={busy}
+        error={error}
+        onClose={() => setReviewing(null)}
+        onConfirm={link => void confirm(link)}
+        onCheck={checkNow}
+      />
       <Panel aria-labelledby="match-title">
         <PanelHead>
           <Label id="match-title">Produktzuordnungen</Label>
@@ -161,7 +175,7 @@ export default function InfosTab({ item, state }: { item: WishlistItem; state: O
                             ? 'Shop-Daten passen nicht automatisch zum Spiel'
                             : link.mode === 'browser'
                               ? 'Übernahme aus dem Browser ausstehend'
-                              : 'Produktdaten werden abgerufen'}
+                              : 'Produktdaten folgen mit der nächsten Prüfung'}
                     </span>
                     {link.product?.activation_from_title && (
                       <span className="muted" title="KeyHunter leitet die Aktivierung aus der Region im Produktnamen ab.">

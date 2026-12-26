@@ -1,14 +1,16 @@
 //! The fetch status page: queue, budget, pauses, history and the jobs that come next.
 
 use super::{
-    ITEM, JOBS, Kind, PAUSED_AT, REQUEST_WINDOW, RUN_RETENTION,
+    ITEM, JOBS, PAUSED_AT, REQUEST_WINDOW, RUN_RETENTION,
     budget::{daily_budget, daily_limit, default_budget, demand, pace_gap},
-    bypass, class, fourth_turn, queued, waiting,
+    bypass,
+    forecast::upcoming,
+    queued, waiting,
 };
 use crate::extract::ApiJson;
 use crate::{
     ApiResult, DAY, Shared,
-    eventlog::{self, Area, GAME_NAME, Level},
+    eventlog::{self, Area, Level},
     now,
     shops::Shop,
 };
@@ -271,7 +273,7 @@ struct Run {
 const RUNS: &str = "FROM job_run r LEFT JOIN offer_link l ON l.id=r.link_id
     LEFT JOIN wishlist_item w ON w.id=COALESCE(r.wish_id,l.wish_id) LEFT JOIN game g ON g.id=w.game_id
     LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id";
-/// Columns of [`Run`]; the game name is [`GAME_NAME`].
+/// Columns of [`Run`]; the game name is [`eventlog::GAME_NAME`].
 const RUN_COLUMNS: &str = "r.id,r.source,r.kind,r.wish_id,r.link_id,
     COALESCE(json_extract(c.payload,'$.name'),g.manual_title) AS game,json_extract(l.latest,'$.region') AS region,
     r.started_at,r.duration_ms,r.outcome,r.detail,r.previous,r.via";
@@ -322,132 +324,6 @@ pub(crate) async fn runs(
     Ok(Json(
         json!({"runs": runs, "total": total, "page": page, "per_page": per_page}),
     ))
-}
-
-/// Length of the queue preview of the status page.
-pub(super) const UPCOMING: usize = 5;
-/// Jobs per shop the preview considers.
-const UPCOMING_CANDIDATES: i64 = 200;
-
-#[derive(FromRow)]
-struct Queued {
-    id: i64,
-    source: String,
-    link_id: Option<i64>,
-    wish_id: Option<String>,
-    search_page: i64,
-    due: i64,
-    requested: bool,
-    class: i64,
-    bypass: bool,
-    game: Option<String>,
-    region: Option<String>,
-}
-
-/// Candidates of [`upcoming`]: `?1` shop, `?2` now, `?3` now - REQUEST_WINDOW, `?4` paused, `?5` paced until, `?6` limit.
-pub(super) fn upcoming_sql() -> String {
-    format!(
-            "SELECT j.id,j.source,j.link_id,j.wish_id,j.search_page,j.due,j.requested_at>?3 AS requested,
-            {} AS class,{} AS bypass,{GAME_NAME} AS game,json_extract(l.latest,'$.region') AS region
-            FROM shop_job j LEFT JOIN offer_link l ON l.id=j.link_id {ITEM}
-            LEFT JOIN game g ON g.id=t.game_id LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id
-            WHERE j.source=?1 AND j.lease_until<=?2 AND (NOT ?4 OR {}) AND {}
-            ORDER BY MAX(j.due,CASE WHEN {} THEN 0 ELSE ?5 END),class,j.due,j.id LIMIT ?6",
-            class("?3"),
-            bypass("?3"),
-            bypass("?3"),
-            queued(),
-            bypass("?3")
-    )
-}
-
-/// The next [`UPCOMING`] jobs over all active shops, a best estimate: each shop's worker is replayed with the
-/// claim rules (claimable jobs, class order with every fourth job for classes 2 to 5 in turn, retry pause, pacing
-/// after each paced job and the daily budget). Running jobs are left out; while the automatic checks are
-/// paused only direct user actions remain. `due_at` is the estimated start.
-pub(super) async fn upcoming(pool: &SqlitePool, t: i64, paused: bool) -> sqlx::Result<Vec<Value>> {
-    let mut picks = Vec::new();
-    let registry = crate::shops::custom::Registry::load(pool).await?;
-    for shop in registry.all().filter(|shop| shop.is_server()) {
-        let state: Option<(i64, i64, i64, i64, Option<i64>)> = sqlx::query_as(
-            "SELECT p.paced_until,p.retry_at,p.budget_day,p.jobs_today,s.daily_jobs
-            FROM shop_state p JOIN source_settings s ON s.id=p.source WHERE p.source=? AND s.enabled AND s.configured",
-        )
-        .bind(shop.id())
-        .fetch_optional(pool)
-        .await?;
-        let Some((mut paced, retry_at, budget_day, jobs_today, setting)) = state else {
-            continue;
-        };
-        let mut pending: Vec<Queued> = sqlx::query_as(AssertSqlSafe(upcoming_sql()))
-            .bind(shop.id())
-            .bind(t)
-            .bind(t - REQUEST_WINDOW)
-            .bind(paused)
-            .bind(paced)
-            .bind(UPCOMING_CANDIDATES)
-            .fetch_all(pool)
-            .await?;
-        let limit = daily_limit(setting);
-        let mut day = t / DAY;
-        let mut used = if budget_day == day { jobs_today } else { 0 };
-        let mut clock = t.max(retry_at);
-        for seq in 0..UPCOMING {
-            let ready = |job: &Queued| {
-                if job.bypass {
-                    job.due
-                } else {
-                    job.due.max(paced)
-                }
-            };
-            let Some(first) = pending.iter().map(ready).min() else {
-                break;
-            };
-            let mut at = first.max(clock);
-            if at / DAY != day {
-                day = at / DAY;
-                used = 0;
-            }
-            if used >= limit {
-                day += 1;
-                at = at.max(day * DAY);
-                used = 0;
-            }
-            let turn = fourth_turn(used);
-            let rank = |job: &Queued| match (job.class, turn) {
-                (0, _) => (0, false),
-                (class, Some(turn)) => (1 + i64::from(class < 2), class != turn),
-                (class, None) => (class, false),
-            };
-            let Some(next) = (0..pending.len())
-                .filter(|&i| ready(&pending[i]) <= at)
-                .min_by_key(|&i| (rank(&pending[i]), pending[i].due, pending[i].id))
-            else {
-                break;
-            };
-            let job = pending.swap_remove(next);
-            used += 1;
-            if !job.bypass {
-                paced = at + pace_gap(at, limit - used);
-            }
-            clock = at;
-            picks.push((at, seq, job));
-        }
-    }
-    picks.sort_by_key(|(at, seq, job)| (*at, *seq, job.class, job.due, job.id));
-    Ok(picks
-        .into_iter()
-        .take(UPCOMING)
-        .map(|(at, _, job)| {
-            let kind = Kind::of(job.link_id, job.wish_id.as_deref());
-            json!({
-                "source": job.source, "kind": kind.id(), "wish_id": job.wish_id, "link_id": job.link_id,
-                "game": job.game, "region": job.region,
-                "search_page": (kind == Kind::Search).then_some(job.search_page),
-                "due_at": at, "requested": job.requested,
-            })
-        })
-        .collect())
 }
 
 #[cfg(test)]
@@ -549,101 +425,5 @@ mod tests {
             .await
             .unwrap();
         assert!(budget_status(&pool, Shop::Eneba, t).await.unwrap()["next_at"].is_null());
-    }
-
-    fn links_and_starts(next: &[Value]) -> Vec<(i64, i64)> {
-        next.iter()
-            .map(|e| {
-                (
-                    e["link_id"].as_i64().unwrap(),
-                    e["due_at"].as_i64().unwrap(),
-                )
-            })
-            .collect()
-    }
-
-    #[tokio::test]
-    async fn upcoming_jobs_follow_the_claim_order_and_the_pace() {
-        let pool = empty_queue().await;
-        let t = now();
-        let old = add_link(&pool, "w", 0, t - 10).await;
-        let future = add_link(&pool, "w", 1, t + 3600).await;
-        let requested = add_link(&pool, "w", 2, t - 5).await;
-        sqlx::query("UPDATE shop_job SET requested_at=? WHERE link_id=?")
-            .bind(t)
-            .bind(requested)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let next = upcoming(&pool, t, false).await.unwrap();
-        // The requested refresh (class 0) goes before the older due job; the future job waits for its time.
-        assert_eq!(
-            links_and_starts(&next),
-            [(requested, t), (old, t), (future, t + 3600)]
-        );
-        assert_eq!(next[0]["requested"], true);
-        assert_eq!(next[1]["requested"], false);
-        assert_eq!(next[0]["game"], "w");
-        assert_eq!(next[0]["kind"], "product");
-        assert_eq!(next[0]["source"], "eneba");
-        assert!(next[0]["search_page"].is_null());
-        // Five at most; paced jobs follow each other at the pace gap, the requested one does not count.
-        for n in 3..10 {
-            add_link(&pool, "w", n, t - 100).await;
-        }
-        let next = upcoming(&pool, t, false).await.unwrap();
-        assert_eq!(next.len(), 5);
-        assert_eq!(next[0]["link_id"], requested);
-        let limit = daily_limit(None);
-        let second = t + pace_gap(t, limit - 2);
-        assert_eq!(next[1]["due_at"], t);
-        assert_eq!(next[2]["due_at"], second);
-        assert_eq!(next[3]["due_at"], second + pace_gap(second, limit - 3));
-    }
-
-    #[tokio::test]
-    async fn upcoming_jobs_leave_out_owned_rejected_running_and_switched_off_shops() {
-        let pool = empty_queue().await;
-        let t = now();
-        add_item(&pool, "owned", "owned").await;
-        let kept = add_link(&pool, "w", 0, t - 10).await;
-        add_link(&pool, "owned", 1, t - 10).await;
-        let rejected = add_link(&pool, "w", 2, t - 10).await;
-        sqlx::query("UPDATE offer_link SET review='rejected' WHERE id=?")
-            .bind(rejected)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let running = add_link(&pool, "w", 3, t - 10).await;
-        sqlx::query("UPDATE shop_job SET lease_until=? WHERE link_id=?")
-            .bind(t + 60)
-            .bind(running)
-            .execute(&pool)
-            .await
-            .unwrap();
-        // Driffle is switched off in a fresh database.
-        let off: i64 = sqlx::query_scalar("INSERT INTO offer_link(wish_id,source,url) VALUES('w','driffle','https://driffle.com/de/x-xbox-live-digital-key-p1') RETURNING id")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        sqlx::query("INSERT INTO shop_job(source,link_id,due) VALUES('driffle',?,?)")
-            .bind(off)
-            .bind(t - 10)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let next = upcoming(&pool, t, false).await.unwrap();
-        assert_eq!(links_and_starts(&next), [(kept, t)]);
-        // Paused: only direct user actions remain.
-        assert!(upcoming(&pool, t, true).await.unwrap().is_empty());
-        sqlx::query("UPDATE shop_job SET requested_at=? WHERE link_id=?")
-            .bind(t)
-            .bind(kept)
-            .execute(&pool)
-            .await
-            .unwrap();
-        let next = upcoming(&pool, t, true).await.unwrap();
-        assert_eq!(links_and_starts(&next), [(kept, t)]);
-        assert_eq!(next[0]["requested"], true);
     }
 }

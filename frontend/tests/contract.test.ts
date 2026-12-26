@@ -27,6 +27,8 @@ const SNAPSHOTS: Record<string, Source[]> = {
   // The path of this call is a variable, and the price tab and the history tab read it.
   offers: [{ type: ['src/features/offers-model.ts', 'OffersView'] }],
   'fetch-status': [{ call: '/status/fetch' }],
+  // When the shops are asked about a game next (1.6.3).
+  checks: [{ type: ['src/features/check-plan.ts', 'CheckPlan'] }],
   counts: [{ call: '/counts' }],
   // The page "Prüfen" (1.6.1).
   reviews: [{ call: '/reviews' }],

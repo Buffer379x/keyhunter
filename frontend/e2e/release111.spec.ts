@@ -114,12 +114,14 @@ test('CODE-07: polling keeps its requests and its pace; fast only while a fetch 
     'GET /wishlist/{id}/alert': 1,
     'GET /wishlist/{id}/offers': 1,
     'GET /radar': 1, // 1.4.0: the price outlook of this game (`?id=`)
+    'GET /wishlist/{id}/checks': 1, // 1.6.3: when its next check runs
   });
   await advance(page, tracker, 300_000, 10_000);
   // The radar twice: the navigation's and the outlook's, each every five minutes.
   expect(tracker.take(), 'game, 5 minutes').toEqual({
     'GET /wishlist/price-badges': 5,
     'GET /wishlist/{id}/offers': 5,
+    'GET /wishlist/{id}/checks': 5,
     'GET /status/fetch': 5,
     'GET /radar': 2,
   });
@@ -127,14 +129,24 @@ test('CODE-07: polling keeps its requests and its pace; fast only while a fetch 
   // The owner asked for a check ("Jetzt prüfen", a new wish): the next read says so, then every 3 s until it is done.
   refreshing = true;
   await advance(page, tracker, 60_000, 10_000);
-  expect(tracker.take(), 'until the refresh shows').toEqual({ 'GET /wishlist/price-badges': 1, 'GET /wishlist/{id}/offers': 1, 'GET /status/fetch': 1 });
+  expect(tracker.take(), 'until the refresh shows').toEqual({
+    'GET /wishlist/price-badges': 1,
+    'GET /wishlist/{id}/offers': 1,
+    'GET /wishlist/{id}/checks': 1,
+    'GET /status/fetch': 1,
+  });
   await advance(page, tracker, 15_000, 1000);
   expect(tracker.take(), 'while refreshing').toEqual({ 'GET /wishlist/price-badges': 5, 'GET /wishlist/{id}/offers': 5 });
   refreshing = false;
   await advance(page, tracker, 3000, 1000);
   expect(tracker.take(), 'the read that ends it').toEqual({ 'GET /wishlist/price-badges': 1, 'GET /wishlist/{id}/offers': 1 });
   await advance(page, tracker, 120_000, 10_000);
-  expect(tracker.take(), 'after the refresh').toEqual({ 'GET /wishlist/price-badges': 2, 'GET /wishlist/{id}/offers': 2, 'GET /status/fetch': 2 });
+  expect(tracker.take(), 'after the refresh').toEqual({
+    'GET /wishlist/price-badges': 2,
+    'GET /wishlist/{id}/offers': 2,
+    'GET /wishlist/{id}/checks': 2,
+    'GET /status/fetch': 2,
+  });
 
   // Back to the list: only the badges are read again, then once a minute.
   await page.goBack();

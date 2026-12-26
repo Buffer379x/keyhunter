@@ -218,6 +218,8 @@ async function mockPrices(page: Page) {
   const ids: string[] = [];
   await page.route('**/api/v1/wishlist/*/offers', r => (r.request().method() === 'GET' ? r.fulfill({ json: offers }) : r.continue()));
   await page.route(/\/api\/v1\/wishlist\/price-badges(\?.*)?$/, r => r.fulfill({ json: Object.fromEntries(ids.map(id => [id, badge])) }));
+  // 1.6.3: when the next check of the game runs.
+  await page.route('**/api/v1/wishlist/*/checks', r => r.fulfill({ json: checkPlan }));
   await page.route('**/api/v1/wishlist', async r => {
     if (r.request().method() !== 'GET') return r.continue();
     const rows = await (await r.fetch()).json();
@@ -233,6 +235,15 @@ async function mockPrices(page: Page) {
   await page.route('**/api/v1/status/fetch', r => r.fulfill({ json: fetchStatus }));
   await page.route('**/api/v1/status/fetch/runs?*', r => r.fulfill({ json: runPage }));
 }
+
+/** The plan of the game's checks (1.6.3): one price in 12 minutes and the weekly search. */
+const checkPlan = {
+  now,
+  checks: [
+    { id: 1, source: 'eneba', name: 'Eneba', kind: 'product', link_id: 1, region: 'Turkey', at: now + 720, checked_at: now - 7200 },
+    { id: 2, source: 'eneba', name: 'Eneba', kind: 'search', link_id: null, region: null, at: now + 5 * 86_400, checked_at: now - 2 * 86_400 },
+  ].map(check => ({ ...check, running: false, requested: false, hold: null, waits: null, last_error: null })),
+};
 
 /** Signs in, makes sure exactly Forza Horizon 5 is on the wishlist and returns its id. */
 async function prepare(page: Page): Promise<string> {
