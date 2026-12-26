@@ -658,13 +658,15 @@
                             }
                           }
                         },
-                        "kind": "object"
+                        "kind": "object",
+                        "nullable": true
                       }
                     },
                     "estimate_cents": {
                       "required": true,
                       "shape": {
                         "kind": "scalar",
+                        "nullable": true,
                         "types": [
                           "number"
                         ]

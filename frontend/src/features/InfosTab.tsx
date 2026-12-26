@@ -27,7 +27,7 @@ const needsReview = (link: Link) => link.review !== 'confirmed' || !!link.rename
 const doubled = (link: Link) => (link.assigned_elsewhere?.length ?? 0) > 0;
 const stateNames: Record<string, string> = { owned: 'Bibliothek', preview: 'Vorschau' };
 /** „Forza Horizon 5“ (Xbox One, Bibliothek): the platform and the list only where they are not the usual wish. */
-function assignedNames(list: Assigned[], platformId: number) {
+export function assignedNames(list: Assigned[], platformId: number) {
   return list
     .map(entry => {
       const extra = [entry.platform_id !== platformId && platformName(entry.platform_id), stateNames[entry.state]].filter(Boolean).join(', ');

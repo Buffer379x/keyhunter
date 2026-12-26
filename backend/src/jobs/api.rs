@@ -19,6 +19,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, FromRow, SqlitePool};
+use std::collections::BTreeMap;
 
 /// Budget part of the fetch status of one shop.
 pub(super) async fn budget_status(
@@ -140,6 +141,44 @@ pub(super) async fn backlog(
     .await
 }
 
+/// This many products in a row without a readable price make a shop suspicious (1.6.1).
+const UNREADABLE_FROM: i64 = 3;
+
+/// Shops that answer, but whose pages give no readable price any more (1.6.1): usually the shop changed its page format.
+/// Counted are the products read since the last readable price of the shop that had a price before: a single product
+/// between readable ones never warns, a sold-out one says nothing either way. Ends with the first readable price.
+async fn unreadable(pool: &SqlitePool, t: i64) -> sqlx::Result<BTreeMap<String, Value>> {
+    // A product with a price in its history, and not set aside.
+    const PRICED: &str = "l.review!='rejected' AND EXISTS(SELECT 1 FROM price_observation o WHERE o.link_id=l.id AND o.stock_cents IS NOT NULL)";
+    let rows: Vec<(String, i64)> = sqlx::query_as(AssertSqlSafe(format!(
+        "WITH run AS (SELECT id,source,link_id,outcome,detail FROM job_run WHERE kind='product' AND via IS NULL AND started_at>=?),
+        last AS (SELECT source,MAX(id) AS id FROM run WHERE outcome='ok' AND detail LIKE '% ct' GROUP BY source)
+        SELECT r.source,COUNT(DISTINCT r.link_id) FROM run r JOIN offer_link l ON l.id=r.link_id LEFT JOIN last ON last.source=r.source
+        WHERE r.id>COALESCE(last.id,0) AND (r.outcome='invalid_response' OR (r.outcome='ok' AND r.detail='unknown')) AND {PRICED}
+        GROUP BY r.source HAVING COUNT(DISTINCT r.link_id)>1"
+    )))
+    .bind(t - RUN_RETENTION)
+    .fetch_all(pool)
+    .await?;
+    let mut found = BTreeMap::new();
+    for (source, affected) in rows {
+        let (products, since): (i64, Option<i64>) = sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT COUNT(*),MAX((SELECT MAX(o.observed_at) FROM price_observation o WHERE o.link_id=l.id AND o.stock_cents IS NOT NULL))
+            FROM offer_link l WHERE l.source=? AND {PRICED}"
+        )))
+        .bind(&source)
+        .fetch_one(pool)
+        .await?;
+        if affected >= UNREADABLE_FROM.min(products) {
+            found.insert(
+                source,
+                json!({"affected": affected, "products": products, "since": since}),
+            );
+        }
+    }
+    Ok(found)
+}
+
 /// GET /api/v1/status/fetch: queue, budget, pauses and recent runs per shop.
 pub(crate) async fn status(State(state): State<Shared>) -> ApiResult<Json<Value>> {
     let t = now();
@@ -151,6 +190,7 @@ pub(crate) async fn status(State(state): State<Shared>) -> ApiResult<Json<Value>
     .fetch_all(&state.pool)
     .await?;
     let registry = crate::shops::custom::Registry::load(&state.pool).await?;
+    let mut unreadable = unreadable(&state.pool, t).await?;
     let mut shops = Vec::new();
     for (source, enabled, last_success, last_error, retry_at) in rows {
         let Some(shop) = registry.get(&source) else {
@@ -179,6 +219,8 @@ pub(crate) async fn status(State(state): State<Shared>) -> ApiResult<Json<Value>
             "oldest_due_at": oldest,
             "next_due_at": next_due,
             "worker_seen_at": state.heartbeat.last(shop),
+            // Since the last readable price of the shop; null while its prices can be read.
+            "unreadable": unreadable.remove(shop.id()).filter(|_| enabled),
         }));
     }
     let runs: Vec<Run> = sqlx::query_as(AssertSqlSafe(format!(

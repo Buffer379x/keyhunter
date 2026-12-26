@@ -9,7 +9,7 @@ use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, FromRow, SqlitePool};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const BAD_URL: ApiError = ApiError(
     StatusCode::BAD_REQUEST,
@@ -81,6 +81,18 @@ impl Wish {
             platform_id,
             manual_title,
             payload,
+        }
+    }
+
+    pub(crate) fn platform_id(&self) -> i64 {
+        self.platform_id
+    }
+
+    /// Name and cover of the game, for the page "Prüfen" (1.6.1).
+    pub(crate) fn title(&self) -> (String, Option<String>) {
+        match self.game() {
+            Some(game) => (game.name, game.cover_url),
+            None => (self.manual_title.clone().unwrap_or_default(), None),
         }
     }
 
@@ -208,34 +220,63 @@ pub(crate) async fn peers<'e>(
     executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
     wish: &Wish,
 ) -> sqlx::Result<Vec<Peer>> {
-    let Some(game) = wish.game() else {
-        return Ok(vec![]);
-    };
-    let keys = name_keys(&game);
+    Ok(peers_of(executor, &[wish]).await?.pop().unwrap_or_default())
+}
+
+/// [`peers`] of many wishes, in their order, with one read of the catalog (1.6.1).
+pub(crate) async fn peers_of<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
+    wishes: &[&Wish],
+) -> sqlx::Result<Vec<Vec<Peer>>> {
+    let games: Vec<Option<(i64, Vec<String>)>> = wishes
+        .iter()
+        .map(|wish| wish.game().map(|game| (game.igdb_id, name_keys(&game))))
+        .collect();
     // A cheap prefilter on the longest ASCII word of the name (SQLite's lower() folds ASCII only).
-    let word = keys[0]
-        .split(' ')
-        .filter(|w| w.is_ascii())
-        .max_by_key(|w| w.len())
-        .unwrap_or_default()
-        .to_string();
+    let words: BTreeSet<&str> = games
+        .iter()
+        .flatten()
+        .map(|(_, keys)| {
+            keys[0]
+                .split(' ')
+                .filter(|w| w.is_ascii())
+                .max_by_key(|w| w.len())
+                .unwrap_or_default()
+        })
+        .collect();
+    if words.is_empty() {
+        return Ok(wishes.iter().map(|_| vec![]).collect());
+    }
     let rows: Vec<String> = sqlx::query_scalar(
-        "SELECT payload FROM catalog_game WHERE igdb_id!=? AND instr(lower(json_extract(payload,'$.name')),?)>0",
+        "SELECT payload FROM catalog_game WHERE EXISTS(SELECT 1 FROM json_each(?) w WHERE instr(lower(json_extract(payload,'$.name')),w.value)>0)",
     )
-    .bind(game.igdb_id)
-    .bind(word)
+    .bind(serde_json::to_string(&words).unwrap_or_default())
     .fetch_all(executor)
     .await?;
-    Ok(rows
+    let others: Vec<_> = rows
         .iter()
         .filter_map(|raw| serde_json::from_str::<crate::catalog::provider::CatalogGame>(raw).ok())
         .filter(|other| other.selection_allowed())
-        .map(|other| Peer {
-            keys: name_keys(&other),
-            year: other.first_release_date.map(year),
-            platforms: other.platforms.iter().map(|p| p.id).collect(),
+        .map(|other| (other.igdb_id, name_keys(&other), other))
+        .collect();
+    Ok(games
+        .iter()
+        .map(|game| {
+            let Some((id, keys)) = game else {
+                return vec![];
+            };
+            others
+                .iter()
+                .filter(|(other, names, _)| {
+                    other != id && names.iter().any(|name| keys.contains(name))
+                })
+                .map(|(_, names, other)| Peer {
+                    keys: names.clone(),
+                    year: other.first_release_date.map(year),
+                    platforms: other.platforms.iter().map(|p| p.id).collect(),
+                })
+                .collect()
         })
-        .filter(|peer| peer.keys.iter().any(|key| keys.contains(key)))
         .collect())
 }
 
@@ -310,6 +351,12 @@ impl Link {
     /// The shop page of the offer.
     pub(crate) fn url(&self) -> &str {
         &self.url
+    }
+    /// The confirmed title, when the shop shows another one for the product since.
+    pub(crate) fn renamed(&self, product: &Product) -> Option<&str> {
+        self.confirmed_name
+            .as_deref()
+            .filter(|name| self.review == "confirmed" && *name != product.name)
     }
     pub(crate) fn product(&self) -> Option<Product> {
         serde_json::from_str(self.latest.as_deref()?).ok()
@@ -658,8 +705,7 @@ pub(crate) async fn list(
             // any region, and whether that region can be bought for the target country.
             "data_state":pricing::data_state(&link, product.as_ref(), t),"current":anywhere.eligible(),"fits_target":verdict.fits_target(),
             // A confirmed product the shop renamed since: the price counts, the title is worth a look.
-            "renamed": product.as_ref().filter(|p| link.review == "confirmed" && link.confirmed_name.as_ref().is_some_and(|name| *name != p.name))
-                .map(|p| json!({"from":link.confirmed_name,"to":p.name})),
+            "renamed": product.as_ref().and_then(|p| link.renamed(p).map(|from| json!({"from":from,"to":p.name}))),
             "product": product.as_ref().map(|p| json!({"name":p.name,"region":p.region,
                 "market":p.purchase_country,"activation":p.activation(&target),"availability":p.availability,"activation_from_title":p.activation_from_title})),
             "quotes":quotes}));
@@ -758,6 +804,18 @@ pub(crate) struct Assigned {
     source: String,
     #[serde(skip)]
     url: String,
+}
+
+impl Assigned {
+    pub(crate) fn key(&self) -> String {
+        product_key(&self.source, &self.url)
+    }
+    pub(crate) fn of(&self, wish: &str) -> bool {
+        self.wish_id == wish
+    }
+    pub(crate) fn same_wish(&self, other: &Self) -> bool {
+        self.wish_id == other.wish_id
+    }
 }
 
 /// The product behind a link: Driffle keeps its product id ("…-p9896327") when it renames the slug, so the id counts.

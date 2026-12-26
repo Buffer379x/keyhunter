@@ -95,7 +95,7 @@ fn decode(row: SqliteRow) -> ApiResult<WishlistItem> {
 }
 
 /// GET /api/v1/counts: the numbers of the navigation (CODE-08), the same rows the wishlist, cart, library and
-/// alert lists show (enabled alerts only), without building those lists.
+/// alert lists show (enabled alerts only), without building those lists, and the open mappings of the page "Prüfen".
 pub(crate) async fn counts(State(state): State<Shared>) -> ApiResult<Json<serde_json::Value>> {
     let (wishlist, cart, library, alerts): (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT COUNT(*) FROM wishlist_item WHERE state='wished'),
@@ -105,9 +105,10 @@ pub(crate) async fn counts(State(state): State<Shared>) -> ApiResult<Json<serde_
     )
     .fetch_one(&state.pool)
     .await?;
-    Ok(Json(
-        serde_json::json!({"wishlist": wishlist, "cart": cart, "library": library, "alerts": alerts}),
-    ))
+    let reviews = crate::reviews::count(&state.pool).await?;
+    Ok(Json(serde_json::json!({
+        "wishlist": wishlist, "cart": cart, "library": library, "alerts": alerts, "reviews": reviews,
+    })))
 }
 
 pub(crate) async fn list(State(state): State<Shared>) -> ApiResult<Json<Vec<WishlistItem>>> {

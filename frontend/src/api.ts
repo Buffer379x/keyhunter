@@ -274,6 +274,11 @@ export interface FetchShopStatus {
   oldest_due_at: number | null;
   next_due_at: number | null;
   worker_seen_at: number | null;
+  /**
+   * The shop answers, but its pages give no readable price (1.6.1): products affected, products that had a price before, and
+   * when a price was last read. Null while prices can be read.
+   */
+  unreadable?: { affected: number; products: number; since: number | null } | null;
 }
 /** One row of the job log: kind is 'product' | 'search' | 'discovery', outcome is 'ok' or an error code (network, not_found, rate_limited, access_denied, invalid_response). */
 interface FetchRun {

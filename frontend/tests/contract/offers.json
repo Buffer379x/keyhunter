@@ -194,7 +194,45 @@
                 "required": true,
                 "shape": {
                   "items": {
-                    "kind": "unknown"
+                    "fields": {
+                      "name": {
+                        "required": true,
+                        "shape": {
+                          "kind": "scalar",
+                          "types": [
+                            "string"
+                          ]
+                        }
+                      },
+                      "platform_id": {
+                        "required": true,
+                        "shape": {
+                          "kind": "scalar",
+                          "types": [
+                            "number"
+                          ]
+                        }
+                      },
+                      "state": {
+                        "required": true,
+                        "shape": {
+                          "kind": "scalar",
+                          "types": [
+                            "string"
+                          ]
+                        }
+                      },
+                      "wish_id": {
+                        "required": true,
+                        "shape": {
+                          "kind": "scalar",
+                          "types": [
+                            "string"
+                          ]
+                        }
+                      }
+                    },
+                    "kind": "object"
                   },
                   "kind": "array"
                 }

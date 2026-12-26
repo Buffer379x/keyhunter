@@ -26,6 +26,7 @@ test('the settings are tabs behind the symbol button below the fetch status; bot
     /Warenkorb/,
     /Bibliothek/,
     /Preisalarme/,
+    /Prüfen/,
   ]);
   await expect(sidebar.getByRole('button', { name: 'Abmelden', exact: true })).toBeVisible();
   const settings = settingsButton(page);

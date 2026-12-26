@@ -18,6 +18,7 @@ mod offers;
 mod price_badges;
 mod pricing;
 mod radar;
+mod reviews;
 mod settings;
 mod shops;
 mod tags;
@@ -401,6 +402,7 @@ fn protected_api(state: &Shared) -> Router<Shared> {
         .route("/sessions", delete(auth::logout_everywhere))
         .route("/me", get(auth::me))
         .route("/counts", get(wishlist::counts))
+        .route("/reviews", get(reviews::list))
         .route("/catalog/search", get(catalog::search))
         .route("/catalog/games/{id}", get(catalog::game_detail))
         .route(

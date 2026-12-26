@@ -626,7 +626,7 @@ async fn execute(
             Ok(wish) => {
                 let keys = wish.keys();
                 let known:Vec<String> = sqlx::query_scalar("SELECT url FROM shop_candidate WHERE source=? AND title_key IN (SELECT value FROM json_each(?))")
-                    .bind(shop.id()).bind(serde_json::to_string(&keys)?).fetch_all(pool).await?;
+                    .bind(shop.id()).bind(serde_json::to_string(&shop.candidate_keys(keys.clone()))?).fetch_all(pool).await?;
                 let country = offers::target(pool).await.unwrap_or_default();
                 shop.search_page(&keys, &known, job.search_page, &country)
                     .await

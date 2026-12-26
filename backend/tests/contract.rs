@@ -280,7 +280,7 @@ async fn fixture() -> (tempfile::TempDir, Api, [String; 2]) {
         product("p1", 1250),
     )
     .await;
-    link(
+    let twin = link(
         &priced,
         "driffle",
         "https://driffle.com/example-xbox-key-pl",
@@ -298,6 +298,45 @@ async fn fixture() -> (tempfile::TempDir, Api, [String; 2]) {
         product("p3", 990),
     )
     .await;
+    // 1.6.1: a mapping of the page "Prüfen" with a new title, held by two games, of a shop without readable prices.
+    sqlx::query("UPDATE source_settings SET enabled=1 WHERE id='driffle'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let twice = add(json!({"manual_title": "Second Game", "platform_id": 169})).await;
+    let renamed = link(
+        &twice,
+        "driffle",
+        "https://driffle.com/example-xbox-key-pl",
+        "confirmed",
+        Some(fingerprint("p2")),
+        product("p2", 1100),
+    )
+    .await;
+    sqlx::query("UPDATE offer_link SET confirmed_name='Old name',manual_match=1 WHERE id=?")
+        .bind(renamed)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for link in [twin, renamed] {
+        sqlx::query(
+            "INSERT INTO price_observation(link_id,product_id,observed_at,market,fingerprint,offers,activation,availability)
+            VALUES(?,'p2',?,'DE','p2','[{\"id\":\"quote\",\"cents\":1100}]','confirmed','in_stock')",
+        )
+        .bind(link)
+        .bind(t - 7200)
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO job_run(source,kind,link_id,started_at,duration_ms,outcome) VALUES('driffle','product',?,?,90,'invalid_response')",
+        )
+        .bind(link)
+        .bind(t - 900)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
     let browser_link = link(
         &priced,
         "custom-demo",
@@ -503,7 +542,7 @@ async fn the_main_responses_keep_the_shapes_the_frontend_types_are_checked_again
     let (_dir, api, [priced, pending]) = fixture().await;
 
     let wishlist = get(&api, "/wishlist").await;
-    assert_eq!(wishlist.as_array().unwrap().len(), 3);
+    assert_eq!(wishlist.as_array().unwrap().len(), 4);
     check("wishlist", "GET /wishlist", shape(&wishlist));
     check(
         "library",
@@ -540,6 +579,9 @@ async fn the_main_responses_keep_the_shapes_the_frontend_types_are_checked_again
         "GET /status/fetch",
         shape(&get(&api, "/status/fetch").await),
     );
+    let reviews = get(&api, "/reviews").await;
+    assert_eq!(reviews["items"].as_array().unwrap().len(), 3, "{reviews}");
+    check("reviews", "GET /reviews", shape(&reviews));
     check("counts", "GET /counts", shape(&get(&api, "/counts").await));
     let alerts = get(&api, "/alerts").await;
     assert!(!alerts["events"].as_array().unwrap().is_empty(), "{alerts}");

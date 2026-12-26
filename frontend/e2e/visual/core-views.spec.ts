@@ -326,6 +326,38 @@ const manyOffers = {
     }),
   ],
 };
+const reviewItem = (id: number, game: string, name: string, region: string | null, cents: number | null, extra: object = {}) => ({
+  id,
+  wish_id: String(id),
+  game,
+  cover_url: null,
+  platform_id: 169,
+  source: 'eneba',
+  name: 'Eneba',
+  url: 'https://www.eneba.com/de/xbox-fixture-key-global',
+  review: 'pending',
+  can_confirm: false,
+  mismatch: ['title'],
+  manual_allowed: true,
+  renamed: null,
+  assigned_elsewhere: [],
+  product: { name, region, activation: 'confirmed', availability: cents === null ? 'sold_out' : 'in_stock' },
+  cents,
+  ...extra,
+});
+const reviewItems = [
+  reviewItem(1, 'Forza Horizon 5', 'Forza Horizon 5 Premium Edition (Xbox Series X|S / PC) XBOX LIVE Key GLOBAL', 'Global', 2490),
+  reviewItem(2, 'Halo Infinite', 'Halo Infinite (Campaign) XBOX LIVE Key EUROPE', 'Europe', 1990, { mismatch: ['platform_unknown'], platform_id: 49 }),
+  reviewItem(3, LONG_TITLES[0], 'Microsoft Flight Simulator 2024 Deluxe Edition (Europe) (PC / Xbox Series X|S) - Xbox Live - Digital Key', 'Europe', 3990, {
+    source: 'driffle',
+    name: 'Driffle',
+    review: 'confirmed',
+    can_confirm: true,
+    renamed: { from: 'Microsoft Flight Simulator 2024 (Europe) - Xbox Live - Digital Key', to: 'x' },
+    assigned_elsewhere: [{ wish_id: 'x', name: 'Microsoft Flight Simulator', platform_id: 49, state: 'owned' }],
+  }),
+  reviewItem(4, 'Star Wars Jedi: Survivor', 'Star Wars Jedi: Survivor Xbox Live Account', null, null, { mismatch: ['key_type'], manual_allowed: false }),
+];
 const cartOffer = (cents: number, region: string, stale = false) => ({
   cents,
   estimate_cents: Math.round(cents * 1.03),
@@ -535,6 +567,16 @@ for (const vp of viewports) {
       await settle(page);
       await expect(page).toHaveScreenshot(`angebote-many-${vp.name}.png`, { mask: masks(page) });
     });
+    // 1.6.1: every reason a mapping waits for, a long title and one without a price.
+    test('review', async ({ page }) => {
+      await prepare(page);
+      await page.route('**/api/v1/reviews', r => r.fulfill({ json: { items: reviewItems, waiting: 2, target_country: 'DE' } }));
+      await page.goto('/?view=review');
+      await expect(page.locator('.review-row')).toHaveCount(reviewItems.length);
+      await page.evaluate(() => document.fonts.ready);
+      await expect(page).toHaveScreenshot(`review-${vp.name}.png`, { mask: masks(page) });
+    });
+
     test('cart', async ({ page }) => {
       await prepare(page);
       await page.route(/\/api\/v1\/cart$/, r => (r.request().method() === 'GET' ? r.fulfill({ json: cartEntries }) : r.continue()));
