@@ -1,5 +1,20 @@
 # Änderungen
 
+## 1.6.2 – 2026-12-26
+
+KeyHunter findet jetzt auch Spiele, die im Spieleindex anders geschrieben sind als beim Shop, zum Beispiel „Ghostrunner II: Brutal Edition“ und „Ghostrunner 2 Brutal Edition“. Die Regeln sind mit den vollständigen Xbox-Listen von Eneba und Driffle abgeglichen. Nach dem Update durchsucht KeyHunter Eneba und den Xbox Store für jedes Spiel der Wunschliste neu, im normalen Abruftempo, das kann einige Stunden dauern. Eine kleine Migration stößt das beim Start an, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Neu
+- **Andere Schreibweisen gelten als derselbe Titel:** römische und arabische Zahlen („II“ und „2“), „Game of the Year“ und „GOTY“, „&“ und „and“, Akzente („Ragnarök“), „40,000“ und „40000“, „S.T.A.L.K.E.R.“ und „Stalker“ sowie ein vorangestelltes „EA Sports“, „Tom Clancy's“ oder „Sid Meier's“.
+- **Fast gleiche Namen als Vorschlag:** Produkte, die sich nur durch „Digital“, „Edition“, „The“ oder „Cross-Gen“ unterscheiden, erscheinen unter **Prüfen** und werden nie von selbst bestätigt. Ebenso „Modern Warfare 3“ und „Modern Warfare III“, denn das sind zwei verschiedene Spiele.
+
+### Behoben
+- **Xbox Store:** Titel mit Apostroph, Komma, ™ oder ® hat die Suche nicht gefunden, zum Beispiel „Dragon's Dogma 2“, „Street Fighter 6“ oder „Diablo IV“. Jetzt tastet sie sich an die Schreibweise des Stores heran.
+- **Eneba:** Produkte mit Plattformangaben wie „Xbox X|S“ oder „Xbox Series S|X“ im Namen und Keys, deren Name „Xbox Live“ auslässt, werden erkannt.
+- **Driffle:** Produkte für Deutschland, Österreich, Polen, Saudi-Arabien, Singapur, Hongkong und Taiwan werden zugeordnet.
+- **DLCs:** Vorgemerkte Zusatzinhalte finden auch Produkte, die der Shop mit „DLC“ im Namen führt, bei Driffle zum ersten Mal.
+- **Standard Edition:** Zählt jetzt auch bei Remakes, Remasters und von Hand eingetragenen Spielen als das Spiel selbst. Bei Spielen von Hand bestätigst du sie wie bisher einmal unter **Prüfen**.
+
 ## 1.6.1 – 2026-12-26
 
 Driffle und Eneba haben ihre Seiten geändert, dadurch fehlten Angebote oder standen auf „Verfügbarkeit unbekannt“. Beides ist behoben. Neu ist die Seite **Prüfen**, auf der du alle offenen Zuordnungen an einer Stelle entscheidest. Nach dem Update liest KeyHunter die betroffenen Produkte und die Eneba-Suche aller Spiele im normalen Abruftempo neu ein, das kann je nach Größe der Wunschliste einige Stunden dauern. Eine kleine Migration stößt das beim Start an, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.

@@ -554,3 +554,32 @@ async fn corrected_readers_run_again_after_the_upgrade() {
     .unwrap();
     assert_eq!(due, [("driffle".into(), Some(1)), ("eneba".into(), None)]);
 }
+
+/// 1.6.2: every wish is searched again; the products keep their turn.
+#[tokio::test]
+async fn every_wish_is_searched_again_after_the_upgrade_to_one_spelling() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    up_to(&pool, 40).await;
+    sqlx::raw_sql(
+        "INSERT INTO game(id,manual_title,manual_key,created_at) VALUES('sample','Sample','sample',0);
+         INSERT INTO wishlist_item(id,game_id,platform_id,created_at) VALUES('wish','sample',169,0);
+         INSERT INTO offer_link(id,wish_id,source,url,review) VALUES(1,'wish','eneba','https://www.eneba.com/a','confirmed');
+         DELETE FROM shop_job;
+         INSERT INTO shop_job(source,link_id,due) VALUES('eneba',1,9999999999);
+         INSERT INTO shop_job(source,wish_id,due) VALUES('eneba','wish',9999999999),('xbox','wish',9999999999);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    up_to_only(&pool, 41).await;
+    let due: Vec<(String, Option<i64>)> =
+        sqlx::query_as("SELECT source,link_id FROM shop_job WHERE due<9999999999 ORDER BY source")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(due, [("eneba".into(), None), ("xbox".into(), None)]);
+}

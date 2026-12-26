@@ -1,6 +1,6 @@
 [package]
 name = "keyhunter"
-version = "1.6.1"
+version = "1.6.2"
 edition = "2024"
 publish = false
 
@@ -26,6 +26,7 @@ tower = { version = "0.5", features = ["util", "limit"] }
 tower-http = { version = "0.7", features = ["fs", "compression-br", "compression-gzip"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+unicode-normalization = "0.1"
 url = "2.5.9"
 
 tempfile = "3"

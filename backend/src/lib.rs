@@ -232,6 +232,9 @@ async fn open_database(config: &config::Config) -> Result<(SqlitePool, SqliteCon
     shops::refetch_unparsed(&pool)
         .await
         .context("Product refetch failed")?;
+    shops::upgrade_candidates(&pool)
+        .await
+        .context("Shop index upgrade failed")?;
     if let Some((from, to)) = backup {
         eventlog::record(
             &pool,

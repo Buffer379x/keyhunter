@@ -624,11 +624,11 @@ async fn execute(
         }
         match offers::wish(pool, id).await {
             Ok(wish) => {
-                let keys = wish.keys();
+                let names = offers::search_names(id, &wish, &offers::wished_keys(pool).await?);
                 let known:Vec<String> = sqlx::query_scalar("SELECT url FROM shop_candidate WHERE source=? AND title_key IN (SELECT value FROM json_each(?))")
-                    .bind(shop.id()).bind(serde_json::to_string(&shop.candidate_keys(keys.clone()))?).fetch_all(pool).await?;
+                    .bind(shop.id()).bind(serde_json::to_string(&shop.candidate_keys(&names))?).fetch_all(pool).await?;
                 let country = offers::target(pool).await.unwrap_or_default();
-                shop.search_page(&keys, &known, job.search_page, &country)
+                shop.search_page(&names, &known, job.search_page, &country)
                     .await
                     .map(Work::Search)
             }

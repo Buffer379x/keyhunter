@@ -1,4 +1,6 @@
-use super::{Availability, Product, Quote, Shop, ShopError, http::PublicClient, title_key};
+use super::{
+    Availability, Product, Quote, Shop, ShopError, http::PublicClient, match_key, title_key,
+};
 use scraper::{Html, Selector};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -248,9 +250,9 @@ fn decimal_cents(s: &str) -> Option<i64> {
 
 /// One product sitemap is read this often once the first pass is through (16 sitemaps: a full pass in three days).
 pub(crate) const SITEMAP_EVERY: i64 = 3 * 86400 / 16;
-/// Words in a slug that mark something other than a game key: add-ons, currency, accounts, gift cards.
-const NOT_A_GAME: [&str; 12] = [
-    "dlc",
+/// Words in a slug that mark something other than a game or add-on key: currency, accounts, gift cards. An add-on keeps its "dlc" in the
+/// key, so only the wish for that add-on finds it (1.6.2).
+const NOT_A_GAME: [&str; 11] = [
     "addon",
     "account",
     "upgrade",
@@ -265,7 +267,7 @@ const NOT_A_GAME: [&str; 12] = [
 ];
 /// Region names Driffle puts between the title and the platform in its slugs ("forza-horizon-5-eu-pc-xbox-…").
 /// A wish key also matches a candidate key followed by one of them ([`candidate_keys`]).
-const REGIONS: [&str; 44] = [
+const REGIONS: [&str; 51] = [
     "global",
     "worldwide",
     "europe",
@@ -310,6 +312,13 @@ const REGIONS: [&str; 44] = [
     "au",
     "new zealand",
     "nz",
+    "austria",
+    "germany",
+    "hong kong",
+    "poland",
+    "saudi arabia",
+    "singapore",
+    "taiwan",
 ];
 
 /// Candidate product links from Driffle's product sitemaps (allowed by robots.txt), one sitemap per run.
@@ -376,14 +385,16 @@ fn slug_key(slug: &str) -> Option<String> {
     (!key.is_empty() && !key.split(' ').any(|word| NOT_A_GAME.contains(&word))).then_some(key)
 }
 
-/// Keys a candidate may carry for a wish with these keys: each key alone and followed by a region. Slugs drop
-/// the apostrophe ("assassins creed"), the title key splits there ("assassin s creed"), so both spellings count.
-pub(crate) fn candidate_keys(keys: &[String]) -> Vec<String> {
-    super::with_joined(keys)
+/// Keys ([`match_key`]) a candidate may carry for a wish with these names: each name alone and followed by a region.
+pub(crate) fn candidate_keys(names: &[String]) -> Vec<String> {
+    names
         .iter()
-        .flat_map(|key| {
-            std::iter::once(key.clone())
-                .chain(REGIONS.iter().map(move |region| format!("{key} {region}")))
+        .flat_map(|name| {
+            std::iter::once(match_key(name)).chain(
+                REGIONS
+                    .iter()
+                    .map(move |region| match_key(&format!("{name} {region}"))),
+            )
         })
         .collect()
 }
@@ -1078,6 +1089,10 @@ mod tests {
                 "forza horizon 5 eu",
             ),
             (
+                "forza-horizon-5-premium-add-ons-bundle-dlc-eu-pc-xbox-one-xbox-series-xs-xbox-live-digital-code-p9897408",
+                "forza horizon 5 premium add ons bundle dlc eu",
+            ),
+            (
                 "forza-horizon-5-standard-edition-pc-xbox-one-xbox-series-xs-xbox-live-digital-code-p100001",
                 "forza horizon 5 standard edition",
             ),
@@ -1094,12 +1109,13 @@ mod tests {
             found,
             expected.map(|(slug, key)| (format!("{base}{slug}"), key.to_string()))
         );
-        // Steam keys, accounts, add-ons, currency, upper-case slugs and duplicates are skipped.
+        // Steam keys, accounts, currency, upper-case slugs and duplicates are skipped.
     }
 
     #[test]
     fn wish_keys_match_candidates_with_or_without_a_region() {
-        let keys = candidate_keys(&["forza horizon 5".into(), "among us".into()]);
+        let keys = candidate_keys(&["Forza Horizon 5".into(), "Among Us".into()]);
+        let has = |key: &str| keys.contains(&match_key(key));
         for key in [
             "forza horizon 5",
             "forza horizon 5 eu",
@@ -1107,20 +1123,23 @@ mod tests {
             "among us",
             "among us ar",
         ] {
-            assert!(keys.iter().any(|k| k == key), "{key}");
+            assert!(has(key), "{key}");
         }
         // A region is only added, never taken away: "among us" does not become "among".
-        assert!(!keys.iter().any(|k| k == "among" || k == "forza horizon"));
-        let keys = candidate_keys(&["assassin s creed odyssey".into()]);
-        assert!(keys.iter().any(|k| k == "assassins creed odyssey eu"));
-        assert!(keys.iter().any(|k| k == "assassin s creed odyssey"));
+        assert!(!has("among") && !has("forza horizon"));
+        let keys = candidate_keys(&["Assassin's Creed: Odyssey".into()]);
+        assert!(keys.contains(&match_key("assassins creed odyssey eu")));
+        let slug =
+            "ghostrunner-2-brutal-edition-europe-xbox-series-xs-xbox-live-digital-key-p9920063";
+        let keys = candidate_keys(&["Ghostrunner II: Brutal Edition".into()]);
+        assert!(keys.contains(&match_key(&slug_key(slug).unwrap())));
         assert_eq!(
             slug_key("the-game-pc-xbox-live-digital-key-p1").as_deref(),
             Some("the game")
         );
         assert_eq!(
-            slug_key("fortnite-pack-dlc-ar-xbox-one-xbox-live-digital-code-p2"),
-            None
+            slug_key("fortnite-pack-dlc-ar-xbox-one-xbox-live-digital-code-p2").as_deref(),
+            Some("fortnite pack dlc ar")
         );
         assert_eq!(
             slug_key("minecraft-minecoins-1000-points-global-xbox-live-digital-code-p3"),

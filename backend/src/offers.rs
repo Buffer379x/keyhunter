@@ -3,7 +3,9 @@ use crate::{
     ApiError, ApiResult, Shared,
     eventlog::{self, Area, Level},
     internal, now, pricing,
-    shops::{Product, Quote, Shop, custom::Registry, title_key},
+    shops::{
+        Product, Quote, Shop, custom::Registry, match_key, near_names, title_key, written_alike,
+    },
 };
 use axum::{Json, extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
@@ -26,6 +28,9 @@ pub(crate) struct Wish {
     platform_id: i64,
     manual_title: Option<String>,
     payload: Option<String>,
+    /// [`Self::title_keys`], read once: a list compares many products with one wish.
+    #[sqlx(skip)]
+    keys: std::sync::OnceLock<Vec<String>>,
 }
 
 /// Why a shop product does not match a wish plainly (FUNC-01, FUNC-04), for the review dialog.
@@ -60,15 +65,34 @@ fn year(seconds: i64) -> i64 {
     crate::wishlist::civil(seconds).0
 }
 
-/// The exact title keys of a catalog game: its name, and for a base game its standard edition.
-fn name_keys(game: &crate::catalog::provider::CatalogGame) -> Vec<String> {
-    let name = title_key(&game.name);
-    let mut keys = vec![name.clone()];
-    if game.kind == "base_game" {
-        keys.push(format!("{name} standard edition"));
-        keys.push(format!("{name} standard"));
+/// The spellings of a game that is no edition itself: its name and its standard edition.
+fn with_standard(name: &str) -> [String; 3] {
+    [
+        name.to_owned(),
+        format!("{name} Standard Edition"),
+        format!("{name} Standard"),
+    ]
+}
+
+/// The names a shop may give a catalog game: its own, and for everything that is no edition, bundle or add-on also its
+/// standard edition (up to 1.6.1 only for main games).
+fn game_names(game: &crate::catalog::provider::CatalogGame) -> Vec<String> {
+    match game.kind.as_str() {
+        "base_game" | "expanded_game" | "remake" | "remaster" | "port" | "standalone_expansion" => {
+            with_standard(&game.name).into()
+        }
+        // The shops name an add-on with "DLC" behind it (1.6.2).
+        "dlc" => vec![game.name.clone(), format!("{} DLC", game.name)],
+        _ => vec![game.name.clone()],
     }
-    keys
+}
+
+/// The exact title keys ([`match_key`]) of a catalog game.
+fn name_keys(game: &crate::catalog::provider::CatalogGame) -> Vec<String> {
+    game_names(game)
+        .iter()
+        .map(|name| match_key(name))
+        .collect()
 }
 
 impl Wish {
@@ -81,6 +105,7 @@ impl Wish {
             platform_id,
             manual_title,
             payload,
+            keys: Default::default(),
         }
     }
 
@@ -110,7 +135,35 @@ impl Wish {
         product.key_game || (product.addon && self.addon())
     }
 
-    pub(crate) fn keys(&self) -> Vec<String> {
+    /// Every name a shop may give the wished product plainly: the catalog names ([`game_names`]) and the aliases, or the
+    /// manual title. The first one is searched for; they are compared by [`match_key`].
+    pub(crate) fn names(&self) -> Vec<String> {
+        let Some(game) = self.game() else {
+            return self
+                .manual_title
+                .iter()
+                .flat_map(|title| with_standard(title))
+                .collect();
+        };
+        if !game.selection_allowed() || !game.platforms.iter().any(|p| p.id == self.platform_id) {
+            return vec![];
+        }
+        let mut names = game_names(&game);
+        if game.kind != "edition" {
+            names.extend(game.aliases);
+        }
+        names
+    }
+
+    /// The keys ([`match_key`]) of [`Self::names`].
+    fn title_keys(&self) -> &[String] {
+        self.keys
+            .get_or_init(|| self.names().iter().map(|name| match_key(name)).collect())
+    }
+
+    /// The title keys up to 1.6.1. Only the identity of an alarm still holds them (`alerts`): other keys would start its
+    /// price series again.
+    pub(crate) fn alarm_keys(&self) -> Vec<String> {
         let Some(game) = self.game() else {
             return self.manual_title.iter().map(|s| title_key(s)).collect();
         };
@@ -134,7 +187,7 @@ impl Wish {
         self.game().is_some_and(|game| {
             game.selection_allowed()
                 && game.platforms.iter().any(|p| p.id == self.platform_id)
-                && name_keys(&game).contains(&title_key(&product.title))
+                && name_keys(&game).contains(&match_key(&product.title))
         }) && self.kind_matches(product)
             && product.platform_ids.contains(&self.platform_id)
             && self.same_release(product, peers)
@@ -153,7 +206,7 @@ impl Wish {
     }
 
     fn title_matches(&self, product: &Product) -> bool {
-        self.keys().contains(&title_key(&product.title))
+        self.title_keys().contains(&match_key(&product.title))
     }
 
     /// An Xbox activation code the wish's system can use (FUNC-04, 0.9.3): the wish's platform, or an Xbox One key for
@@ -178,13 +231,18 @@ impl Wish {
             .game()
             .and_then(|game| game.first_release_date)
             .map(year);
-        let title = title_key(&product.title);
+        let title = match_key(&product.title);
+        // A number written differently may stand for another game, whatever its systems (1.6.2).
+        let respelled = self
+            .game()
+            .is_some_and(|game| !written_alike(&game.name, &product.title));
         !peers.iter().any(|peer| {
             peer.keys.contains(&title)
-                && peer
-                    .platforms
-                    .iter()
-                    .any(|p| product.platform_ids.contains(p))
+                && (respelled
+                    || peer
+                        .platforms
+                        .iter()
+                        .any(|p| product.platform_ids.contains(p)))
                 && !wished
                     .zip(peer.year)
                     .is_some_and(|(wished, other)| (wished - other).abs() <= 1)
@@ -228,21 +286,17 @@ pub(crate) async fn peers_of<'e>(
     executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
     wishes: &[&Wish],
 ) -> sqlx::Result<Vec<Vec<Peer>>> {
-    let games: Vec<Option<(i64, Vec<String>)>> = wishes
+    let games: Vec<Option<(i64, Vec<String>, String)>> = wishes
         .iter()
-        .map(|wish| wish.game().map(|game| (game.igdb_id, name_keys(&game))))
+        .map(|wish| {
+            wish.game()
+                .map(|game| (game.igdb_id, name_keys(&game), longest_word(&game.name)))
+        })
         .collect();
-    // A cheap prefilter on the longest ASCII word of the name (SQLite's lower() folds ASCII only).
     let words: BTreeSet<&str> = games
         .iter()
         .flatten()
-        .map(|(_, keys)| {
-            keys[0]
-                .split(' ')
-                .filter(|w| w.is_ascii())
-                .max_by_key(|w| w.len())
-                .unwrap_or_default()
-        })
+        .map(|(_, _, word)| word.as_str())
         .collect();
     if words.is_empty() {
         return Ok(wishes.iter().map(|_| vec![]).collect());
@@ -262,7 +316,7 @@ pub(crate) async fn peers_of<'e>(
     Ok(games
         .iter()
         .map(|game| {
-            let Some((id, keys)) = game else {
+            let Some((id, keys, _)) = game else {
                 return vec![];
             };
             others
@@ -278,6 +332,54 @@ pub(crate) async fn peers_of<'e>(
                 .collect()
         })
         .collect())
+}
+
+/// The longest ASCII word of a name, a cheap prefilter for [`peers_of`] (SQLite's lower() folds ASCII only). Without the
+/// words another spelling of the name lacks (numbers, "Game of the Year"); empty, which every name holds, when none is left.
+fn longest_word(name: &str) -> String {
+    title_key(name)
+        .split(' ')
+        .filter(|word| {
+            word.is_ascii()
+                && word.len() > 3
+                && !matches!(*word, "game" | "year")
+                && !word.bytes().all(|c| b"ivx0123456789".contains(&c))
+        })
+        .max_by_key(|word| word.len())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The title keys of every wish by item id, for [`search_names`].
+pub(crate) async fn wished_keys(pool: &SqlitePool) -> sqlx::Result<BTreeMap<String, Vec<String>>> {
+    let rows: Vec<ItemWish> = sqlx::query_as("SELECT w.id,w.platform_id,g.manual_title,c.payload FROM wishlist_item w JOIN game g ON g.id=w.game_id LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id WHERE w.state!='owned'")
+        .fetch_all(pool).await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| (row.id, row.wish.title_keys().to_vec()))
+        .collect())
+}
+
+/// The names a shop is searched for a wish: its own ([`Wish::names`]) and the ones that are usually the same product
+/// ([`near_names`], 1.6.2). A near name that is another wish's own name belongs to that wish: a product is given to one
+/// wish only, and "Deluxe" must not take what "Digital Deluxe Edition" waits for.
+pub(crate) fn search_names(
+    id: &str,
+    wish: &Wish,
+    wished: &BTreeMap<String, Vec<String>>,
+) -> Vec<String> {
+    let mut names = wish.names();
+    let near = names
+        .first()
+        .map(|name| near_names(name))
+        .unwrap_or_default();
+    names.extend(near.into_iter().filter(|name| {
+        let key = match_key(name);
+        !wished
+            .iter()
+            .any(|(other, keys)| other != id && keys.contains(&key))
+    }));
+    names
 }
 
 #[derive(FromRow)]
@@ -1384,6 +1486,100 @@ mod tests {
         assert!(fable.mismatches(&key("fable ii", &[12]), &[]).is_empty());
     }
 
+    /// 1.6.2: the catalog and the shops write numbers, signs and publishers differently.
+    #[test]
+    fn another_spelling_of_the_title_is_the_same_product() {
+        let brutal = Wish::from_parts(
+            169,
+            None,
+            Some(catalog(
+                "Ghostrunner II: Brutal Edition",
+                "edition",
+                &[169],
+                None,
+            )),
+        );
+        assert!(brutal.auto_matches(&key("ghostrunner 2 brutal edition", &[169]), &[]));
+        for other in [
+            "ghostrunner 2",
+            "ghostrunner 2 deluxe edition",
+            "ghostrunner brutal edition",
+        ] {
+            let product = key(other, &[169]);
+            assert_eq!(
+                brutal.mismatches(&product, &[]),
+                [Mismatch::Title],
+                "{other}"
+            );
+        }
+        // A standard edition is the game itself, also for a remake or a title typed by hand; the latter waits for the owner.
+        let remake = Wish::from_parts(
+            169,
+            None,
+            Some(catalog("Dead Space", "remake", &[169], None)),
+        );
+        assert!(remake.auto_matches(&key("dead space standard edition", &[169]), &[]));
+        let typed = Wish::from_parts(169, Some("MLB The Show 26".into()), None);
+        let standard = key("mlb the show 26 standard edition", &[169]);
+        assert!(typed.matches(&standard) && !typed.auto_matches(&standard, &[]));
+        // The same title in another spelling is still a namesake of another year.
+        let doom = Wish::from_parts(
+            49,
+            None,
+            Some(catalog("Doom II", "base_game", &[49], Some(DEC_1993))),
+        );
+        let newer = [peer("DOOM 2", Some(MAY_2016), &[49])];
+        assert!(!doom.auto_matches(&key("doom 2", &[49]), &newer));
+        // Even on another system only, once the shop writes the number differently.
+        let elsewhere = [peer("DOOM 2", Some(MAY_2016), &[12])];
+        assert!(!doom.auto_matches(&key("doom 2", &[49]), &elsewhere));
+        assert!(doom.auto_matches(&key("doom ii", &[49]), &elsewhere));
+        // "Modern Warfare 3" is another game than "Modern Warfare III": only by hand.
+        let warfare = Wish::from_parts(
+            169,
+            None,
+            Some(catalog(
+                "Call of Duty: Modern Warfare III",
+                "base_game",
+                &[169],
+                None,
+            )),
+        );
+        let older = key("call of duty modern warfare 3", &[49, 169]);
+        assert!(!warfare.auto_matches(&older, &[]));
+        assert_eq!(warfare.mismatches(&older, &[]), [Mismatch::Title]);
+    }
+
+    #[test]
+    fn a_near_name_never_takes_the_product_of_another_wish() {
+        let deluxe = Wish::from_parts(
+            169,
+            None,
+            Some(catalog(
+                "Hogwarts Legacy: Deluxe Edition",
+                "edition",
+                &[169],
+                None,
+            )),
+        );
+        let digital = match_key("Hogwarts Legacy: Digital Deluxe Edition");
+        let has = |wished: &BTreeMap<String, Vec<String>>| {
+            search_names("a", &deluxe, wished)
+                .iter()
+                .any(|name| match_key(name) == digital)
+        };
+        let own = ("a".to_owned(), deluxe.title_keys().to_vec());
+        assert!(has(&BTreeMap::from([own.clone()])));
+        assert!(!has(&BTreeMap::from([
+            own,
+            ("b".to_owned(), vec![digital.clone()])
+        ])));
+        // Such a product is never confirmed automatically.
+        let product = key("hogwarts legacy digital deluxe edition", &[169]);
+        assert!(!deluxe.auto_matches(&product, &[]));
+        assert_eq!(deluxe.mismatches(&product, &[]), [Mismatch::Title]);
+    }
+
     /// FUNC-04: only an Xbox key for the wish's system can be confirmed by hand; the reasons say why not.
     #[test]
     fn accounts_and_pc_products_cannot_be_confirmed_by_hand_func04() {
@@ -1438,6 +1634,9 @@ mod tests {
         addon.addon = true;
         assert!(dlc.auto_matches(&addon, &[]) && dlc.takes_key(&addon));
         assert!(dlc.mismatches(&addon, &[]).is_empty());
+        let mut suffixed = addon.clone();
+        suffixed.title = "forza horizon 5 hot wheels dlc".into();
+        assert!(dlc.auto_matches(&suffixed, &[]));
         let forza = Wish::from_parts(
             169,
             None,
@@ -1446,6 +1645,7 @@ mod tests {
         let mut named = addon.clone();
         named.title = "forza horizon 5".into();
         assert!(!forza.takes_key(&named) && !forza.auto_matches(&named, &[]));
+        assert!(!forza.names().iter().any(|name| name.contains("DLC")));
         assert_eq!(forza.mismatches(&named, &[]), [Mismatch::KeyType]);
         // A game key of the add-on's title (Eneba types some add-ons as games) counts as well.
         assert!(dlc.auto_matches(&key("forza horizon 5 hot wheels", &[169]), &[]));

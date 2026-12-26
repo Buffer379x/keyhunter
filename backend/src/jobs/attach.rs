@@ -151,9 +151,13 @@ async fn attach_items(
     let ids_json = serde_json::to_string(ids)?;
     // In the order of `ids` (the oldest wish first): of two wishes a new product fits, the older one gets it (1.1.4).
     let mut wishes = offers::wishes(pool, &ids_json).await?;
+    let wished = offers::wished_keys(pool).await?;
     let keys: Vec<(String, Vec<String>)> = ids
         .iter()
-        .filter_map(|id| Some((id.clone(), shop.candidate_keys(wishes.remove(id)?.keys()))))
+        .filter_map(|id| {
+            let names = offers::search_names(id, &wishes.remove(id)?, &wished);
+            Some((id.clone(), shop.candidate_keys(&names)))
+        })
         .filter(|(_, keys)| !keys.is_empty())
         .collect();
     let wanted: std::collections::BTreeSet<&String> =
@@ -426,7 +430,7 @@ mod tests {
                     .bind(format!(
                         "https://www.eneba.com/de/xbox-forza-horizon-{n}-xbox-live-key-global"
                     ))
-                    .bind(format!("forza horizon {n}"))
+                    .bind(crate::shops::match_key(&format!("forza horizon {n}")))
                     .execute(&pool)
                     .await
                     .unwrap();
@@ -469,7 +473,7 @@ mod tests {
             .await
             .unwrap();
         for i in 0..20 {
-            sqlx::query("INSERT INTO shop_candidate(source,url,title_key) VALUES('eneba',?,'forza horizon 5')")
+            sqlx::query("INSERT INTO shop_candidate(source,url,title_key) VALUES('eneba',?,'forzahorizon5')")
                 .bind(format!("https://www.eneba.com/de/xbox-forza-horizon-5-pc-xbox-live-key-country-{i}"))
                 .execute(&pool).await.unwrap();
         }
@@ -509,7 +513,7 @@ mod tests {
         .await
         .unwrap();
         for region in ["global", "turkey"] {
-            sqlx::query("INSERT INTO shop_candidate(source,url,title_key) VALUES('eneba',?,'forza horizon 5')")
+            sqlx::query("INSERT INTO shop_candidate(source,url,title_key) VALUES('eneba',?,'forzahorizon5')")
                 .bind(format!("https://www.eneba.com/de/xbox-forza-horizon-5-xbox-live-key-{region}"))
                 .execute(&pool).await.unwrap();
         }
@@ -550,7 +554,7 @@ mod tests {
         }
         let url = "https://www.eneba.com/de/xbox-forza-horizon-5-xbox-live-key-global";
         sqlx::query(
-            "INSERT INTO shop_candidate(source,url,title_key) VALUES('eneba',?,'forza horizon 5')",
+            "INSERT INTO shop_candidate(source,url,title_key) VALUES('eneba',?,'forzahorizon5')",
         )
         .bind(url)
         .execute(&pool)
