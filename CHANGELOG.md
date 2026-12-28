@@ -1,5 +1,25 @@
 # Änderungen
 
+## 1.7.0 – 2026-12-28
+
+Bei einer Edition lässt sich jetzt auf Knopfdruck prüfen, ob der Einzelkauf von Spiel, Season Pass und DLCs günstiger ist als der Key der ganzen Edition. Eine kleine Migration legt dafür Tabellen an, davor sichert KeyHunter die Datenbank wie gewohnt. An der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.
+
+### Neu
+- **Einzelkauf prüfen:** Im Reiter **Preis** einer Edition für Xbox One oder Xbox Series X|S. KeyHunter liest im Microsoft-Katalog, was in der Edition steckt, auch wenn der Store sie nicht mehr verkauft, und sucht für jeden Teil den günstigsten Key und den Preis im Xbox Store. Die Tabelle zeigt je Inhalt beide Preise, den besten Preis im Zielland und den günstigsten weltweit, darunter die Summe, den Preis der Edition und was der Einzelkauf spart.
+- **Was einzeln fehlt:** Inhalte, die es nur in der Edition gibt, sind markiert, mit Beschreibung und einer Vermutung, worum es sich handelt, zum Beispiel ein Mehrspieler-Inhalt oder ein Bonus-Gegenstand. Mit **Unwichtig** zählt ein Inhalt nicht mehr als fehlend.
+- **Haken je Inhalt:** Was du schon besitzt oder nicht brauchst, wählst du ab. KeyHunter rechnet sofort neu und nimmt einzelne DLCs, wenn sie günstiger sind als der Season Pass. Die Auswahl bleibt gespeichert.
+- **Nur auf Wunsch:** Geprüft wird, wenn du es anstößt, danach erst wieder mit **Neu prüfen**. Findet KeyHunter die Edition nicht oder die falsche, gibst du den Link zu ihrer Seite im Xbox Store ein.
+
+### Behoben
+- **Shop pausierte ohne Grund:** Nimmt Eneba eine Region eines Spiels aus dem Angebot, leitet der Shop deren Seite weiter. KeyHunter hielt das für eine Zugriffssperre und ließ den ganzen Shop eine Stunde lang ruhen, bei jeder Prüfung dieses Produkts aufs Neue. Jetzt gilt nur dieses eine Produkt als nicht gefunden.
+- **DLC-Keys bei Eneba:** Verknüpft der Shop einen Zusatzinhalt mit seinem Hauptspiel, zählte er bei KeyHunter nicht als Key und bekam keinen Preis, zum Beispiel der Season Pass von „Dragon Ball Z: Kakarot“. Das gilt auch für vorgemerkte DLCs, sie ergänzen sich mit den nächsten Abfragen von selbst.
+- **Viele Abfragen auf einmal:** Stößt du viele Prüfungen an, laufen die ersten drei sofort und die übrigen im Abstand von 10 Sekunden, damit der Shop kein Abruflimit meldet.
+- **Liste ruckte beim Zurückkehren:** Die Flaggen reservierten vor dem Laden einen Bildpunkt zu wenig Höhe. Am Ende der Wunschliste stand sie nach dem Zurück aus einem Spiel deshalb leicht versetzt.
+
+### Geändert
+- **DLCs bei Eneba:** Für vorgemerkte Zusatzinhalte durchsucht KeyHunter jetzt auch die DLC-Abteilung des Shops, bisher nur die Spiele.
+- **Abhängigkeiten aktualisiert:** Node 26.15.0 im Build und in der CI, tokio 1.54.2, tracing 0.1.45, tracing-subscriber 0.3.24, httpdate 1.0.4, dazu für Entwicklung und Tests vite 8.4.4, typescript-eslint 8.76.0, @types/node 26.6.12, @axe-core/playwright 4.14.1 und Playwright 1.66.1.
+
 ## 1.6.3 – 2026-12-26
 
 Jedes Spiel zeigt jetzt, wann seine nächste Abfrage läuft, und **Jetzt prüfen** steht sichtbar daneben. Eine Migration gibt es nicht, an der Unraid-Vorlage ändert sich nichts, beim Update ist nichts zu tun.

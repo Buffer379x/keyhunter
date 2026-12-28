@@ -157,6 +157,34 @@ async fn fetch(
     fetch_request(client.get(url.clone()), limit, prefix).await
 }
 
+/// The shop forwards a page to another name of the same product (1.7.0): Eneba does so for a region it no longer lists,
+/// "…-xbox-live-key-turkey" to "…-xbox-live-key". That page is gone, but the shop is not closed to KeyHunter: until 1.6.3
+/// it rested for an hour each time. A redirect to anything else (a sign-in, a challenge, the start page) still counts
+/// as denied.
+fn moved(from: &Url, to: &Url) -> bool {
+    let split = |url: &Url| {
+        url.path()
+            .trim_end_matches('/')
+            .rsplit_once('/')
+            .map(|(directory, name)| (directory.to_owned(), name.to_owned()))
+    };
+    let (Some((directory, name)), Some((new_directory, new_name))) = (split(from), split(to))
+    else {
+        return false;
+    };
+    let same = name
+        .bytes()
+        .zip(new_name.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    from.host_str() == to.host_str()
+        && to.scheme() == "https"
+        && from.path() != to.path()
+        && directory == new_directory
+        && same >= 8
+        && same * 2 >= name.len()
+}
+
 async fn fetch_request(
     request: reqwest::RequestBuilder,
     limit: usize,
@@ -182,6 +210,16 @@ async fn fetch_request(
             .unwrap_or(THROTTLE_WITHOUT_RETRY_AFTER)
             .clamp(60, 7 * crate::DAY);
         return Err(ShopError::Throttled(wait));
+    }
+    if res.status().is_redirection()
+        && let Some(target) = res.headers().get(reqwest::header::LOCATION)
+        && target
+            .to_str()
+            .ok()
+            .and_then(|target| res.url().join(target).ok())
+            .is_some_and(|target| moved(res.url(), &target))
+    {
+        return Err(ShopError::NotFound);
     }
     if res.status().is_redirection() || matches!(res.status().as_u16(), 401 | 403) {
         return Err(ShopError::Denied);
@@ -580,6 +618,34 @@ mod tests {
         match get("429 Too Many Requests", &retry_after(date)).await {
             Err(ShopError::Throttled(wait)) => assert!((3590..=3600).contains(&wait), "{wait}"),
             other => panic!("{other:?}"),
+        }
+    }
+
+    /// 1.7.0, read on 2026-12-28: a removed region of a product must not stop the whole shop.
+    #[test]
+    fn a_product_page_that_moved_is_not_a_closed_shop() {
+        let old = Url::parse(
+            "https://www.eneba.com/de/xbox-star-saga-legendary-edition-xbox-live-key-turkey",
+        )
+        .unwrap();
+        let to = |target: &str| moved(&old, &old.join(target).unwrap());
+        assert!(to("/de/xbox-star-saga-legendary-edition-xbox-live-key"));
+        assert!(to(
+            "https://www.eneba.com/de/xbox-star-saga-legendary-edition-xbox-live-key-europe/"
+        ));
+        for other in [
+            "/",
+            "/de/",
+            "/de/login",
+            "/de/xbox",
+            "/de/xbox-another-game-altogether-xbox-live-key-turkey",
+            "/cdn-cgi/challenge",
+            "/en/xbox-star-saga-legendary-edition-xbox-live-key",
+            "https://login.example/de/xbox-star-saga-legendary-edition-xbox-live-key",
+            "http://www.eneba.com/de/xbox-star-saga-legendary-edition-xbox-live-key",
+            "/de/xbox-star-saga-legendary-edition-xbox-live-key-turkey",
+        ] {
+            assert!(!to(other), "{other}");
         }
     }
 

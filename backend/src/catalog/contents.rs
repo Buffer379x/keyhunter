@@ -95,7 +95,7 @@ async fn fetch(client: &reqwest::Client, ids: &[String]) -> Result<Vec<Value>, C
     }
     Ok(all)
 }
-fn title(product: &Value) -> Option<&str> {
+pub(crate) fn title(product: &Value) -> Option<&str> {
     product["LocalizedProperties"].as_array()?.first()?["ProductTitle"].as_str()
 }
 /// The title keys a store product of `game` may carry: its own name, the base game with the edition name ("Forza Horizon 5"
@@ -377,7 +377,7 @@ fn store_editions(
 
 /// A store title without the base game in front: "DRAGON BALL Z : KAKAROT - MASTER EDITION" is "MASTER EDITION"; the whole
 /// title when it does not start with the base game.
-fn edition_label(title: &str, base: &str) -> String {
+pub(crate) fn edition_label(title: &str, base: &str) -> String {
     let want: Vec<char> = crate::shops::title_key(base)
         .chars()
         .filter(|c| *c != ' ')
@@ -503,7 +503,7 @@ pub async fn load(
     }
     Ok(output)
 }
-fn bundled_ids(product: &Value) -> Option<BTreeSet<String>> {
+pub(crate) fn bundled_ids(product: &Value) -> Option<BTreeSet<String>> {
     let mut variants = BTreeSet::new();
     for sku in product["DisplaySkuAvailabilities"].as_array()? {
         let sku = &sku["Sku"];

@@ -94,8 +94,9 @@ pub(super) async fn complete(
             .bind(shop.id())
             .fetch_one(pool)
             .await?;
-    let preview: bool = sqlx::query_scalar("SELECT state='preview' FROM wishlist_item WHERE id=COALESCE(?,(SELECT wish_id FROM offer_link WHERE id=?))")
-        .bind(&job.wish_id).bind(job.link_id).fetch_optional(pool).await?.unwrap_or(false);
+    let (preview, part): (bool, bool) = sqlx::query_as("SELECT w.state='preview',g.part IS NOT NULL FROM wishlist_item w JOIN game g ON g.id=w.game_id
+        WHERE w.id=COALESCE(?,(SELECT wish_id FROM offer_link WHERE id=?))")
+        .bind(&job.wish_id).bind(job.link_id).fetch_optional(pool).await?.unwrap_or((false, false));
     let relevance = match &result {
         Ok(Work::Product(product)) => Some(relevance(product)),
         _ => None,
@@ -111,6 +112,15 @@ pub(super) async fn complete(
     let jitter = i64::from(u8::from_str_radix(&token[..2], 16).unwrap_or(0) % 31);
     let (dead, backoff) = dead_link(&result, job.link_id.is_some(), job.dead_failures);
     let (due, failures) = next_schedule(&result, job.failures, t, interval * backoff, jitter);
+    // The part of an edition is checked once, when the owner asks for it (1.7.0); only a short retry follows by itself.
+    let retried = matches!(&result, Err(ShopError::Network | ShopError::Throttled(_)))
+        && usize::try_from(job.failures).is_ok_and(|n| n < RETRY_LADDER.len());
+    let more = matches!(&result, Ok(Work::Search(page)) if page.next_page.is_some());
+    let due = if part && !retried && !more {
+        super::ON_REQUEST
+    } else {
+        due
+    };
     // A lower priority (1.3.0) stretches the wait after a successful price check or the last page of a search; retries
     // after errors and continuation pages keep their pace. The factor is read in the same statement that stores the
     // wait, so a priority changed while the job ran is not overwritten (see `rescale_wish`, which skips running jobs).
@@ -151,7 +161,7 @@ pub(super) async fn complete(
             .offers
             .iter()
             .filter_map(|quote| quote.until)
-            .filter(|end| *end > t)
+            .filter(|end| *end > t && !part)
             .min()
     {
         sqlx::query("UPDATE shop_job SET due=MIN(due,?) WHERE id=?")
@@ -188,6 +198,12 @@ pub(super) async fn complete(
             sqlx::query("UPDATE shop_job SET result_count=CASE WHEN search_page=1 THEN ? ELSE COALESCE(result_count,0)+? END, search_page=? WHERE id=?")
                 .bind(found).bind(found).bind(page.next_page.unwrap_or(1)).bind(job.id)
                 .execute(&mut *tx).await?;
+            // What the requested search of a part finds, and its next page, stay at the front: the owner waits for it.
+            if part && job.bypass {
+                sqlx::query("UPDATE shop_job SET requested_at=?1 WHERE due<=?1 AND source=?2 AND (id=?3
+                    OR checked_at IS NULL AND link_id IN (SELECT id FROM offer_link WHERE wish_id=?4))")
+                    .bind(t).bind(shop.id()).bind(job.id).bind(id).execute(&mut *tx).await?;
+            }
             set_success(&mut tx, shop, t, false).await?;
             Some(format!("Seite {}: {found} Produkte", job.search_page))
         }

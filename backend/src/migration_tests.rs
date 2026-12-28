@@ -583,3 +583,47 @@ async fn every_wish_is_searched_again_after_the_upgrade_to_one_spelling() {
             .unwrap();
     assert_eq!(due, [("eneba".into(), None), ("xbox".into(), None)]);
 }
+
+/// 1.7.0: the tables of "Einzelkauf prüfen" are new and empty, and a wish takes its check with it.
+#[tokio::test]
+async fn the_parts_of_an_edition_go_with_their_wish() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    up_to(&pool, 41).await;
+    sqlx::raw_sql(
+        "INSERT INTO game(id,manual_title,manual_key,created_at) VALUES('sample','Sample','sample',0),('other','Other','other',0);
+         INSERT INTO wishlist_item(id,game_id,platform_id,created_at) VALUES('wish','sample',169,0),('item','other',169,0);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    up_to_only(&pool, 42).await;
+    let parts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM game WHERE part IS NOT NULL")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(parts, 0);
+    sqlx::raw_sql(
+        "INSERT INTO part_check(wish_id,status) VALUES('wish','ready');
+         INSERT INTO part_item VALUES('wish','PRODUCT00001','item');
+         INSERT INTO part_skip VALUES('wish','PRODUCT00001');
+         DELETE FROM wishlist_item WHERE id='wish';",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM part_check)+(SELECT COUNT(*) FROM part_item)+(SELECT COUNT(*) FROM part_skip)")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    assert!(
+        sqlx::query("INSERT INTO part_check(wish_id,status) VALUES('item','odd')")
+            .execute(&pool)
+            .await
+            .is_err()
+    );
+}

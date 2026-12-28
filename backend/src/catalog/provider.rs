@@ -97,6 +97,23 @@ pub trait CatalogProvider: Send + Sync {
     ) -> Result<Vec<super::contents::EditionContent>, CatalogError> {
         Ok(super::contents::unknown(games, "not_linked"))
     }
+    /// Raw products of the Microsoft catalog with these store ids, texts in `language` (1.7.0, `parts`).
+    async fn store_products(
+        &self,
+        _ids: &[String],
+        _market: &str,
+        _language: &str,
+    ) -> Result<Vec<serde_json::Value>, CatalogError> {
+        Ok(vec![])
+    }
+    /// Id, title and type of the products the Xbox Store's search answers to a text (1.7.0, `parts`).
+    async fn store_titles(
+        &self,
+        _text: &str,
+        _market: &str,
+    ) -> Result<Vec<(String, String, String)>, CatalogError> {
+        Ok(vec![])
+    }
     async fn update_credentials(
         &self,
         _credentials: Option<IgdbCredentials>,
@@ -349,6 +366,25 @@ impl CatalogProvider for IgdbProvider {
         games: &[CatalogGame],
     ) -> Result<Vec<super::contents::EditionContent>, CatalogError> {
         super::contents::load(&self.client, games).await
+    }
+    async fn store_products(
+        &self,
+        ids: &[String],
+        market: &str,
+        language: &str,
+    ) -> Result<Vec<serde_json::Value>, CatalogError> {
+        crate::shops::xbox::raw_products(ids, market, language)
+            .await
+            .map_err(|_| CatalogError::Unavailable)
+    }
+    async fn store_titles(
+        &self,
+        text: &str,
+        market: &str,
+    ) -> Result<Vec<(String, String, String)>, CatalogError> {
+        crate::shops::xbox::titles(text, market)
+            .await
+            .map_err(|_| CatalogError::Unavailable)
     }
     async fn search(&self, query: &str, platform: i64) -> Result<Vec<CatalogGame>, CatalogError> {
         let literal = serde_json::to_string(query).map_err(|_| CatalogError::InvalidResponse)?;

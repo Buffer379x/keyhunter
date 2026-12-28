@@ -1138,3 +1138,179 @@ dialog.link-review[open] {
     padding-left: 16px;
   }
 }
+
+/* "Einzelkauf" (1.7.0): the contents of an edition with their prices, across both columns of the tab. */
+.grid-2 > .parts {
+  grid-column: 1 / -1;
+}
+.parts-say {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin: 0;
+  padding: 14px 16px;
+}
+.parts-say p {
+  max-width: 70ch;
+  margin: 0;
+}
+.parts a:not(.btn, .parts-price) {
+  color: var(--accent-2);
+}
+.parts-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  max-width: 640px;
+}
+.parts-link .field {
+  flex: 1 1 260px;
+}
+.parts-table :is(td, tbody th) {
+  padding-block: 9px;
+}
+.parts-table tbody tr:last-child td {
+  border-bottom: 1px solid var(--line);
+}
+.parts-table td.i {
+  padding-left: calc(12px + var(--depth) * 18px);
+}
+.parts-table .k {
+  width: 40px;
+  padding-right: 0;
+}
+.parts-box {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px;
+  cursor: pointer;
+}
+.parts-table .t {
+  font-weight: 500;
+}
+.parts-table small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 62ch;
+  color: var(--muted);
+  font-size: var(--t-xs);
+}
+.parts-table td.r small {
+  max-width: none;
+}
+.parts-table .n {
+  font: 500 var(--t-md) / 1.4 var(--f-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.parts-price {
+  display: inline-block;
+  min-height: 24px;
+  color: var(--muted);
+  text-decoration: none;
+}
+.parts-price:hover .n {
+  text-decoration: underline;
+}
+.parts-table .buy .parts-price,
+.parts-table .tot .parts-price {
+  color: var(--text);
+}
+.parts-table .buy.home .n,
+.parts-table .n.good {
+  color: var(--ok);
+}
+.parts-table tbody .parts-price .n {
+  font-weight: 400;
+}
+.parts-table tbody .buy .parts-price .n {
+  font-weight: 500;
+}
+.parts-table .sub .t {
+  color: var(--text-2);
+  font-weight: 400;
+}
+.parts-table .off :is(.t, .parts-price) {
+  color: var(--muted);
+}
+.parts-table .off .t {
+  text-decoration: line-through;
+}
+.parts-missing {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 12px;
+}
+.parts-missing label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  color: var(--text-2);
+  font-size: var(--t-sm);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.parts-table tfoot :is(th, td) {
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-2);
+}
+.parts-table tfoot th {
+  color: var(--text);
+  font: 500 var(--t-md) / 1.4 var(--f-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  white-space: normal;
+}
+.parts-table tfoot tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+.parts-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 16px;
+  color: var(--muted);
+  font-size: var(--t-sm);
+}
+.parts-foot p {
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .parts-table .w {
+    display: none;
+  }
+  .parts-table :is(th, td) {
+    padding-inline: 7px;
+  }
+  .parts-table td.i {
+    padding-left: calc(7px + var(--depth) * 10px);
+  }
+  .parts-table thead th {
+    letter-spacing: 0;
+    white-space: normal;
+  }
+  .parts-table .miss td:last-child {
+    padding-left: 0;
+  }
+  .parts-missing {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .parts-missing .pill {
+    height: auto;
+    padding-block: 3px;
+    border-radius: var(--r-md);
+    text-align: right;
+    white-space: normal;
+  }
+}

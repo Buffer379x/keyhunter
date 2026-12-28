@@ -5,7 +5,7 @@
 //!
 //! | class | jobs | paced |
 //! |---|---|---|
-//! | 0 | refresh requested by the user, first search of a wish added by hand (not of a preview or an import) | no |
+//! | 0 | refresh requested by the user, first search of a wish added by hand (not of a preview or an import), then the parts of an edition ([`PARTS`], 1.7.0) | no |
 //! | 1 | price of an active wish that is in stock (any region; the target country is not preferred), search continuation pages | yes, unless a direct user action (below) |
 //! | 2 | repeated search of an active wish, first search of an imported wish | yes, unless a direct user action |
 //! | 3 | price of an active wish that is sold out or has no price | yes, unless a direct user action |
@@ -30,7 +30,7 @@
 //! **Pacing.** After a paced job the shop may start its next paced job [`budget::pace_gap`] later: the rest
 //! of the UTC day divided by the remaining budget, clamped to 20 s … 1 h. The time is stored in
 //! `shop_state.paced_until`, so a restart does not burst. Retry ladder, source pauses, robots and the
-//! per-host gap of the shop clients apply in addition.
+//! per-host gap of the shop clients apply in addition, and so does [`Burst`] for many jobs in a row.
 //!
 //! **Direct user actions** ([`bypass`]) skip pacing (never the budget). A job is one when its item is
 //! a wish (not a preview, owned or deleted item; class 0 excepted) and
@@ -301,15 +301,47 @@ pub(crate) fn start(pool: &SqlitePool, heartbeat: Arc<Heartbeat>) {
     });
 }
 
+/// Direct user actions run without pacing, but a web shop that gets many requests in a row answers with its rate limit and
+/// then rests (Eneba with one every five seconds, not with one every ten). So only a few follow each other at once, the
+/// others keep a gap (1.7.0).
+#[derive(Default)]
+struct Burst {
+    quick: u32,
+    last: Option<Instant>,
+}
+
+impl Burst {
+    const QUICK: u32 = 3;
+    const GAP: Duration = Duration::from_secs(10);
+    const SHORT: Duration = Duration::from_secs(2);
+
+    /// How long the worker rests after a job that ended at `t`.
+    fn rest(&mut self, shop: Shop<'_>, t: Instant) -> Duration {
+        // Every gap without a job makes room for another quick one.
+        let free = self.last.map_or(u64::MAX, |last| {
+            t.saturating_duration_since(last).as_secs() / Self::GAP.as_secs()
+        });
+        self.quick = u32::try_from(u64::from(self.quick).saturating_sub(free)).unwrap_or(0) + 1;
+        self.last = Some(t);
+        // The catalog of the Xbox Store is an interface with a spacing of its own.
+        if self.quick <= Self::QUICK || matches!(shop, Shop::Xbox) {
+            Self::SHORT
+        } else {
+            Self::GAP
+        }
+    }
+}
+
 async fn worker(pool: &SqlitePool, heartbeat: &Heartbeat, shop: Shop<'_>, budget: i64) {
     // Catch up once after start or upgrade; afterwards only events attach candidates.
     if let Err(error) = attach(pool, shop).await {
         attach_failed(pool, shop, &error).await;
     }
+    let mut burst = Burst::default();
     loop {
         heartbeat.beat(shop, now());
         match run_one(pool, shop, budget).await {
-            Ok(true) => tokio::time::sleep(Duration::from_secs(2)).await,
+            Ok(true) => tokio::time::sleep(burst.rest(shop, Instant::now())).await,
             Ok(false) => tokio::time::sleep(Duration::from_secs(3)).await,
             Err(error) => {
                 tracing::error!(source = shop.id(), error = %error, "Shop job database operation failed");
@@ -340,13 +372,18 @@ pub(crate) const JOBS: &str = "shop_job j JOIN source_settings s ON s.id=j.sourc
 /// Time the owner paused the automatic checks (0.7.0), NULL while they run.
 const PAUSED_AT: &str = "(SELECT fetch_paused_at FROM app_settings WHERE id=1)";
 const NOT_OWNED: &str = "COALESCE(t.state,'wished')!='owned'";
+/// The part of an edition ("Einzelkauf prüfen", 1.7.0) is checked once when the owner asks for it: its finished jobs wait
+/// until then with this due time (the year 9999).
+pub(crate) const ON_REQUEST: i64 = 253_402_300_799;
+/// The hidden items that are parts of an active wish's edition; uncorrelated like the watched previews below.
+const PARTS: &str = "(SELECT pi.item_id FROM part_item pi JOIN wishlist_item pw ON pw.id=pi.wish_id WHERE pw.state='wished')";
 /// A preview is fetched while an active wish that is not paused (0.9.0) watches it and it was viewed in the last 14 days,
 /// as long as the comparison of editions is switched on (1.5.2).
 /// The watched previews are an uncorrelated list, built once per statement. As a correlated `EXISTS(…)` SQLite walked
 /// every active wish for each preview job, so 3000 previews among 30 000 jobs took a claim 0.6 s and the fetch status 5 s.
 fn watched_if_preview() -> String {
     format!(
-        "(COALESCE(t.state,'wished')!='preview' OR ((SELECT editions_enabled FROM app_settings WHERE id=1)=1 AND COALESCE(t.viewed_at,0)>?2-{PREVIEW_VIEWED_WITHIN} AND t.id IN(SELECT ew.track_id FROM edition_watch ew JOIN wishlist_item aw ON aw.id=ew.wish_id WHERE aw.state='wished' AND (aw.paused_at IS NULL OR (aw.paused_until IS NOT NULL AND aw.paused_until<=?2)))))"
+        "(COALESCE(t.state,'wished')!='preview' OR t.id IN{PARTS} OR ((SELECT editions_enabled FROM app_settings WHERE id=1)=1 AND COALESCE(t.viewed_at,0)>?2-{PREVIEW_VIEWED_WITHIN} AND t.id IN(SELECT ew.track_id FROM edition_watch ew JOIN wishlist_item aw ON aw.id=ew.wish_id WHERE aw.state='wished' AND (aw.paused_at IS NULL OR (aw.paused_until IS NOT NULL AND aw.paused_until<=?2)))))"
     )
 }
 /// Uncorrelated scalar subquery, so SQLite evaluates it once per statement. As `EXISTS(…)` SQLite 3.51 turned it
@@ -364,10 +401,10 @@ fn not_held() -> String {
 const SHOP_READY: &str =
     "p.retry_at<=?2 AND (p.budget_day!=?3 OR p.jobs_today<COALESCE(s.daily_jobs,?4))";
 
-/// Jobs the scheduler runs at all (whenever they are due); idle jobs stay out.
+/// Jobs the scheduler runs at all (whenever they are due); idle jobs and parts nobody asked for stay out.
 fn queued() -> String {
     format!(
-        "(j.link_id IS NULL OR l.review!='rejected') AND {NOT_OWNED} AND {} AND {ANY_ACTIVE_WISH} AND {}",
+        "j.due<{ON_REQUEST} AND (j.link_id IS NULL OR l.review!='rejected') AND {NOT_OWNED} AND {} AND {ANY_ACTIVE_WISH} AND {}",
         watched_if_preview(),
         not_held()
     )
@@ -400,7 +437,7 @@ pub(crate) fn direct_action() -> String {
 fn class(window: &str) -> String {
     format!(
         "CASE
-    WHEN j.requested_at>{window} THEN 0
+    WHEN j.requested_at>{window} OR t.id IN{PARTS} THEN 0
     WHEN t.state='preview' THEN 4
     WHEN j.wish_id IS NOT NULL AND j.checked_at IS NULL AND j.initial=1 THEN 0
     WHEN j.link_id IS NULL AND j.wish_id IS NULL THEN 5
@@ -450,17 +487,18 @@ fn fourth_turn(used: i64) -> Option<i64> {
 
 /// Leases the next job of `?1` (placeholders of [`claimable`], `?6` lease end, `?7` token). Class order; every fourth
 /// job of the day goes to classes 2..5, first to the one whose turn it is ([`fourth_turn`]), else the most overdue.
+/// In class 0 the wishes go before the parts of an edition, which are many.
 fn claim_sql() -> String {
     // Jobs of the shop today before this one; an uncorrelated scalar subquery, evaluated once per statement.
     const USED: &str = "(SELECT CASE WHEN q.budget_day=?3 THEN q.jobs_today ELSE 0 END FROM shop_state q WHERE q.source=?1)";
     format!(
         "UPDATE shop_job SET lease_until=?6,lease_token=?7 WHERE id=(SELECT id FROM (
-            SELECT j.id AS id, j.due AS due, {} AS class {}
+            SELECT j.id AS id, j.due AS due, {} AS class, COALESCE(t.state,'wished')='preview' AS preview {}
             AND NOT EXISTS(SELECT 1 FROM shop_job running WHERE running.source=j.source AND running.lease_until>?2)
         ) ORDER BY CASE
             WHEN class=0 THEN 0
             WHEN {USED}%4=3 THEN CASE WHEN class>=2 THEN 1 ELSE 2 END
-            ELSE class END, class!=2+{USED}/4%4, due, id LIMIT 1)
+            ELSE class END, class=0 AND preview, class!=2+{USED}/4%4, due, id LIMIT 1)
         RETURNING id,link_id,failures,dead_failures,wish_id,search_page",
         class("?5"),
         claimable()
@@ -629,7 +667,7 @@ async fn execute(
                 let known:Vec<String> = sqlx::query_scalar("SELECT url FROM shop_candidate WHERE source=? AND title_key IN (SELECT value FROM json_each(?))")
                     .bind(shop.id()).bind(serde_json::to_string(&shop.candidate_keys(&names))?).fetch_all(pool).await?;
                 let country = offers::target(pool).await.unwrap_or_default();
-                shop.search_page(&names, &known, job.search_page, &country)
+                shop.search_page(&names, &known, job.search_page, &country, wish.addon())
                     .await
                     .map(Work::Search)
             }

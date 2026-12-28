@@ -15,6 +15,7 @@ mod jobs;
 mod migration_tests;
 mod notify;
 mod offers;
+mod parts;
 mod price_badges;
 mod pricing;
 mod radar;
@@ -444,6 +445,8 @@ fn protected_api(state: &Shared) -> Router<Shared> {
         .route("/wishlist/{id}/offers/refresh", post(offers::refresh))
         .route("/wishlist/{id}/offers/assigned", get(offers::assigned))
         .route("/wishlist/{id}/checks", get(jobs::forecast::list))
+        .route("/wishlist/{id}/parts", get(parts::get).post(parts::check))
+        .route("/wishlist/{id}/parts/skipped", put(parts::skip))
         .route(
             "/wishlist/{id}/offers/{link}",
             put(offers::review).delete(offers::remove_link),

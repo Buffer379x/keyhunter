@@ -360,7 +360,8 @@ pub(crate) async fn add_wish(state: &Shared, input: AddInput, mode: AddMode) -> 
         )
         .await;
     }
-    crate::jobs::attach::attach_candidates(&state.pool, &item.id, direct).await;
+    crate::jobs::attach::attach_candidates(&state.pool, std::slice::from_ref(&item.id), direct)
+        .await;
     Ok(Added::Wish {
         item: Box::new(item),
         created,
@@ -648,6 +649,7 @@ pub(crate) async fn remove(
     }
     let mut tx = state.pool.begin().await?;
     crate::edition_tracking::cancel_children(&mut tx, &id).await?;
+    crate::parts::forget(&mut tx, &id).await?;
     // Wishes and library entries can be removed; hidden previews are not the user's entries.
     let item_state: Option<String> =
         sqlx::query_scalar("SELECT state FROM wishlist_item WHERE id=?")
@@ -919,6 +921,7 @@ async fn mark_owned(tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>, id: &str) -> A
         .execute(&mut **tx)
         .await?;
     crate::edition_tracking::cancel_children(tx, id).await?;
+    crate::parts::forget(tx, id).await?;
     // Bought: out of the shopping cart (0.8.0).
     sqlx::query("DELETE FROM cart_item WHERE wish_id=?")
         .bind(id)
