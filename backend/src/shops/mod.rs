@@ -5,7 +5,7 @@ mod eneba;
 mod generic;
 mod http;
 mod titles;
-mod xbox;
+pub(crate) mod xbox;
 
 pub(crate) use titles::{match_key, match_words, near_names, written_alike};
 
@@ -180,7 +180,7 @@ impl<'a> Shop<'a> {
     }
 
     /// One page of the shop's search for the names of a wish ([`crate::offers::Wish::names`], the first one is searched for,
-    /// each is compared by [`match_key`]); `known` are indexed candidates the first page adds.
+    /// each is compared by [`match_key`]); `known` are indexed candidates the first page adds, `addon` marks an add-on.
     /// A shop without a search ([`Self::searches`]) finds nothing.
     pub(crate) async fn search_page(
         self,
@@ -188,9 +188,10 @@ impl<'a> Shop<'a> {
         known: &[String],
         page: i64,
         country: &str,
+        addon: bool,
     ) -> Result<SearchPage, ShopError> {
         match self {
-            Self::Eneba => eneba::search_page(names, known, page).await,
+            Self::Eneba => eneba::search_page(names, known, page, addon).await,
             Self::Xbox => xbox::search_page(names, country).await,
             Self::Custom(shop) => shop.search_page(names, known, page).await,
             Self::Driffle => Ok(SearchPage {

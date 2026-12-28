@@ -38,7 +38,10 @@ pub(super) fn parse(url: &Url, body: &str) -> Result<Product, ShopError> {
     let code = !title.is_empty()
         && product["drm"]["slug"] == "xbox"
         && product["category"] == "DIGITAL"
-        && product.get("linkedProduct").is_some_and(Value::is_null)
+        // An add-on may name the game it belongs to (1.7.0); a game linked to another product is no plain key.
+        && product
+            .get("linkedProduct")
+            .is_some_and(|linked| linked.is_null() || product["type"]["value"] == "DLC")
         && !slug
             .split('-')
             .any(|word| matches!(word, "account" | "konto" | "upgrade" | "gift"));
@@ -386,11 +389,25 @@ pub(super) fn search_query(url: &Url) -> bool {
                     && value.chars().count() <= 300
                     && !value.chars().any(char::is_control)
             }
-            "types[]" => value == "game",
+            "types[]" => matches!(value.as_ref(), "game" | "dlc"),
             "drms[]" => value == "xbox",
             "page" => value.parse::<u16>().is_ok_and(|n| (1..=500).contains(&n)),
             _ => false,
         })
+}
+
+/// The search page of a title. Add-ons are a type of their own in the shop's search (1.7.0).
+fn search_url(text: &str, page: i64, addon: bool) -> Url {
+    let mut url = Url::parse("https://www.eneba.com/de/store/all").unwrap();
+    url.query_pairs_mut()
+        .append_pair("text", text)
+        .append_pair("types[]", "game")
+        .append_pair("drms[]", "xbox")
+        .append_pair("page", &page.to_string());
+    if addon {
+        url.query_pairs_mut().append_pair("types[]", "dlc");
+    }
+    url
 }
 
 /// One public search page per durable job.
@@ -398,6 +415,7 @@ pub(super) async fn search_page(
     names: &[String],
     known: &[String],
     page: i64,
+    addon: bool,
 ) -> Result<SearchPage, ShopError> {
     let Some(text) = names
         .first()
@@ -409,12 +427,7 @@ pub(super) async fn search_page(
             next_page: None,
         });
     };
-    let mut url = Url::parse("https://www.eneba.com/de/store/all").unwrap();
-    url.query_pairs_mut()
-        .append_pair("text", &text)
-        .append_pair("types[]", "game")
-        .append_pair("drms[]", "xbox")
-        .append_pair("page", &page.to_string());
+    let url = search_url(&text, page, addon);
     let mut client = PublicClient::new(Shop::Eneba).await?;
     let mut result = match client.get(&url, 2 * 1024 * 1024, false).await {
         Ok(body) => parse_search_page(&body, names, page)?,
@@ -554,6 +567,20 @@ mod tests {
     }
 
     #[test]
+    fn add_ons_are_searched_with_their_own_type_170() {
+        let game = search_url("Example", 1, false);
+        let addon = search_url("Example Pass", 2, true);
+        assert!(!game.as_str().contains("dlc"));
+        assert_eq!(
+            addon.query(),
+            Some("text=Example+Pass&types%5B%5D=game&drms%5B%5D=xbox&page=2&types%5B%5D=dlc")
+        );
+        assert!(search_query(&game) && search_query(&addon));
+        let odd = Url::parse("https://www.eneba.com/de/store/all?types[]=account").unwrap();
+        assert!(!search_query(&odd));
+    }
+
+    #[test]
     fn product_base_game_global_returns_every_field() {
         let product = parse_base();
         assert_eq!(product.id, "synthproduct0001");
@@ -609,6 +636,14 @@ mod tests {
         let product = parse(&url(SLUG), &body).unwrap();
         assert!(product.addon && !product.key_game);
         assert!(!parse_base().addon);
+        // 1.7.0: most add-ons name their game; until 1.6.3 they counted as no key at all.
+        let body = variant(|s| {
+            let product = product_of(s);
+            product["type"]["value"] = "DLC".into();
+            product["linkedProduct"] = serde_json::json!({"__ref": "Product::game"});
+        });
+        let linked = parse(&url(SLUG), &body).unwrap();
+        assert!(linked.addon && !linked.key_game);
         assert_ne!(product.fingerprint(), parse_base().fingerprint());
         let slug = SLUG.replace("horizon-5", "horizon-5-dlc");
         let product = parse(&url(&slug), &BASE.replace(SLUG, &slug)).unwrap();

@@ -1,0 +1,523 @@
+{
+  "endpoint": "GET /wishlist/{id}/parts",
+  "shape": {
+    "fields": {
+      "checked_at": {
+        "required": true,
+        "shape": {
+          "kind": "scalar",
+          "nullable": true,
+          "types": [
+            "number"
+          ]
+        }
+      },
+      "edition": {
+        "required": true,
+        "shape": {
+          "fields": {
+            "key": {
+              "required": true,
+              "shape": {
+                "fields": {
+                  "cents": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "number"
+                      ]
+                    }
+                  },
+                  "home": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "name": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  },
+                  "observed_at": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "number"
+                      ]
+                    }
+                  },
+                  "region": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  },
+                  "source": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  },
+                  "url": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  }
+                },
+                "kind": "object",
+                "nullable": true
+              }
+            },
+            "store": {
+              "required": true,
+              "shape": {
+                "nullable": true
+              }
+            },
+            "unsure": {
+              "required": true,
+              "shape": {
+                "kind": "scalar",
+                "types": [
+                  "number"
+                ]
+              }
+            },
+            "world": {
+              "required": true,
+              "shape": {
+                "fields": {
+                  "cents": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "number"
+                      ]
+                    }
+                  },
+                  "home": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "boolean"
+                      ]
+                    }
+                  },
+                  "name": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  },
+                  "observed_at": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "number"
+                      ]
+                    }
+                  },
+                  "region": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  },
+                  "source": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  },
+                  "url": {
+                    "required": true,
+                    "shape": {
+                      "kind": "scalar",
+                      "types": [
+                        "string"
+                      ]
+                    }
+                  }
+                },
+                "kind": "object",
+                "nullable": true
+              }
+            }
+          },
+          "kind": "object"
+        }
+      },
+      "parts": {
+        "required": true,
+        "shape": {
+          "items": {
+            "fields": {
+              "game": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "boolean"
+                  ]
+                }
+              },
+              "hint": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "nullable": true,
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "id": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "name": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "offers": {
+                "required": true,
+                "shape": {
+                  "fields": {
+                    "key": {
+                      "required": true,
+                      "shape": {
+                        "fields": {
+                          "cents": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "number"
+                              ]
+                            }
+                          },
+                          "home": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "boolean"
+                              ]
+                            }
+                          },
+                          "name": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          },
+                          "observed_at": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "number"
+                              ]
+                            }
+                          },
+                          "region": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          },
+                          "source": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          },
+                          "url": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          }
+                        },
+                        "kind": "object",
+                        "nullable": true
+                      }
+                    },
+                    "store": {
+                      "required": true,
+                      "shape": {
+                        "nullable": true
+                      }
+                    },
+                    "unsure": {
+                      "required": true,
+                      "shape": {
+                        "kind": "scalar",
+                        "types": [
+                          "number"
+                        ]
+                      }
+                    },
+                    "world": {
+                      "required": true,
+                      "shape": {
+                        "fields": {
+                          "cents": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "number"
+                              ]
+                            }
+                          },
+                          "home": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "boolean"
+                              ]
+                            }
+                          },
+                          "name": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          },
+                          "observed_at": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "number"
+                              ]
+                            }
+                          },
+                          "region": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          },
+                          "source": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          },
+                          "url": {
+                            "required": true,
+                            "shape": {
+                              "kind": "scalar",
+                              "types": [
+                                "string"
+                              ]
+                            }
+                          }
+                        },
+                        "kind": "object",
+                        "nullable": true
+                      }
+                    }
+                  },
+                  "kind": "object"
+                }
+              },
+              "parent": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "nullable": true,
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "sold": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "boolean"
+                  ]
+                }
+              },
+              "text": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "nullable": true,
+                  "types": [
+                    "string"
+                  ]
+                }
+              },
+              "title": {
+                "required": true,
+                "shape": {
+                  "kind": "scalar",
+                  "types": [
+                    "string"
+                  ]
+                }
+              }
+            },
+            "kind": "object"
+          },
+          "kind": "array"
+        }
+      },
+      "pending": {
+        "required": true,
+        "shape": {
+          "kind": "scalar",
+          "types": [
+            "number"
+          ]
+        }
+      },
+      "product": {
+        "required": true,
+        "shape": {
+          "fields": {
+            "chosen": {
+              "required": true,
+              "shape": {
+                "kind": "scalar",
+                "types": [
+                  "boolean"
+                ]
+              }
+            },
+            "title": {
+              "required": true,
+              "shape": {
+                "kind": "scalar",
+                "types": [
+                  "string"
+                ]
+              }
+            },
+            "url": {
+              "required": true,
+              "shape": {
+                "kind": "scalar",
+                "types": [
+                  "string"
+                ]
+              }
+            }
+          },
+          "kind": "object",
+          "nullable": true
+        }
+      },
+      "resumes_at": {
+        "required": true,
+        "shape": {
+          "kind": "scalar",
+          "nullable": true,
+          "types": [
+            "number"
+          ]
+        }
+      },
+      "skipped": {
+        "required": true,
+        "shape": {
+          "items": {
+            "kind": "scalar",
+            "types": [
+              "string"
+            ]
+          },
+          "kind": "array"
+        }
+      },
+      "status": {
+        "required": true,
+        "shape": {
+          "kind": "scalar",
+          "types": [
+            "string"
+          ]
+        }
+      },
+      "target_country": {
+        "required": true,
+        "shape": {
+          "kind": "scalar",
+          "types": [
+            "string"
+          ]
+        }
+      }
+    },
+    "kind": "object"
+  }
+}

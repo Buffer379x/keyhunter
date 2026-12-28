@@ -115,6 +115,81 @@ impl CatalogProvider for Provider {
             retry_at: None,
         }
     }
+    async fn store_products(
+        &self,
+        ids: &[String],
+        _market: &str,
+        _language: &str,
+    ) -> Result<Vec<Value>, CatalogError> {
+        if self.offline.load(Ordering::SeqCst) {
+            return Err(CatalogError::Unavailable);
+        }
+        Ok(store_catalog()
+            .into_iter()
+            .filter(|product| ids.iter().any(|id| product["ProductId"] == id.as_str()))
+            .collect())
+    }
+    async fn store_titles(
+        &self,
+        _text: &str,
+        _market: &str,
+    ) -> Result<Vec<(String, String, String)>, CatalogError> {
+        // The store's search only knows the game, the edition is no longer sold.
+        Ok(vec![(
+            "EXAMPLEGAME0".into(),
+            "Example".into(),
+            "Game".into(),
+        )])
+    }
+}
+
+/// The Microsoft catalog of "Example Premium" (1.7.0): the game, a season pass with a story and a costume, and a bonus
+/// that is sold nowhere by itself.
+fn store_catalog() -> Vec<Value> {
+    let product = |id: &str, kind: &str, title: &str, price: Option<f64>, contents: &[&str]| {
+        let related: Vec<Value> = if id == "EXAMPLEGAME0" {
+            vec![json!({"RelatedProductId":"EXAMPLEGOLD0","RelationshipType":"Bundle"})]
+        } else {
+            vec![]
+        };
+        let bundled: Vec<Value> = contents.iter().map(|id| json!({"BigId":id})).collect();
+        let sale: Vec<Value> = price
+            .iter()
+            .map(|price| json!({"Actions":["Purchase"],"Conditions":{},
+                "OrderManagementData":{"Price":{"ListPrice":price,"MSRP":price,"CurrencyCode":"EUR"}}}))
+            .collect();
+        json!({"ProductId":id,"ProductType":kind,"Properties":{"XboxConsoleGenCompatible":["ConsoleGen9"]},
+            "LocalizedProperties":[{"ProductTitle":title,"ShortDescription":format!("{title} description")}],
+            "MarketProperties":[{"RelatedProducts":related}],
+            "DisplaySkuAvailabilities":[{"Sku":{"SkuId":"0010","SkuType":"full","Properties":{"IsTrial":false,
+                "IsBundle":!contents.is_empty(),"BundledSkus":bundled}},"Availabilities":sale}]})
+    };
+    vec![
+        product("EXAMPLEGAME0", "Game", "Example", Some(13.99), &[]),
+        product(
+            "EXAMPLEGOLD0",
+            "Game",
+            "Example Premium",
+            None,
+            &["EXAMPLEGAME0", "EXAMPLEPASS0", "EXAMPLEBOWL0"],
+        ),
+        product(
+            "EXAMPLEPASS0",
+            "Durable",
+            "Example Season Pass",
+            Some(12.49),
+            &["EXAMPLESTORY", "EXAMPLESKIN0"],
+        ),
+        product(
+            "EXAMPLESTORY",
+            "Durable",
+            "Example: The Lost Story",
+            Some(9.99),
+            &[],
+        ),
+        product("EXAMPLESKIN0", "Durable", "Knight Costume", None, &[]),
+        product("EXAMPLEBOWL0", "Durable", "Blue Bowl", None, &[]),
+    ]
 }
 
 struct Fixture {
@@ -4019,17 +4094,19 @@ async fn accounts_never_count_as_key_prices_even_confirmed_by_hand_func04() {
     assert_eq!(badges[&id]["trend"], json!(vec![Value::Null; 14]));
 }
 
-/// The fingerprint a confirmation of `product` stores (`Product::fingerprint`: id, key type, platforms).
+/// The fingerprint a confirmation of `product` stores (`Product::fingerprint`: id, key type, platforms, add-on).
 fn fingerprint(product: &Value) -> String {
     use sha2::Digest;
-    let identity = json!([
+    let mut identity = json!([
         2,
         product["id"],
         product["key_game"],
         product["platform_ids"]
-    ])
-    .to_string();
-    hex::encode(sha2::Sha256::digest(identity.as_bytes()))
+    ]);
+    if product["addon"] == true {
+        identity.as_array_mut().unwrap().push("addon".into());
+    }
+    hex::encode(sha2::Sha256::digest(identity.to_string().as_bytes()))
 }
 
 /// FUNC-11: the wishlist and the tab Angebote count offers with one rule (valid seller prices of confirmed products
@@ -4811,4 +4888,254 @@ async fn a_shop_without_readable_prices_is_reported_161() {
     );
     run(links[0], "ok", Some("1500 ct")).await;
     assert_eq!(warning().await, Value::Null, "readable again");
+}
+
+/// Polls the check of the parts until the catalog was read.
+async fn parts_read(f: &Fixture, id: &str) -> Value {
+    for _ in 0..200 {
+        let (status, view) = f
+            .call("GET", &format!("/api/v1/wishlist/{id}/parts"), Value::Null)
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        if view["status"] != "reading" {
+            return view;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the contents were not read");
+}
+
+/// 1.7.0 "Einzelkauf prüfen": the contents of an edition with the prices of each, hidden from every list, and the
+/// contents the owner does not need stay marked.
+#[tokio::test]
+async fn an_edition_is_compared_with_its_parts_on_request_170() {
+    let f = Fixture::new().await;
+    let (id, pool, t) = wish_with_target(&f, "DE").await;
+    f.call("DELETE", &format!("/api/v1/wishlist/{id}"), Value::Null)
+        .await;
+    let (_, saved) = f
+        .call(
+            "POST",
+            "/api/v1/wishlist",
+            json!({"igdb_id":2,"platform_id":169}),
+        )
+        .await;
+    let id = saved["item"]["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/v1/wishlist/{id}/parts");
+    let (status, none) = f.call("GET", &path, Value::Null).await;
+    assert_eq!(
+        (status, &none["status"], &none["parts"]),
+        (StatusCode::OK, &json!("none"), &json!([]))
+    );
+    assert_eq!(
+        f.call(
+            "PUT",
+            &format!("{path}/skipped"),
+            json!({"ids":["EXAMPLEBOWL0"]})
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT,
+        "nothing to set aside before the first check"
+    );
+    for url in [
+        "https://www.xbox.com/de-DE/games/all-games",
+        "https://shop.example/x",
+    ] {
+        assert_eq!(
+            f.call("POST", &path, json!({"url":url})).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    let (status, _) = f.call("POST", &path, json!({})).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let view = parts_read(&f, &id).await;
+    assert_eq!(view["status"], "ready", "{view}");
+    assert_eq!(view["product"]["title"], "Example Premium");
+    assert_eq!(
+        view["product"]["url"],
+        "https://www.xbox.com/games/store/-/EXAMPLEGOLD0"
+    );
+    let rows: Vec<(&str, &Value, bool)> = view["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|part| {
+            (
+                part["id"].as_str().unwrap(),
+                &part["parent"],
+                part["sold"] == true,
+            )
+        })
+        .collect();
+    let pass = json!("EXAMPLEPASS0");
+    assert_eq!(
+        rows,
+        [
+            ("EXAMPLEGAME0", &Value::Null, true),
+            ("EXAMPLEPASS0", &Value::Null, true),
+            ("EXAMPLESTORY", &pass, true),
+            ("EXAMPLEBOWL0", &Value::Null, false),
+            ("EXAMPLESKIN0", &pass, false),
+        ]
+    );
+    assert!(
+        view["pending"].as_i64().unwrap() > 0,
+        "the shops are asked for the parts"
+    );
+
+    assert_eq!(view["resumes_at"], Value::Null);
+    sqlx::query("UPDATE shop_state SET retry_at=?")
+        .bind(t + 3600)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, resting) = f.call("GET", &path, Value::Null).await;
+    assert_eq!(
+        resting["resumes_at"],
+        t + 3600,
+        "every shop rests until then"
+    );
+    sqlx::query("UPDATE shop_state SET retry_at=0")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // The hidden parts are in no list, no count and no search for a game to assign a link to.
+    let (_, list) = f.call("GET", "/api/v1/wishlist", Value::Null).await;
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let (_, counts) = f.call("GET", "/api/v1/counts", Value::Null).await;
+    assert_eq!(counts["wishlist"], 1, "{counts}");
+
+    // Prices: an EU key and a cheaper Turkish one for the pass, the store price of the game.
+    let item = |product: &'static str| {
+        let (pool, id) = (pool.clone(), id.clone());
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "SELECT item_id FROM part_item WHERE wish_id=? AND product_id=?",
+            )
+            .bind(id)
+            .bind(product)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    let product = |id: &str, region: &str, allowed: Value, cents: i64| {
+        json!({"id":id,"name":"Example Season Pass (DLC)","title":"Example Season Pass","platform_ids":[169],
+            "addon":true,"key_game":false,"region":region,"allowed":allowed,"blocked":[],"purchase_country":"DE",
+            "offers":[{"id":"q","cents":cents,"seller":null}],"availability":"in_stock"})
+    };
+    let parts_of = item("EXAMPLEPASS0").await;
+    for (n, region, allowed, cents) in [
+        (1, "Europe", json!(["DE"]), 459),
+        (2, "Turkey", json!(["TR"]), 301),
+    ] {
+        let product = product(&format!("p{n}"), region, allowed, cents);
+        sqlx::query("INSERT INTO offer_link(wish_id,source,url,latest,observed_at,review,fingerprint,auto_discovered) VALUES(?,'eneba',?,?,?,'confirmed',?,1)")
+            .bind(&parts_of)
+            .bind(format!("https://www.eneba.com/de/xbox-pass-{n}"))
+            .bind(product.to_string())
+            // Older than a price in the lists may be: the parts are only read when the owner asks.
+            .bind(t - 20 * 86400)
+            .bind(fingerprint(&product))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    let (_, view) = f.call("GET", &path, Value::Null).await;
+    let offers = &view["parts"][1]["offers"];
+    assert_eq!(offers["key"]["cents"], 459, "{offers}");
+    assert_eq!(offers["key"]["name"], "Eneba");
+    assert_eq!(offers["key"]["home"], true);
+    assert_eq!(offers["store"], Value::Null);
+    assert_eq!(
+        (&offers["world"]["cents"], &offers["world"]["home"]),
+        (&json!(301), &json!(false)),
+        "the cheapest region stands beside the target country"
+    );
+
+    // Set aside, kept over the next check.
+    assert_eq!(
+        f.call(
+            "PUT",
+            &format!("{path}/skipped"),
+            json!({"ids":["EXAMPLEBOWL0"]})
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        f.call("PUT", &format!("{path}/skipped"), json!({"ids":["x"]}))
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    f.call("POST", &path, json!({})).await;
+    let view = parts_read(&f, &id).await;
+    assert_eq!(view["skipped"], json!(["EXAMPLEBOWL0"]));
+    assert_eq!(view["parts"][1]["offers"]["key"]["cents"], 459);
+
+    // An outage keeps what is known; a pasted link of another product is read instead.
+    f.provider.offline.store(true, Ordering::SeqCst);
+    f.call("POST", &path, json!({})).await;
+    let view = parts_read(&f, &id).await;
+    assert_eq!(view["status"], "unavailable");
+    assert_eq!(view["parts"].as_array().unwrap().len(), 5);
+    f.provider.offline.store(false, Ordering::SeqCst);
+    f.call(
+        "POST",
+        &path,
+        json!({"url":"https://www.xbox.com/de-DE/games/store/example-season-pass/EXAMPLEPASS0"}),
+    )
+    .await;
+    let view = parts_read(&f, &id).await;
+    assert_eq!(view["product"]["chosen"], true);
+    assert_eq!(view["parts"].as_array().unwrap().len(), 2, "{view}");
+    let hidden = async || -> (i64, i64) {
+        sqlx::query_as("SELECT (SELECT COUNT(*) FROM game WHERE part IS NOT NULL),(SELECT COUNT(*) FROM part_check)")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    assert_eq!(hidden().await, (2, 1), "parts of the former reading go");
+
+    // Bought: nothing of the check is left.
+    let (status, _) = f
+        .call(
+            "POST",
+            &format!("/api/v1/wishlist/{id}/purchase"),
+            json!({}),
+        )
+        .await;
+    assert!(status.is_success(), "{status}");
+    assert_eq!(hidden().await, (0, 0));
+    assert_eq!(
+        f.call("GET", &path, Value::Null).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+/// 1.7.0: only Xbox One and Series X|S editions can be read, and only for a target country.
+#[tokio::test]
+async fn parts_need_a_target_country_170() {
+    let f = Fixture::new().await;
+    let (_, saved) = f
+        .call(
+            "POST",
+            "/api/v1/wishlist",
+            json!({"igdb_id":2,"platform_id":169}),
+        )
+        .await;
+    let id = saved["item"]["id"].as_str().unwrap();
+    let (status, error) = f
+        .call("POST", &format!("/api/v1/wishlist/{id}/parts"), json!({}))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    let (status, _) = f
+        .call("POST", "/api/v1/wishlist/unknown/parts", json!({}))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

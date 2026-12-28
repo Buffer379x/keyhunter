@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import type { ReactNode } from 'react';
 import { BigPrice, Button, Help, Icon, Inset, Label, Panel, PanelHead, Pill, Reg, Seg, StatePill } from '../components';
 import { relativeTime } from '../time';
 import { countryData, regionCode } from './regions';
@@ -56,6 +57,8 @@ type Props = {
   /** The stored year in the shape of the Preisradar for the price outlook (1.4.0); null while loading. */
   trend?: { spans: TrendSpans; now: number } | null;
   onTab: (tab: string) => void;
+  /** "Einzelkauf" of an edition (1.7.0), across the whole width. */
+  parts?: ReactNode;
 };
 
 /** Preis: the best price in the target country against the cheapest region worldwide, the verdict, 30 days of history, the gauge, the facts and the price outlook (1.1.3). */
@@ -73,6 +76,7 @@ export default function PriceTab({
   arrows = 'price',
   trend = null,
   onTab,
+  parts,
 }: Props) {
   const now = Date.now() / 1000;
   const { targetCents, targetRow, world, saving } = summary;
@@ -474,6 +478,7 @@ export default function PriceTab({
         </Panel>
         <OutlookPanel result={facts?.result ?? null} judgement={facts?.judgement ?? null} money={money} land={land} arrows={arrows} sales={sales} />
       </div>
+      {parts}
     </div>
   );
 }

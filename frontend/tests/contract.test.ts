@@ -28,6 +28,8 @@ const SNAPSHOTS: Record<string, Source[]> = {
   offers: [{ type: ['src/features/offers-model.ts', 'OffersView'] }],
   'fetch-status': [{ call: '/status/fetch' }],
   // When the shops are asked about a game next (1.6.3).
+  // "Einzelkauf prüfen" (1.7.0).
+  parts: [{ type: ['src/features/parts-model.ts', 'PartsView'] }],
   checks: [{ type: ['src/features/check-plan.ts', 'CheckPlan'] }],
   counts: [{ call: '/counts' }],
   // The page "Prüfen" (1.6.1).

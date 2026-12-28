@@ -35,6 +35,8 @@ const MAX_BODY: usize = 4 * 1024 * 1024;
 const MAX_SEARCH: usize = 10;
 /// Pause between two catalog requests: one at a time, never faster than this.
 const SPACING: Duration = Duration::from_secs(1);
+/// Most products one catalog request asks for (about 50 KiB each, see [`MAX_BODY`]).
+const MAX_RAW: usize = 15;
 /// Only euro prices count: KeyHunter compares in euro (`app_settings.currency`).
 const CURRENCY: &str = "EUR";
 
@@ -56,7 +58,7 @@ fn valid_id(id: &str) -> bool {
 }
 
 /// The canonical store link of a store id; xbox.com forwards it to the visitor's language.
-pub(super) fn link(id: &str) -> String {
+pub(crate) fn link(id: &str) -> String {
     format!("https://{HOST}/games/store/-/{}", id.to_ascii_uppercase())
 }
 
@@ -150,13 +152,50 @@ fn market_of(country: &str) -> Option<String> {
         .then(|| country.to_ascii_uppercase())
 }
 
-fn catalog_url(ids: &[String], market: &str) -> Url {
+fn catalog_url(ids: &[String], market: &str, language: &str) -> Url {
     let mut url = Url::parse(CATALOG).expect("static url");
     url.query_pairs_mut()
         .append_pair("bigIds", &ids.join(","))
         .append_pair("market", market)
-        .append_pair("languages", LANGUAGE);
+        .append_pair("languages", language);
     url
+}
+
+/// The raw catalog products with these store ids, their texts in `language` (1.7.0, `parts`); unknown ids are left out.
+pub(crate) async fn raw_products(
+    ids: &[String],
+    market: &str,
+    language: &str,
+) -> Result<Vec<Value>, ShopError> {
+    let market = market_of(market).ok_or(ShopError::NotFound)?;
+    let ids: Vec<String> = ids.iter().filter(|id| valid_id(id)).cloned().collect();
+    let mut all = vec![];
+    for chunk in ids.chunks(MAX_RAW) {
+        let mut data = get_json(catalog_url(chunk, &market, language)).await?;
+        if let Some(products) = data["Products"].as_array_mut() {
+            all.append(products);
+        }
+    }
+    Ok(all)
+}
+
+/// Id, title and type of the products the store's search answers to a text (1.7.0, `parts`).
+pub(crate) async fn titles(
+    text: &str,
+    market: &str,
+) -> Result<Vec<(String, String, String)>, ShopError> {
+    let market = market_of(market).ok_or(ShopError::NotFound)?;
+    let data = answer(text, &market).await?;
+    Ok(answered(&data)
+        .map(|(id, title, kind)| (id.to_ascii_uppercase(), title.into(), kind.into()))
+        .collect())
+}
+
+/// Whether the store sells the catalog product by itself for euro on an Xbox console now.
+pub(crate) fn sold(product: &Value) -> bool {
+    offers(product, unix_now())
+        .iter()
+        .any(|offer| offer.currency == CURRENCY)
 }
 
 /// The store product behind a canonical link, priced for `country` (the target country).
@@ -166,7 +205,7 @@ pub(super) async fn product(url: &Url, country: &str) -> Result<Product, ShopErr
         // Without a target country there is no store to read; the link waits without a price.
         return Err(ShopError::NotFound);
     };
-    let data = get_json(catalog_url(std::slice::from_ref(&id), &market)).await?;
+    let data = get_json(catalog_url(std::slice::from_ref(&id), &market, LANGUAGE)).await?;
     let found = data["Products"]
         .as_array()
         .into_iter()
@@ -188,7 +227,7 @@ fn unix_now() -> i64 {
 
 /// Seconds of an ISO time of the catalog ("2027-01-07T09:59:59.0000000Z", UTC); `None` for the "open end" years 9998
 /// and 9999 and for anything that is no such time (only UTC, written with "Z", an optional fraction before it).
-fn time_of(value: &Value) -> Option<i64> {
+pub(crate) fn time_of(value: &Value) -> Option<i64> {
     let raw = value.as_str()?.as_bytes();
     if raw.len() < 20
         || raw[4] != b'-'
@@ -250,7 +289,7 @@ fn cents(value: &Value) -> Option<i64> {
 }
 
 /// The console generations of a product as IGDB platforms (Xbox Series X|S 169, Xbox One 49).
-fn platforms(product: &Value) -> Vec<i64> {
+pub(crate) fn platforms(product: &Value) -> Vec<i64> {
     let mut ids: Vec<i64> = product["Properties"]["XboxConsoleGenCompatible"]
         .as_array()
         .into_iter()
@@ -444,7 +483,7 @@ const MAX_TEXTS: usize = 8;
 /// does not, because the title is "Street Fighter™ 6". So the catalog name comes first, then with its numbers written the
 /// other way, then its first words; the titles found by those show how the store writes the beginning, and the next text
 /// goes one word further from there ("Call of Duty" → "Call of Duty®: Modern" → "Call of Duty®: Modern Warfare® III").
-struct Texts {
+pub(crate) struct Texts {
     /// The words of the name and the number of them the store's spelling is known for.
     name: String,
     words: Vec<(String, usize)>,
@@ -454,7 +493,7 @@ struct Texts {
 }
 
 impl Texts {
-    fn new(name: &str) -> Self {
+    pub(crate) fn new(name: &str) -> Self {
         let name: String = name.trim().chars().take(120).collect();
         let words = spans(&name);
         let mut waiting = std::collections::VecDeque::from([name.clone()]);
@@ -473,7 +512,7 @@ impl Texts {
         }
     }
 
-    fn next(&mut self) -> Option<String> {
+    pub(crate) fn next(&mut self) -> Option<String> {
         if self.asked.len() >= MAX_TEXTS {
             return None;
         }
@@ -488,7 +527,7 @@ impl Texts {
     }
 
     /// Reads the store's spelling of the longest common beginning from titles that are not the wish.
-    fn learn<'a>(&mut self, titles: impl Iterator<Item = &'a str>) {
+    pub(crate) fn learn<'a>(&mut self, titles: impl Iterator<Item = &'a str>) {
         let before = self.known;
         // The beginnings with the signs up to the next word, "Call of Duty®: " and "Call of Duty® ".
         let mut beginnings: Vec<String> = vec![];
@@ -624,7 +663,7 @@ async fn buyable(ids: &[String], market: &str) -> Result<Vec<String>, ShopError>
     if ids.is_empty() {
         return Ok(vec![]);
     }
-    let data = get_json(catalog_url(ids, market)).await?;
+    let data = get_json(catalog_url(ids, market, LANGUAGE)).await?;
     let now = unix_now();
     Ok(data["Products"]
         .as_array()

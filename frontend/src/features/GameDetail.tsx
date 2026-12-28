@@ -3,6 +3,7 @@ import type { CatalogGame } from '../api';
 import { Button, Cover, Icon, Notice, Panel, Pill, StatePill, TabPanel, TagChip, Tabs } from '../components';
 import AlarmTab from './AlarmTab';
 import GameInfoTab from './GameInfoTab';
+import EditionParts from './EditionParts';
 import EditionComparison, { editionName } from './EditionComparison';
 import HistoryTab from './HistoryTab';
 import NextCheck from './NextCheck';
@@ -10,6 +11,7 @@ import InfosTab, { reviewLinks } from './InfosTab';
 import OffersTab from './Offers';
 import { fetchFailed, offerRows, summarize } from './offers-model';
 import type { Basis, OffersView, Summary } from './offers-model';
+import { comparable } from './parts-model';
 import { rulePrice, ruleTarget, targetReached, useAlertRule } from './PriceAlerts';
 import type { AlertState, Rule } from './PriceAlerts';
 import PriceTab from './PriceTab';
@@ -411,6 +413,7 @@ function Detail(props: Props & { alert: AlertState; rule: Rule | null }) {
             arrows={arrows}
             trend={trend}
             onTab={go}
+            parts={!preview && comparable(item) && <EditionParts id={item.id} code={code || 'Zielland'} />}
           />
         )}
       </TabPanel>

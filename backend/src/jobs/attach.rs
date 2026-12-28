@@ -33,11 +33,26 @@ pub(super) async fn enqueue_candidates(
     initial: bool,
 ) -> sqlx::Result<i64> {
     let mut holders = offers::Holders::new(&offers::assignments(&mut *conn).await?);
-    enqueue_held(conn, shop, id, urls, t, initial, &mut holders).await
+    let part: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM wishlist_item w JOIN game g ON g.id=w.game_id WHERE w.id=? AND g.part IS NOT NULL)")
+        .bind(id)
+        .fetch_one(&mut *conn)
+        .await?;
+    enqueue_held(
+        conn,
+        shop,
+        id,
+        urls,
+        t,
+        initial,
+        (!part).then_some(&mut holders),
+    )
+    .await
 }
 
 /// [`enqueue_candidates`] with the assignments read once by the caller; new links are added to them, so the next
-/// wish of the same batch sees them.
+/// wish of the same batch sees them. Without `holders` for the part of an edition (1.7.0): it only compares prices, so it
+/// neither takes a product from a wish nor leaves one to it.
+#[allow(clippy::too_many_arguments)]
 async fn enqueue_held(
     conn: &mut sqlx::SqliteConnection,
     shop: Shop<'_>,
@@ -45,7 +60,7 @@ async fn enqueue_held(
     urls: &[String],
     t: i64,
     initial: bool,
-    holders: &mut offers::Holders,
+    mut holders: Option<&mut offers::Holders>,
 ) -> sqlx::Result<i64> {
     let mut found = 0;
     for raw in urls {
@@ -53,7 +68,10 @@ async fn enqueue_held(
             continue;
         };
         // One game per product (1.1.4): the search leaves a product out that another wish holds already.
-        if holders.taken(id, shop.id(), url.as_str()) {
+        if holders
+            .as_ref()
+            .is_some_and(|held| held.taken(id, shop.id(), url.as_str()))
+        {
             continue;
         }
         let link: Option<i64> = sqlx::query_scalar(
@@ -68,7 +86,9 @@ async fn enqueue_held(
         .fetch_optional(&mut *conn)
         .await?;
         if let Some(link) = link {
-            holders.add(id, shop.id(), url.as_str());
+            if let Some(held) = &mut holders {
+                held.add(id, shop.id(), url.as_str());
+            }
             sqlx::query(
                 "INSERT OR IGNORE INTO shop_job(source,link_id,due,initial) VALUES(?,?,?,?)",
             )
@@ -90,7 +110,7 @@ pub(super) async fn confirm_discovered(
     product: &Product,
 ) -> sqlx::Result<()> {
     let wish: Option<offers::Wish> = sqlx::query_as(
-        "SELECT w.platform_id,g.manual_title,c.payload
+        "SELECT w.platform_id,g.manual_title,COALESCE(c.payload,g.part) AS payload
         FROM offer_link l JOIN wishlist_item w ON w.id=l.wish_id JOIN game g ON g.id=w.game_id
         LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id
         WHERE l.id=? AND l.auto_discovered=1 AND l.review='pending'",
@@ -120,17 +140,6 @@ pub(super) async fn attach(pool: &SqlitePool, shop: Shop<'_>) -> anyhow::Result<
     attach_items(pool, shop, &ids, false).await
 }
 
-/// Attach indexed candidates to one item (when it is saved, restored or previewed);
-/// `initial` when a user action asked for it.
-async fn attach_wish(
-    pool: &SqlitePool,
-    shop: Shop<'_>,
-    id: &str,
-    initial: bool,
-) -> anyhow::Result<()> {
-    attach_items(pool, shop, &[id.to_string()], initial).await
-}
-
 /// Links the indexed candidates of the shop whose title keys fit an item to that item, with the same few queries
 /// for one item or the whole wishlist (PERF-08). Items that are gone are skipped.
 async fn attach_items(
@@ -152,10 +161,15 @@ async fn attach_items(
     // In the order of `ids` (the oldest wish first): of two wishes a new product fits, the older one gets it (1.1.4).
     let mut wishes = offers::wishes(pool, &ids_json).await?;
     let wished = offers::wished_keys(pool).await?;
+    let mut parts = std::collections::BTreeSet::new();
     let keys: Vec<(String, Vec<String>)> = ids
         .iter()
         .filter_map(|id| {
-            let names = offers::search_names(id, &wishes.remove(id)?, &wished);
+            let wish = wishes.remove(id)?;
+            if wish.part() {
+                parts.insert(id.clone());
+            }
+            let names = offers::search_names(id, &wish, &wished);
             Some((id.clone(), shop.candidate_keys(&names)))
         })
         .filter(|(_, keys)| !keys.is_empty())
@@ -214,7 +228,8 @@ async fn attach_items(
     // lock for seconds on a large wishlist.
     let mut holders = offers::Holders::new(&offers::assignments(&mut *tx).await?);
     for (id, urls) in &work {
-        enqueue_held(&mut tx, shop, id, urls, t, initial, &mut holders).await?;
+        let held = (!parts.contains(*id)).then_some(&mut holders);
+        enqueue_held(&mut tx, shop, id, urls, t, initial, held).await?;
     }
     tx.commit().await?;
     Ok(())
@@ -235,9 +250,9 @@ pub(crate) async fn queue_search(
     Ok(())
 }
 
-/// Link the indexed candidates of every shop to an item; `direct` as for [`queue_search`]. A failure or an
+/// Link the indexed candidates of every shop to the items; `direct` as for [`queue_search`]. A failure or an
 /// interrupted request is no loss: the next start or discovery attaches them again.
-pub(crate) async fn attach_candidates(pool: &SqlitePool, id: &str, direct: bool) {
+pub(crate) async fn attach_candidates(pool: &SqlitePool, ids: &[String], direct: bool) {
     let registry = match crate::shops::custom::Registry::load(pool).await {
         Ok(registry) => registry,
         Err(error) => {
@@ -246,7 +261,7 @@ pub(crate) async fn attach_candidates(pool: &SqlitePool, id: &str, direct: bool)
         }
     };
     for shop in registry.all().filter(|shop| shop.is_server()) {
-        if let Err(error) = attach_wish(pool, shop, id, direct).await {
+        if let Err(error) = attach_items(pool, shop, ids, direct).await {
             attach_failed(pool, shop, &error).await;
         }
     }
@@ -256,7 +271,7 @@ pub(crate) async fn attach_candidates(pool: &SqlitePool, id: &str, direct: bool)
 /// or previewed. New jobs are direct user actions (they bypass pacing only for wishes).
 pub(crate) async fn schedule_wish(pool: &SqlitePool, id: &str) -> sqlx::Result<()> {
     queue_search(&mut *pool.acquire().await?, id, true).await?;
-    attach_candidates(pool, id, true).await;
+    attach_candidates(pool, &[id.to_owned()], true).await;
     Ok(())
 }
 

@@ -126,8 +126,14 @@ impl Wish {
     }
 
     /// The wish is an add-on (1.1.6, IGDB "DLC", "Expansion", "Pack / Addon"): its keys are the shops' add-on keys.
-    fn addon(&self) -> bool {
+    pub(crate) fn addon(&self) -> bool {
         self.game().is_some_and(|game| game.kind == "dlc")
+    }
+
+    /// The wish is a part of an edition ("Einzelkauf prüfen", 1.7.0): no catalog game, but a product of the Microsoft
+    /// catalog with its titles and every console it runs on ([`crate::parts`]).
+    pub(crate) fn part(&self) -> bool {
+        self.game().is_some_and(|game| game.igdb_id == 0)
     }
 
     /// An activation code of the wish's kind: a game key, or for an add-on wish also an add-on key (1.1.6).
@@ -187,9 +193,10 @@ impl Wish {
         self.game().is_some_and(|game| {
             game.selection_allowed()
                 && game.platforms.iter().any(|p| p.id == self.platform_id)
-                && name_keys(&game).contains(&match_key(&product.title))
+                && (name_keys(&game).contains(&match_key(&product.title))
+                    || (game.igdb_id == 0 && self.title_matches(product)))
         }) && self.kind_matches(product)
-            && product.platform_ids.contains(&self.platform_id)
+            && (product.platform_ids.contains(&self.platform_id) || self.part_platform(product))
             && self.same_release(product, peers)
     }
 
@@ -200,8 +207,21 @@ impl Wish {
         self.kind_matches(product) && self.platform_matches(product) && self.title_matches(product)
     }
 
+    /// The key names a console the part of an edition runs on: the same store product, whatever the wish's own console.
+    /// A key without any platform stays unsure: nobody reviews the products of a part.
+    fn part_platform(&self, product: &Product) -> bool {
+        self.game().is_some_and(|game| {
+            game.igdb_id == 0
+                && game
+                    .platforms
+                    .iter()
+                    .any(|p| product.platform_ids.contains(&p.id))
+        })
+    }
+
     fn platform_matches(&self, product: &Product) -> bool {
         product.platform_ids.contains(&self.platform_id)
+            || self.part_platform(product)
             || (matches!(self.platform_id, 12 | 11) && product.platform_ids.contains(&XBOX_ONE))
     }
 
@@ -224,7 +244,7 @@ impl Wish {
     /// released more than a year apart (or without a known date), makes the title ambiguous ("Doom" 1993 and 2016). An
     /// Xbox One key for an Xbox 360 or original Xbox wish may always be a newer game of the same name.
     pub(crate) fn same_release(&self, product: &Product, peers: &[Peer]) -> bool {
-        if !product.platform_ids.contains(&self.platform_id) {
+        if !product.platform_ids.contains(&self.platform_id) && !self.part_platform(product) {
             return false;
         }
         let wished = self
@@ -352,7 +372,7 @@ fn longest_word(name: &str) -> String {
 
 /// The title keys of every wish by item id, for [`search_names`].
 pub(crate) async fn wished_keys(pool: &SqlitePool) -> sqlx::Result<BTreeMap<String, Vec<String>>> {
-    let rows: Vec<ItemWish> = sqlx::query_as("SELECT w.id,w.platform_id,g.manual_title,c.payload FROM wishlist_item w JOIN game g ON g.id=w.game_id LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id WHERE w.state!='owned'")
+    let rows: Vec<ItemWish> = sqlx::query_as("SELECT w.id,w.platform_id,g.manual_title,c.payload FROM wishlist_item w JOIN game g ON g.id=w.game_id LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id WHERE w.state!='owned' AND g.part IS NULL")
         .fetch_all(pool).await?;
     Ok(rows
         .into_iter()
@@ -369,6 +389,10 @@ pub(crate) fn search_names(
     wished: &BTreeMap<String, Vec<String>>,
 ) -> Vec<String> {
     let mut names = wish.names();
+    // A part is priced without the owner's review, so only by its own names.
+    if wish.part() {
+        return names;
+    }
     let near = names
         .first()
         .map(|name| near_names(name))
@@ -394,13 +418,13 @@ pub(crate) async fn wishes(
     pool: &SqlitePool,
     ids_json: &str,
 ) -> sqlx::Result<BTreeMap<String, Wish>> {
-    let rows: Vec<ItemWish> = sqlx::query_as("SELECT w.id,w.platform_id,g.manual_title,c.payload FROM wishlist_item w JOIN game g ON g.id=w.game_id LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id WHERE w.id IN (SELECT value FROM json_each(?))")
+    let rows: Vec<ItemWish> = sqlx::query_as("SELECT w.id,w.platform_id,g.manual_title,COALESCE(c.payload,g.part) AS payload FROM wishlist_item w JOIN game g ON g.id=w.game_id LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id WHERE w.id IN (SELECT value FROM json_each(?))")
         .bind(ids_json).fetch_all(pool).await?;
     Ok(rows.into_iter().map(|row| (row.id, row.wish)).collect())
 }
 
 pub(crate) async fn wish(pool: &SqlitePool, id: &str) -> ApiResult<Wish> {
-    sqlx::query_as("SELECT w.platform_id,g.manual_title,c.payload FROM wishlist_item w JOIN game g ON g.id=w.game_id LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id WHERE w.id=?")
+    sqlx::query_as("SELECT w.platform_id,g.manual_title,COALESCE(c.payload,g.part) AS payload FROM wishlist_item w JOIN game g ON g.id=w.game_id LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id WHERE w.id=?")
         .bind(id).fetch_optional(pool).await?.ok_or(NOT_FOUND)
 }
 
@@ -929,14 +953,15 @@ pub(crate) fn product_key(source: &str, url: &str) -> String {
     }
 }
 
-/// Every assignment that counts: all links except those set aside ("Verwerfen"), in the order they were wished.
+/// Every assignment that counts: all links except those set aside ("Verwerfen"), in the order they were wished. The parts of
+/// an edition (1.7.0) only compare prices and hold nothing.
 pub(crate) async fn assignments<'e>(
     executor: impl sqlx::Executor<'e, Database = sqlx::Sqlite>,
 ) -> sqlx::Result<Vec<Assigned>> {
     sqlx::query_as(AssertSqlSafe(format!(
         "SELECT l.wish_id,l.source,l.url,{} AS name,w.platform_id,w.state
         FROM offer_link l JOIN wishlist_item w ON w.id=l.wish_id JOIN game g ON g.id=w.game_id
-        LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id WHERE l.review!='rejected' ORDER BY w.created_at,l.id",
+        LEFT JOIN catalog_game c ON c.igdb_id=g.igdb_id WHERE l.review!='rejected' AND g.part IS NULL ORDER BY w.created_at,l.id",
         eventlog::GAME_NAME
     )))
     .fetch_all(executor)
@@ -1272,8 +1297,31 @@ const REFRESH_SPACING: i64 = 900;
 
 /// The request counts from the moment the shop can start a job again (`?1` now, `?2` UTC day, `?3` default budget): while
 /// it pauses after an error or its daily budget is used up, the request keeps its place at the front (1.6.3).
-const REQUESTED_FROM: &str = "(SELECT MAX(?1,p.retry_at,CASE WHEN p.budget_day=?2 AND p.jobs_today>=COALESCE(s.daily_jobs,?3) THEN (?2+1)*86400 ELSE 0 END)
+pub(crate) const REQUESTED_FROM: &str = "(SELECT MAX(?1,p.retry_at,CASE WHEN p.budget_day=?2 AND p.jobs_today>=COALESCE(s.daily_jobs,?3) THEN (?2+1)*86400 ELSE 0 END)
     FROM shop_state p JOIN source_settings s ON s.id=p.source WHERE p.source=shop_job.source)";
+
+/// Puts every check of the items that did not run in the last 15 minutes to the front of the queue.
+pub(crate) async fn request_checks(pool: &SqlitePool, ids: &[String], t: i64) -> sqlx::Result<()> {
+    let ids = serde_json::to_string(ids).unwrap_or_default();
+    // A requested refresh gets top priority, also for links whose last fetch failed. The whole
+    // search run is a direct user action and bypasses pacing (module docs of `jobs`).
+    for change in [
+        format!("UPDATE shop_job SET due=MIN(due,?1),requested_at={REQUESTED_FROM},search_page=1,result_count=0,initial=1
+            WHERE wish_id IN (SELECT value FROM json_each(?4)) AND lease_until<=?1 AND COALESCE(checked_at,0)<=?5"),
+        format!("UPDATE shop_job SET due=MIN(due,?1),requested_at={REQUESTED_FROM} WHERE lease_until<=?1
+            AND link_id IN (SELECT id FROM offer_link WHERE wish_id IN (SELECT value FROM json_each(?4)) AND review!='rejected' AND COALESCE(attempted_at,0)<=?5)"),
+    ] {
+        sqlx::query(AssertSqlSafe(change))
+            .bind(t)
+            .bind(t / crate::DAY)
+            .bind(crate::jobs::budget::daily_budget())
+            .bind(&ids)
+            .bind(t - REFRESH_SPACING)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
 
 /// POST /api/v1/wishlist/{id}/offers/refresh ("Jetzt prüfen"): the checks of the game go to the front of the queue.
 /// Answers how many do (`queued`, running ones included) and how many were left out because they ran in the last
@@ -1285,25 +1333,8 @@ pub(crate) async fn refresh(
     crate::wishlist::require_unowned(&state.pool, &id).await?;
     wish(&state.pool, &id).await?;
     let t = now();
-    let budget = crate::jobs::budget::daily_budget();
     crate::jobs::attach::schedule_wish(&state.pool, &id).await?;
-    // A requested refresh gets top priority, also for links whose last fetch failed. The whole
-    // search run is a direct user action and bypasses pacing (module docs of `jobs`).
-    for change in [
-        format!("UPDATE shop_job SET due=MIN(due,?1),requested_at={REQUESTED_FROM},search_page=1,result_count=0,initial=1
-            WHERE wish_id=?4 AND lease_until<=?1 AND COALESCE(checked_at,0)<=?5"),
-        format!("UPDATE shop_job SET due=MIN(due,?1),requested_at={REQUESTED_FROM} WHERE lease_until<=?1
-            AND link_id IN (SELECT id FROM offer_link WHERE wish_id=?4 AND review!='rejected' AND COALESCE(attempted_at,0)<=?5)"),
-    ] {
-        sqlx::query(AssertSqlSafe(change))
-            .bind(t)
-            .bind(t / crate::DAY)
-            .bind(budget)
-            .bind(&id)
-            .bind(t - REFRESH_SPACING)
-            .execute(&state.pool)
-            .await?;
-    }
+    request_checks(&state.pool, std::slice::from_ref(&id), t).await?;
     let (queued, recent): (i64, i64) = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT COALESCE(SUM(j.requested_at>=?2 OR j.lease_until>?2),0),COALESCE(SUM(j.requested_at<?2 AND j.lease_until<=?2),0)
         FROM {} WHERE t.id=?1 AND s.enabled AND s.configured AND (j.link_id IS NULL OR l.review!='rejected')

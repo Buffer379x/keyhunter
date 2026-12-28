@@ -62,6 +62,54 @@ impl CatalogProvider for Provider {
             retry_at: None,
         }
     }
+    async fn store_titles(
+        &self,
+        _: &str,
+        _: &str,
+    ) -> Result<Vec<(String, String, String)>, CatalogError> {
+        Ok(vec![(
+            "EXAMPLEBUND0".into(),
+            "Example".into(),
+            "Game".into(),
+        )])
+    }
+    /// "Example" is a bundle of a game and a pack of two add-ons (1.7.0).
+    async fn store_products(
+        &self,
+        ids: &[String],
+        _: &str,
+        _: &str,
+    ) -> Result<Vec<Value>, CatalogError> {
+        let product = |id: &str, kind: &str, title: &str, text: &str, contents: &[&str]| {
+            let bundled: Vec<Value> = contents.iter().map(|id| json!({"BigId": id})).collect();
+            json!({"ProductId":id,"ProductType":kind,"Properties":{"XboxConsoleGenCompatible":["ConsoleGen9"]},
+                "LocalizedProperties":[{"ProductTitle":title,"ShortDescription":text}],
+                "DisplaySkuAvailabilities":[{"Sku":{"SkuId":"0010","SkuType":"full",
+                    "Properties":{"IsBundle":!contents.is_empty(),"BundledSkus":bundled}},"Availabilities":[]}]})
+        };
+        Ok([
+            product(
+                "EXAMPLEBUND0",
+                "Game",
+                "Example",
+                "",
+                &["EXAMPLEGAME0", "EXAMPLEPACK0"],
+            ),
+            product("EXAMPLEGAME0", "Game", "Example Game", "The game.", &[]),
+            product(
+                "EXAMPLEPACK0",
+                "Durable",
+                "Example Pack",
+                "",
+                &["EXAMPLESKIN0", "EXAMPLEBOWL0"],
+            ),
+            product("EXAMPLESKIN0", "Durable", "Costume", "", &[]),
+            product("EXAMPLEBOWL0", "Durable", "Bowl", "", &[]),
+        ]
+        .into_iter()
+        .filter(|product| ids.iter().any(|id| product["ProductId"] == id.as_str()))
+        .collect())
+    }
 }
 
 struct Api {
@@ -539,7 +587,7 @@ async fn get(api: &Api, path: &str) -> Value {
 
 #[tokio::test]
 async fn the_main_responses_keep_the_shapes_the_frontend_types_are_checked_against_func06() {
-    let (_dir, api, [priced, pending]) = fixture().await;
+    let (dir, api, [priced, pending]) = fixture().await;
 
     let wishlist = get(&api, "/wishlist").await;
     assert_eq!(wishlist.as_array().unwrap().len(), 4);
@@ -597,6 +645,56 @@ async fn the_main_responses_keep_the_shapes_the_frontend_types_are_checked_again
         ),
     );
     check("checks", "GET /wishlist/{id}/checks", checks);
+    // The parts of an edition (1.7.0), before a check and after one with a price for a part.
+    let path = format!("/wishlist/{priced}/parts");
+    let before = shape(&get(&api, &path).await);
+    api.ok("POST", &path, json!({})).await;
+    let mut parts = Value::Null;
+    for _ in 0..200 {
+        parts = get(&api, &path).await;
+        if parts["status"] != "reading" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(parts["status"], "ready", "{parts}");
+    let pool = SqlitePool::connect_with(
+        SqliteConnectOptions::new().filename(dir.path().join("data/keyhunter.db")),
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO offer_link(wish_id,source,url,review,fingerprint,latest,observed_at,confirmed_name)
+        SELECT p.item_id,l.source,l.url||'-part','confirmed',l.fingerprint,json_set(l.latest,'$.title','Example Game'),l.observed_at,l.confirmed_name
+        FROM part_item p JOIN offer_link l ON l.wish_id=p.wish_id AND l.review='confirmed' WHERE p.product_id='EXAMPLEGAME0'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    api.ok(
+        "PUT",
+        &format!("{path}/skipped"),
+        json!({"ids":["EXAMPLEBOWL0"]}),
+    )
+    .await;
+    sqlx::query("UPDATE shop_state SET retry_at=9999999999")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let resting = shape(&get(&api, &path).await);
+    sqlx::query("UPDATE shop_state SET retry_at=0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    pool.close().await;
+    let parts = get(&api, &path).await;
+    assert!(parts["parts"][0]["offers"]["key"].is_object(), "{parts}");
+    let parts = shape(&parts);
+    check(
+        "parts",
+        "GET /wishlist/{id}/parts",
+        merge(merge(before, resting), parts),
+    );
     let reviews = get(&api, "/reviews").await;
     assert_eq!(reviews["items"].as_array().unwrap().len(), 3, "{reviews}");
     check("reviews", "GET /reviews", shape(&reviews));

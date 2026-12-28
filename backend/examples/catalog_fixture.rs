@@ -173,6 +173,90 @@ impl CatalogProvider for FixtureProvider {
             ),
         ])
     }
+    /// The contents of "Forza Horizon 5: Premium Edition" for "Einzelkauf prüfen" (1.7.0); the store's search only knows
+    /// the game, which names the edition as a bundle.
+    async fn store_titles(
+        &self,
+        _text: &str,
+        _market: &str,
+    ) -> Result<Vec<(String, String, String)>, CatalogError> {
+        Ok(vec![(
+            "FIXTUREGAME0".into(),
+            "Forza Horizon 5".into(),
+            "Game".into(),
+        )])
+    }
+    async fn store_products(
+        &self,
+        ids: &[String],
+        _market: &str,
+        _language: &str,
+    ) -> Result<Vec<serde_json::Value>, CatalogError> {
+        let product = |id: &str, kind: &str, title: &str, text: &str, contents: &[&str]| {
+            let bundled: Vec<_> = contents
+                .iter()
+                .map(|id| serde_json::json!({"BigId":id}))
+                .collect();
+            let related = if id == "FIXTUREGAME0" {
+                serde_json::json!([{"RelatedProductId":"FIXTUREGOLD0","RelationshipType":"Bundle"}])
+            } else {
+                serde_json::json!([])
+            };
+            serde_json::json!({"ProductId":id,"ProductType":kind,
+                "Properties":{"XboxConsoleGenCompatible":["ConsoleGen8","ConsoleGen9"]},
+                "LocalizedProperties":[{"ProductTitle":title,"ShortDescription":text}],
+                "MarketProperties":[{"RelatedProducts":related}],
+                "DisplaySkuAvailabilities":[{"Sku":{"SkuId":"0010","SkuType":"full",
+                    "Properties":{"IsBundle":!contents.is_empty(),"BundledSkus":bundled}},"Availabilities":[]}]})
+        };
+        Ok([
+            product(
+                "FIXTUREGAME0",
+                "Game",
+                "Forza Horizon 5",
+                "Synthetisch.",
+                &[],
+            ),
+            product(
+                "FIXTUREGOLD0",
+                "Game",
+                "Forza Horizon 5 Premium Edition",
+                "Synthetisch.",
+                &["FIXTUREGAME0", "FIXTUREPASS0", "FIXTURESKIN0"],
+            ),
+            product(
+                "FIXTUREPASS0",
+                "Durable",
+                "Forza Horizon 5 Expansions",
+                "Synthetisch.",
+                &["FIXTUREWHEEL", "FIXTURERALLY"],
+            ),
+            product(
+                "FIXTUREWHEEL",
+                "Durable",
+                "Forza Horizon 5 Wheel Park",
+                "Synthetische Erweiterung.",
+                &[],
+            ),
+            product(
+                "FIXTURERALLY",
+                "Durable",
+                "Forza Horizon 5 Rally",
+                "Synthetische Erweiterung.",
+                &[],
+            ),
+            product(
+                "FIXTURESKIN0",
+                "Durable",
+                "Forza Horizon 5 Racing Suit",
+                "Synthetisches Kostüm.",
+                &[],
+            ),
+        ]
+        .into_iter()
+        .filter(|product| ids.iter().any(|id| product["ProductId"] == id.as_str()))
+        .collect())
+    }
     async fn status(&self) -> ProviderStatus {
         ProviderStatus {
             configured: self.0.load(Ordering::Relaxed),

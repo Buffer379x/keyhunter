@@ -2092,3 +2092,167 @@ async fn a_lower_priority_keeps_prices_current_retries_on_pace_and_the_trend_com
         .unwrap();
     assert!(normal_pace < 1.0, "{normal_pace}");
 }
+
+/// 1.7.0 "Einzelkauf prüfen": the parts of an edition run through the same queue, first and unpaced while the owner
+/// waits, and then rest until the next request: they plan no check, need no budget and take no product from a wish.
+#[tokio::test]
+async fn parts_of_an_edition_are_checked_only_on_request() {
+    let pool = memory().await;
+    let t = 1_800_000_000;
+    add_item(&pool, "wish", "wished").await;
+    add_item(&pool, "part", "preview").await;
+    let game = serde_json::json!({"igdb_id":0,"name":"Add-on","platforms":[{"id":169,"name":""}],"aliases":["Game Add-on"],
+        "kind":"dlc","fetched_at":0});
+    sqlx::query("UPDATE game SET part=? WHERE id='part'")
+        .bind(game.to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Nobody opened the edition page: a part needs no "viewed" preview, and the comparison may be off.
+    sqlx::raw_sql(
+        "UPDATE wishlist_item SET viewed_at=0 WHERE id='part';
+         UPDATE app_settings SET editions_enabled=0;
+         DELETE FROM shop_job;
+         INSERT INTO part_check(wish_id,status) VALUES('wish','ready');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let regular = add_link(&pool, "wish", 0, t - DAY).await;
+    let link = add_link(&pool, "part", 0, t).await;
+    sqlx::query("INSERT INTO shop_job(source,wish_id,due) VALUES('eneba','part',?)")
+        .bind(t)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let next = async |at: i64| {
+        let job = claim(&pool, Shop::Eneba, "tt", at, 500).await.unwrap();
+        sqlx::query("UPDATE shop_job SET lease_until=0,lease_token=NULL")
+            .execute(&pool)
+            .await
+            .unwrap();
+        job.map(|job| (job.link_id, job.wish_id, job.bypass))
+    };
+    // Without a check that holds it the item is nobody's part.
+    sqlx::query("UPDATE shop_job SET due=? WHERE link_id=?")
+        .bind(t + DAY)
+        .bind(regular)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(next(t).await, None);
+    sqlx::query("INSERT INTO part_item VALUES('wish','AAAAAAAAAAA1','part')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    offers::request_checks(&pool, &["wish".into(), "part".into()], t)
+        .await
+        .unwrap();
+    // Everything asked for runs at once, without the pause between two jobs.
+    unpace(&pool).await;
+    let first = next(t).await.unwrap();
+    assert!(first.2, "a direct user action");
+
+    // Also after the time a request stays in front (the shop paused for an hour), and behind the owner's own wishes.
+    let late = t + 2 * REQUEST_WINDOW;
+    assert!(next(late).await.unwrap().2);
+    sqlx::query("UPDATE shop_job SET requested_at=?1,due=?1 WHERE link_id=?2")
+        .bind(late)
+        .bind(regular)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(next(late).await.unwrap().0, Some(regular));
+
+    // Prices stay, the next check waits for the owner; a short retry follows an outage by itself.
+    let due = async |column: &str| -> i64 {
+        sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT due FROM shop_job WHERE {column} IS NOT NULL AND (link_id=? OR wish_id='part')"
+        )))
+        .bind(link)
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    };
+    finish(&pool, link, Err(ShopError::Network), t).await;
+    assert!(due("link_id").await < t + 3600);
+    let mut product = priced(true);
+    product.offers[0].until = Some(t + 3600);
+    finish(&pool, link, Ok(Work::Product(Box::new(product))), t).await;
+    assert_eq!(due("link_id").await, ON_REQUEST);
+    finish(&pool, link, Err(ShopError::NotFound), t).await;
+    assert_eq!(due("link_id").await, ON_REQUEST);
+
+    // A search walks its pages at once and then rests too.
+    let search = async |next_page: Option<i64>| {
+        let mut job: Job = sqlx::query_as(
+            "UPDATE shop_job SET lease_until=?,lease_token='tt' WHERE wish_id='part'
+            RETURNING id,link_id,failures,dead_failures,wish_id,search_page",
+        )
+        .bind(t + 180)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        job.bypass = true;
+        let page = SearchPage {
+            urls: vec![],
+            next_page,
+        };
+        complete(
+            &pool,
+            Shop::Eneba,
+            &job,
+            "tt",
+            Ok(Work::Search(page)),
+            t,
+            t,
+            1000,
+        )
+        .await
+        .unwrap();
+    };
+    search(Some(2)).await;
+    assert!(due("wish_id").await <= t + 60);
+    search(None).await;
+    assert_eq!(due("wish_id").await, ON_REQUEST);
+
+    // What rests counts neither for the budget nor for the queue.
+    let with = demand(&pool, Shop::Eneba, t).await.unwrap();
+    sqlx::query("DELETE FROM shop_job WHERE wish_id='part' OR link_id=?")
+        .bind(link)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let without = demand(&pool, Shop::Eneba, t).await.unwrap();
+    assert!((with - without).abs() < 1e-9, "{with} vs {without}");
+
+    // The product of a part stays free for a wish, and the part may use a product a wish holds.
+    let url = |n: usize| format!("https://www.eneba.com/de/xbox-part-{n}-key-global");
+    let mut conn = pool.acquire().await.unwrap();
+    add_wish_link(&mut conn, "part", &url(1), t).await;
+    assert_eq!(add_wish_link(&mut conn, "wish", &url(1), t).await, 1);
+    add_wish_link(&mut conn, "wish", &url(2), t).await;
+    assert_eq!(add_wish_link(&mut conn, "part", &url(2), t).await, 1);
+}
+
+/// 1.7.0: a few direct user actions run at once, more of them keep a gap; the store's catalog has its own spacing.
+#[test]
+fn many_checks_in_a_row_keep_a_gap() {
+    let start = Instant::now();
+    let at = |seconds: u64| start + Duration::from_secs(seconds);
+    let mut burst = Burst::default();
+    let rests: Vec<u64> = [0, 3, 6, 9, 20, 31]
+        .map(|t| burst.rest(Shop::Eneba, at(t)).as_secs())
+        .into();
+    assert_eq!(rests, [2, 2, 2, 10, 10, 10]);
+    // After a while without a job the next ones are quick again.
+    assert_eq!(burst.rest(Shop::Eneba, at(100)).as_secs(), 2);
+    let mut store = Burst::default();
+    assert!((0..10).all(|t| store.rest(Shop::Xbox, at(t)).as_secs() == 2));
+}
+
+async fn add_wish_link(conn: &mut sqlx::SqliteConnection, id: &str, url: &str, t: i64) -> i64 {
+    attach::enqueue_candidates(conn, Shop::Eneba, id, &[url.to_owned()], t, false)
+        .await
+        .unwrap()
+}
